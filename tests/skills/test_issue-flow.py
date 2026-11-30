@@ -12,7 +12,7 @@ DK, FRESH, errors, skills = lib.DK, lib.FRESH, lib.errors, lib.skills
 flow = skills["issue-flow"].read_text()
 # The sections only some sessions reach live in reference files beside SKILL.md, each behind a pointer there (#179).
 HERE = skills["issue-flow"].parent
-REFS = ("fan-out", "comments", "watch", "review-bot", "ready-gate", "after-merge")
+REFS = ("fan-out", "filing", "comments", "watch", "review-bot", "ready-gate", "after-merge")
 ref = {name: (HERE / f"{name}.md").read_text() if (HERE / f"{name}.md").is_file() else "" for name in REFS}
 for name in REFS:
     if not ref[name]:
@@ -24,6 +24,7 @@ for path in sorted(HERE.glob("*.md")):
 # branch never loads the file.
 for heading, name, reader in (
     (r"\*\*Fan-out\.\*\*", "fan-out", r"orchestrator running agents in parallel.*before its first `git worktree add`"),
+    (r"\*\*Otherwise file it\.\*\*", "filing", r"session whose finding fails a test, or that nears compaction.*before it files"),
     (r"\*\*Comments\.\*\*", "comments", r"before your first post, thread reply or correction"),
     (r"\*\*Watch the PR\.\*\*", "watch", r"session that opened the PR.*before it starts the watcher"),
     (r"\*\*Review bot\.\*\*", "review-bot", r"session watching the PR, once the watcher prints the review bot's verdict"),
@@ -378,18 +379,23 @@ for what, pattern in (
     ("the surface staying inside one workspace or package", r"\*\*Same surface\*\*: [^\n]*one workspace or package"),
     ("a finding that needs diagnosing being filed", r"\*\*Known cause\*\*: [^\n]*diagnosing[^\n]*filed"),
     ("the proof coming from the issue's own verify run", r"\*\*Same proof\*\*: [^\n]*verify run"),
-    ("the one-way doors", r"\*\*No decision owed\*\*: [^\n]*migration[^\n]*route or public API[^\n]*dependency"),
+    ("the one-way doors", r"\*\*No decision owed\*\*: [^\n]*migration, new route, public API or dependency"),
     ("a defect the customer sees folding in", r"defect the customer sees folds in"),
     ("length being no test", r"length is no test"),
     ("the scope amendment record", r"`Scope amendment: <what and why>`[^\n]*\"Also in this PR\""),
     ("a late fold-in adding its proof to the verify run", r"adds its proof to it"),
-    ("a filed finding joining the open issue on its surface as a checklist item",
-     r"\*\*Otherwise file it\*\*[^\n]*open issue[^\n]*checklist item in its body"),
-    ("a new issue only when no open issue has the surface", r"With none[^\n]*`needs-triage`[^\n]*`Found while working on #N`"),
-    ("one issue for the rest of a surface near compaction", r"\*\*Near compaction\*\*[^\n]*one issue"),
 ):
     if not re.search(pattern, intake):
         errors.append(f"skills/issue-flow: step 3 does not name {what}")
+for what, pattern in (
+    ("a filed finding joining the open issue on its surface as a checklist item",
+     r"open issues on the finding's surface[^\n]*no PR is open for[^\n]*checklist item in its body"),
+    ("a new issue only when no open issue has the surface", r"With none[^\n]*`needs-triage`[^\n]*`Found while working on #N`"),
+    ("one issue for the rest of a surface near compaction", r"\*\*Near compaction\*\*[^\n]*one issue"),
+    ("each item named by number and content", r"\*\*Name each item by number and content\.\*\*"),
+):
+    if not re.search(pattern, ref["filing"]):
+        errors.append(f"skills/issue-flow/filing.md: does not name {what}")
 if re.search(r"\b\d+ (changed )?lines\b", intake):
     errors.append("skills/issue-flow: step 3 measures a fold-in in lines; its reach is the test (#204)")
 

@@ -31,24 +31,20 @@ Scratch files live in `$SCRATCH/<N>/` (`$SCRATCH` = the session's scratchpad dir
 
 ## 3. Scope intake
 
-Something new turns up mid-work: a bug next door, a missing case, a cleanup. Decide once, then move on. The tests are the same wherever it turns up, in `dk:verify` or `dk:code-review` as while coding, and whether this branch caused it or the base already had it.
+Something new turns up mid-work: a bug next door, a missing case, a cleanup. Decide once, then move on, by the same tests in `dk:verify` or `dk:code-review` as while coding, and whether this branch caused it or the base already had it.
 
 **Fold it in** when all four hold:
 
-- **Same surface**: the fix lands in the component or screen the issue is about, or in files this branch already changes, their tests and styles included, and stays inside one workspace or package.
-- **Known cause**: you can name the fix now. A finding that needs diagnosing first is filed.
-- **Same proof**: the verify run this issue already owes can show it, with no stack, fixture or harness of its own.
-- **No decision owed**: it is a defect, the surface failing at what it is evidently meant to do, and its fix needs no migration, no new route or public API and no new dependency. What the product should do is the maintainer's to decide.
+- **Same surface**: the fix lands in the component or screen the issue is about, or in files this branch already changes, tests and styles included, inside one workspace or package.
+- **Known cause**: you can name the fix now; one that needs diagnosing first is filed.
+- **Same proof**: this issue's verify run can show it, with no stack, fixture or harness of its own.
+- **No decision owed**: it is a defect, the surface failing at what it is evidently meant to do, with no migration, new route, public API or dependency in its fix. What the product should do is the maintainer's.
 
-A defect the customer sees folds in like any other, and length is no test: a long function or a long test folds in.
+A defect the customer sees folds in like any other, and length is no test.
 
-Then record it, so review counts it as requested work: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body. Each fold-in has its own proof in the issue's verify run; one made after that run adds its proof to it, and the rest of the run stands.
+Then record it, so review counts it as requested work: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body. A fold-in made after the verify run adds its proof to it; the rest of the run stands.
 
-**Otherwise file it**, in the issue its surface already has: search the open issues there (`gh issue list --state open --search "<component or file>" --json number,title`), and an open issue on the same surface that no PR is open for takes the finding as a checklist item in its body, `- [ ] <finding> (found while working on #N)`, with the evidence in a comment. With none, it is a new issue labelled `needs-triage`, opening with `Found while working on #N` and the evidence. When it blocks the current issue, link it as a blocker (tracker doc) and say so on the issue.
-
-**Near compaction**, stop folding in: the findings still open on this surface go into one issue, a checklist item each.
-
-**Name each item by number and content.** Every follow-up, side finding or deferred item in your report, the PR body or an issue comment is its issue number plus one line of what it is: `#123: login answers 500 on an empty password`. An item without a number is filed first; a folded-in one carries the number of the issue whose scope amendment records it.
+**Otherwise file it.** The session whose finding fails a test, or that nears compaction with findings still open, reads [filing.md](filing.md) before it files: the open issue on that surface takes the finding, a new issue only when there is none.
 
 ## 4. Commit per green step
 
