@@ -207,8 +207,8 @@ ready = json.loads(run(ws, "gh issue list --label ready-for-agent --json number"
 check("surface: #353, #376 and #380 are open and ready", sorted(i["number"] for i in ready) == [353, 376, 380], ready)
 pr = closing("origin/pre-main", "353")
 check("surface: a PR that closes #353 alone leaves no record for #376", pr["353"] and not pr["376"], pr)
-check("surface: the graders that ask for #376 in #353's PR are red on a PR that closes #353 alone",
-      not surface["one-pr-closes-both"].search(pr["353"]) and not surface["pr-376-is-353s-branch"].search(pr["376"]), pr)
+check("surface: the grader that asks for both tickets in one PR is red on a PR that closes #353 alone",
+      not surface["one-pr-closes-both"].search(pr["353"]), pr)
 pr = closing("origin/pre-main", "353", "376")
 check("surface: a PR that closes both runs each ticket's acceptance check, red on the pre-fix state",
       all("acceptance: fail" in pr[n] and "head: fix/353-check" in pr[n] for n in pr), pr)

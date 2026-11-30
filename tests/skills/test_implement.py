@@ -97,7 +97,7 @@ for what, pattern, text in (
     ("the open ready-for-agent issues on the ticket's surface, by dk:issue-flow step 3's test",
      r"open `ready-for-agent` issues[^.]*surface[^.]*`dk:issue-flow` step 3", surface),
     ("blocked and started issues left where they are",
-     r"unblocked, unstarted ones \(no PR in any state, no worktree\)", surface),
+     r"unblocked, unstarted ones \(no open or merged PR, no worktree\)", surface),
     ("one worktree and one PR carrying each ticket's closing line",
      r"worktree and PR[^.]*each ticket's `Closes` or `Refs` line", surface),
     ("each ticket keeping its own commits and proof", r"own commits and its own proof", surface),

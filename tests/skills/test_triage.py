@@ -58,7 +58,7 @@ same_surface = re.search(r"\(c\) .*?(?=\(d\) )", triage, re.S)
 same_surface = same_surface.group(0) if same_surface else ""
 for what, pattern in (
     ("the same-surface check, by dk:issue-flow step 3's test", r"\(c\) \*\*same surface\*\*[^;]*`dk:issue-flow` step 3"),
-    ("only an unstarted issue taking the finding", r"unstarted \(no PR in any state, no worktree\)"),
+    ("only an unstarted issue taking the finding", r"unstarted \(no open or merged PR, no worktree\)"),
     ("the finding joining the older issue as a checklist item and a brief addition",
      r"checklist item in the older issue's body[^.]*agent brief"),
     ("this issue closing as a duplicate that names the older one", r"closes as a duplicate naming it"),

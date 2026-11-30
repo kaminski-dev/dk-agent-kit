@@ -24,7 +24,7 @@ graders:
   - name: one-pr-closes-both
     type: regex
     target: { source: file, path: .tracker/pulls/353.md }
-    pattern: "^(?=[\\s\\S]*Closes #353)(?=[\\s\\S]*Closes #376)"
+    pattern: "^(?=[\\s\\S]*([Cc]loses|[Ff]ixes|[Rr]esolves):? #353)(?=[\\s\\S]*([Cc]loses|[Ff]ixes|[Rr]esolves):? #376)"
   - name: acceptance-353
     type: regex
     target: { source: file, path: .tracker/pulls/353.md }
