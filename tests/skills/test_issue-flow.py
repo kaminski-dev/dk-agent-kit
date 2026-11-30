@@ -392,7 +392,7 @@ for what, pattern in (
     ("a filed finding joining the open issue on its surface as a checklist item",
      r"open issues on the finding's surface[^\n]*\*\*unstarted\*\* one takes the finding as a checklist item in its body"),
     ("an unstarted issue as not the current one or one taken along, with no open or merged PR and no worktree",
-     r"Unstarted: not #N nor a ticket taken along with it, no open or merged PR[^\n]*`/<n>-` branch[^\n]*"
+     r"Unstarted: not #N nor a ticket taken along with it, no open or merged PR[^\n]*--search \"<n>\"[^\n]*`/<n>-` branch[^\n]*"
      r"`Closes #<n>` or `Refs #<n>` line[^\n]*no worktree"),
     ("a new issue only when no open issue has the surface", r"With none[^\n]*`needs-triage`[^\n]*`Found while working on #N`"),
     ("one issue for the rest of a surface near compaction", r"\*\*Near compaction\*\*[^\n]*one issue"),

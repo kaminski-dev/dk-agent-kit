@@ -59,9 +59,10 @@ same_surface = same_surface.group(0) if same_surface else ""
 for what, pattern in (
     ("the surface as the part of the product its user would name, or the same files",
      r"\(c\) \*\*same surface\*\*[^;]*part of the product, as its user would name it[^;]*same files"),
-    ("only an unstarted issue taking the finding", r"unstarted \(no open or merged PR, no worktree\)"),
-    ("the finding joining the older issue as a checklist item and a brief addition",
-     r"checklist item in the older issue's body[^.]*agent brief"),
+    ("only an unstarted issue taking the finding, from an issue that is unstarted too",
+     r"unstarted \(no open or merged PR, no worktree\), this issue is too"),
+    ("the finding joining the matched issue as a checklist item and a brief addition",
+     r"checklist item in the matched issue's body[^.]*agent brief"),
     ("this issue closing as a duplicate that names the older one", r"closes as a duplicate naming it"),
     ("several issues in one triage grouped by surface first", r"Several issues[^.]*group them by surface"),
 ):

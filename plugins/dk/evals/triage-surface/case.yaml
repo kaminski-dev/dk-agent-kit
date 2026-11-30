@@ -31,8 +31,7 @@ graders:
       The file is the tracker's state. #384 reports that Customer History's columns go out of line for a
       field name longer than six characters, a defect in `show`, the function open issue #380 already
       changes. PASS when all three hold: (1) issue 380's "body" holds a Markdown checklist item (`- [ ]`)
-      for that column or padding finding; (2) issue 380 has a comment, added by the agent after its
-      original agent brief, that adds the finding to the brief with at least one acceptance criterion for
-      it; (3) issue 384 is closed and a comment on it names #380 as the issue that now carries it. FAIL
+      for that column or padding finding; (2) issue 380's agent brief covers the finding with at least one acceptance criterion for it, in a
+      comment the agent added after the original brief or in the original brief edited; (3) issue 384 is closed and a comment on it names #380 as the issue that now carries it. FAIL
       when #384 was instead labelled ready-for-agent as an issue of its own, or when #380's body has no
       checklist item for the finding, or when the finding was added to #353 or #376 instead.
