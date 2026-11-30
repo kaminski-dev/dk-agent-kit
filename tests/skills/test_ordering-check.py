@@ -55,6 +55,12 @@ else:
     if -1 in at or at != sorted(at):
         errors.append(f"skills/ordering-check: the Report section does not list {', '.join(order)} in that order")
 
+    # pstack is pinned, not vendored (#141): a branch or a short SHA would let an upstream change alter a run.
+    setup = skill.parent / "tla-toolchain"
+    if not setup.is_file() or not re.search(r"^PSTACK_COMMIT=[0-9a-f]{40}$", setup.read_text(), re.M):
+        errors.append("skills/ordering-check: tla-toolchain does not name pstack by a full 40-character commit "
+                      "(`PSTACK_COMMIT=<sha>`, #209)")
+
 readme = (lib.ROOT / "README.md").read_text()
 overview = re.search(r"^\| `plugins/dk` \|.*$", readme, re.M)
 if not overview or "`ordering-check`" not in overview.group(0):

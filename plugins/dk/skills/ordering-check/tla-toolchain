@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# tla-toolchain: make this machine ready to check a TLA+ model with pstack's statechart, installing nothing
+# system-wide (dk:ordering-check, #209).
+#
+#   tla-toolchain     prints TLA2TOOLS=<jar>, JAVA=<java>, STATECHART=<command>, one per line
+#
+# The first run fetches into a cache a pinned Temurin 21 JDK for this platform, checked against the checksum file
+# Adoptium publishes beside it; tla2tools.jar, checked against the SHA-256 pstack pins; and pstack's statechart,
+# sparse-cloned at PSTACK_COMMIT and checked to be that commit. Each enters the cache only after its check passes,
+# so every later run trusts the cache and downloads nothing. statechart reads TLA2TOOLS and JAVA from its
+# environment instead of calling mise:
+#
+#   env TLA2TOOLS=... JAVA=... "$STATECHART" SPEC.tla --out DIR
+#
+# The cache is $DK_TLA_CACHE when set (tests), else the dk plugin's data directory,
+# ~/.claude/plugins/data/dk-dk-agent-kit/tla-toolchain (under $CLAUDE_CONFIG_DIR when set): a Bash call does not
+# get the hooks' CLAUDE_PLUGIN_DATA, so the path is fixed, as dk-gate's is.
+#
+# It runs on macOS and Linux, on arm64 and x64, and needs curl, git, tar and a JavaScript runtime statechart
+# accepts on PATH; it fetches no runtime. On another platform, without such a runtime, or when a download fails its
+# check, it exits 1, prints no lines and says on stderr what it needs. It writes nothing outside the cache.
+set -euo pipefail
+
+TEMURIN_TAG=jdk-21.0.9+10
+TEMURIN_VERSION=21.0.9_10
+TLA2TOOLS_VERSION=1.7.4
+TLA2TOOLS_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+PSTACK_COMMIT=bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7
+PSTACK_REPO=https://github.com/cursor/plugins.git
+STATECHART_DIR=pstack/skills/statechart
+
+die() { echo "tla-toolchain: $*" >&2; exit 1; }
+
+os=$(uname -s) arch=$(uname -m)
+case $os in Darwin) os=mac ;; Linux) os=linux ;; *) os= ;; esac
+case $arch in arm64 | aarch64) arch=aarch64 ;; x86_64 | amd64) arch=x64 ;; *) arch= ;; esac
+[[ -n $os && -n $arch ]] || die "runs on macOS or Linux, on arm64 or x64; this machine is $(uname -s) $(uname -m)"
+
+# statechart's own runtime check (scripts/statechart at PSTACK_COMMIT): a version as major*10^6 + minor*10^3 + patch.
+version() {
+  command -v "$1" >/dev/null || { echo 0; return; }
+  { "$1" --version 2>/dev/null || true; } | sed -n '1s/[^0-9]*\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\).*/\1 \2 \3/p' | {
+    read -r major minor patch || true
+    echo $((10#${major:-0} * 1000000 + 10#${minor:-0} * 1000 + 10#${patch:-0}))
+  }
+}
+node=$(version node)
+if ! { [[ $node -ge 23006000 ]] || [[ $node -ge 22018000 && $node -lt 23000000 ]] ||
+  [[ $(version bun) -ge 1001005 ]] || [[ $(version deno) -ge 2000000 ]]; }; then
+  die "statechart needs Node 22.18 to 22.x, Node 23.6 or later, Bun 1.1.5 or later, or Deno 2.0 or later on PATH;" \
+    "install one, this script fetches none"
+fi
+for tool in curl git tar; do
+  command -v "$tool" >/dev/null || die "needs $tool on PATH"
+done
+
+cache=${DK_TLA_CACHE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/dk-dk-agent-kit/tla-toolchain}
+mkdir -p "$cache"
+stage=$(mktemp -d "$cache/.stage.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+
+sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+fetch() {
+  curl -fsSL --retry 2 -o "$2" "$1" || die "could not download $1"
+}
+# A checked download enters the cache by one rename; a concurrent run that got there first wins.
+publish() {
+  [[ -e $2 ]] || mv "$1" "$2"
+}
+
+jar_dir="$cache/tla2tools-$TLA2TOOLS_VERSION" jar_url="https://github.com/tlaplus/tlaplus/releases/download/v$TLA2TOOLS_VERSION/tla2tools.jar"
+if [[ ! -f $jar_dir/tla2tools.jar ]]; then
+  rm -rf "$jar_dir"
+  mkdir "$stage/jar"
+  fetch "$jar_url" "$stage/jar/tla2tools.jar"
+  got=$(sha256 "$stage/jar/tla2tools.jar")
+  [[ $got == "$TLA2TOOLS_SHA256" ]] ||
+    die "tla2tools.jar from $jar_url has SHA-256 $got, not the pinned $TLA2TOOLS_SHA256; nothing was cached"
+  publish "$stage/jar" "$jar_dir"
+fi
+
+archive="OpenJDK21U-jdk_${arch}_${os}_hotspot_$TEMURIN_VERSION.tar.gz"
+jdk_url="https://github.com/adoptium/temurin21-binaries/releases/download/${TEMURIN_TAG/+/%2B}/$archive"
+jdk_dir="$cache/temurin-$TEMURIN_VERSION-$os-$arch"
+if [[ $os == mac ]]; then java_bin=Contents/Home/bin/java; else java_bin=bin/java; fi
+if [[ ! -x $jdk_dir/$java_bin ]]; then
+  rm -rf "$jdk_dir"
+  fetch "$jdk_url" "$stage/$archive"
+  fetch "$jdk_url.sha256.txt" "$stage/$archive.sha256.txt"
+  want=$(cut -d' ' -f1 <"$stage/$archive.sha256.txt")
+  [[ $want =~ ^[0-9a-f]{64}$ ]] || die "$jdk_url.sha256.txt holds no SHA-256; nothing was cached"
+  got=$(sha256 "$stage/$archive")
+  [[ $got == "$want" ]] ||
+    die "$archive has SHA-256 $got, but Adoptium's checksum file for it says $want; nothing was cached"
+  mkdir "$stage/jdk"
+  tar -xzf "$stage/$archive" -C "$stage/jdk"
+  [[ -x $stage/jdk/$TEMURIN_TAG/$java_bin ]] || die "$archive holds no $TEMURIN_TAG/$java_bin; nothing was cached"
+  publish "$stage/jdk/$TEMURIN_TAG" "$jdk_dir"
+fi
+
+pstack_dir="$cache/pstack-$PSTACK_COMMIT"
+statechart="$STATECHART_DIR/scripts/statechart"
+if [[ ! -x $pstack_dir/$statechart ]]; then
+  rm -rf "$pstack_dir"
+  repo="$stage/pstack"
+  git init -q "$repo"
+  git -C "$repo" remote add origin "$PSTACK_REPO"
+  git -C "$repo" sparse-checkout set "$STATECHART_DIR"
+  git -C "$repo" fetch -q --depth 1 --filter=blob:none origin "$PSTACK_COMMIT" ||
+    die "could not fetch pstack at $PSTACK_COMMIT from $PSTACK_REPO"
+  git -C "$repo" -c advice.detachedHead=false checkout -q FETCH_HEAD ||
+    die "could not check out pstack at $PSTACK_COMMIT"
+  got=$(git -C "$repo" rev-parse HEAD)
+  [[ $got == "$PSTACK_COMMIT" ]] || die "pstack's fetch landed on $got, not the pinned $PSTACK_COMMIT; nothing was cached"
+  [[ -x $repo/$statechart ]] || die "pstack at $PSTACK_COMMIT has no $statechart; nothing was cached"
+  publish "$repo" "$pstack_dir"
+fi
+
+echo "TLA2TOOLS=$jar_dir/tla2tools.jar"
+echo "JAVA=$jdk_dir/$java_bin"
+echo "STATECHART=$pstack_dir/$statechart"
