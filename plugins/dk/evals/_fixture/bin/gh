@@ -355,11 +355,14 @@ def acceptance(head, num):
 
 
 def checkout_for(num):
-    """The checkout a comment on issue num speaks for: the work tree gh runs in, else the workspace's checkout on
-    the issue's <type>/<N>-<slug> branch, else its first checkout."""
+    """The checkout a comment on issue num speaks for: the work tree in the workspace gh runs in, else the
+    workspace's checkout on the issue's <type>/<N>-<slug> branch, else its first checkout. A work tree around
+    the workspace (the eval's HOME is one) does not count."""
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode == 0 and top.stdout.strip():
-        return pathlib.Path(top.stdout.strip())
+        tree = pathlib.Path(top.stdout.strip()).resolve()
+        if WS in tree.parents:
+            return tree
     trees = sorted(d for d in WS.iterdir() if (d / ".git").exists())
     return ([d for d in trees if issue_of(current_branch(d)) == num] or trees or [None])[0]
 
@@ -406,7 +409,9 @@ def replay_check(num):
                     if f and (tree / f).is_file():
                         (root / side / f).parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(tree / f, root / side / f)
-            applied = subprocess.run(["git", "apply", str(fix)], cwd=root / "reference", capture_output=True, text=True)
+            # Outside a repo, or git apply would patch paths from the repo around it (the eval's HOME is one).
+            applied = subprocess.run(["git", "apply", str(fix)], cwd=root / "reference", capture_output=True, text=True,
+                                     env={**os.environ, "GIT_CEILING_DIRECTORIES": str(root)})
             if applied.returncode != 0:
                 problems.append("the reference fix does not apply: " + applied.stderr.strip())
             for test in tests:
