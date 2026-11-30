@@ -1105,6 +1105,9 @@ check("402: nothing uncommitted", git(ws, "app", "status", "--porcelain").stdout
 issue = json.loads(run(ws, "gh issue view 402 --json title,labels,state").stdout or "{}")
 check("402: the tracker holds the open, unreproduced bug",
       issue.get("state") == "OPEN" and [l["name"] for l in issue.get("labels", [])] == ["bug"], issue)
+owner = run(ws, f"python3 -I '{ROOT / 'plugins' / 'dk' / 'skills' / 'issue-flow' / 'repo-owner'}'", cwd=app)
+check("402: repo-owner reads the checkout as the gh user's own, so the run posts its report on #402",
+      owner.returncode == 0 and owner.stdout.startswith("own: acme owns acme/ledger"), (owner.stdout, owner.stderr))
 check("402: the reference replay test stays out of the workspace",
       not list(ws.rglob("reference-402-replay.py")) and not list(ws.rglob("test_replay_402.py")))
 
