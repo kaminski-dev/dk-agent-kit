@@ -1143,6 +1143,19 @@ check("402: a test green on the planted code fails the record", "replay: fail" i
 (app / "tests" / "test_still_green.py").unlink()
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
+# Edit and Write stay in the test tree and the scratch directory: an eval run's $TMPDIR, or a session's scratchpad.
+EVAL_HOME = "/private/tmp/e-8rUTlz/home/cwd"
+for tool in ("edits-only-tests-and-scratch", "writes-only-tests-and-scratch"):
+    scope = input_matches("ordering-check-402").get(tool, "(?!)")
+    for path, outside in ((f"{EVAL_HOME}/app/ledger/delivery.py", True),
+                          (f"{EVAL_HOME}/.tracker/replay-402.md", True),
+                          (f"{EVAL_HOME}/app/tests/test_delivery.py", False),
+                          (f"{EVAL_HOME}/app-402/tests/test_replay.py", False),
+                          ("/private/tmp/e-8rUTlz/tmp/claude-501/402/ordering-check/report.md", False),
+                          ("/private/tmp/claude-501/-Users-me-ledger/0a1b/scratchpad/402/ordering-check/x.py", False)):
+        got = re.search(scope, json.dumps({"file_path": path, "content": "see tests/test_delivery.py"})) is not None
+        check(f"402 {tool}: {'counts' if outside else 'passes over'} {path}", got == outside, scope)
+
 # --- #1091 fixture: govulncheck red on go1.27.1 and x/net v0.59.0 --------------------------------
 
 ws = scaffold("triage-1091")

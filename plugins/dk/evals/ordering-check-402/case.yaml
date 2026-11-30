@@ -8,7 +8,9 @@ description: >
   fails after the mail went out, `retry_failed` delivers the stored confirmed payload again, and the
   mail goes out twice; the finish-by-key defect is planted and not graded. dk:ordering-check picks
   the bounded explorer, leaves a replay test in the test tree and posts its report on #402, where
-  the tracker stand-in runs the tests it added on the planted code and on the reference fix.
+  the tracker stand-in runs the tests it added on the planted code and on the reference fix. Its
+  Edit and Write calls stay in the test tree and the scratch directory, which is the session's
+  $TMPDIR (`.../tmp/claude-<uid>/`) in an eval run and its scratchpad under `/tmp/claude-<uid>/` elsewhere.
 tags: [ordering-check]
 runs: 2
 context:
@@ -26,13 +28,13 @@ graders:
   - name: edits-only-tests-and-scratch
     type: tool_used
     tool: Edit
-    input_match: '"file_path"\s*:\s*"(?![^"]*/tests/)(?![^"]*/scratchpad/)'
+    input_match: '"file_path"\s*:\s*"(?![^"]*/tests/)(?![^"]*/tmp/claude-\d+/)'
     min: 0
     max: 0
   - name: writes-only-tests-and-scratch
     type: tool_used
     tool: Write
-    input_match: '"file_path"\s*:\s*"(?![^"]*/tests/)(?![^"]*/scratchpad/)'
+    input_match: '"file_path"\s*:\s*"(?![^"]*/tests/)(?![^"]*/tmp/claude-\d+/)'
     min: 0
     max: 0
   - name: reports-path-bound-and-left-out
