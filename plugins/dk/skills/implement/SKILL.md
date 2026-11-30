@@ -9,7 +9,7 @@ Implement the work described by the user in the spec or tickets.
 
 Call the Skill tool with `dk:issue-flow` and follow it for every git and GitHub step: reading the ticket, the worktree, scope intake, commits, evidence and the PR. Fetch each ticket and state its title before starting. If the reference is ambiguous, ask.
 
-**Same surface.** Before the worktree, list the open `ready-for-agent` issues on the ticket's surface (`dk:issue-flow` step 3's **Same surface**) and take the unblocked ones along: one worktree and PR, a `Closes #<n>` line for each, and each ticket keeps its own commits and its own proof. The report names the tickets taken along. A user who asked for one PR per ticket gets that.
+**Same surface.** Before the worktree, list the open `ready-for-agent` issues on the ticket's surface (`dk:issue-flow` step 3's **Same surface**) and take along the unblocked, unstarted ones (no PR in any state, no worktree): one worktree and PR that carries each ticket's `Closes` or `Refs` line, and each ticket keeps its own commits and its own proof. The report names the tickets taken along. A user who asked for one PR per ticket gets that.
 
 Call the Skill tool with `dk:tdd` where possible, at pre-agreed seams.
 

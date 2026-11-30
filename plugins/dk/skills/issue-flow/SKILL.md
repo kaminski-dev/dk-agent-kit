@@ -31,20 +31,20 @@ Scratch files live in `$SCRATCH/<N>/` (`$SCRATCH` = the session's scratchpad dir
 
 ## 3. Scope intake
 
-Something new turns up mid-work: a bug next door, a missing case, a cleanup. Decide once, then move on, by the same tests in `dk:verify` or `dk:code-review` as while coding, and whether this branch caused it or the base already had it.
+Something new turns up mid-work: a bug next door, a missing case, a cleanup. Decide once, then move on. The same four tests apply to a finding from `dk:verify` or `dk:code-review`, and to one the base already had.
 
 **Fold it in** when all four hold:
 
-- **Same surface**: the fix lands in the part of the product the issue is about, as its user would name it (the editor's code block, not its language menu), or in files this branch already changes, tests and styles included, inside one workspace or package. One that outgrows this mid-fix is filed.
-- **Known cause**: you can name the fix now; one that needs diagnosing first is filed.
-- **Same proof**: this issue's verify run can show it, with no stack, fixture or harness of its own.
+- **Same surface**: the fix lands in the part of the product the issue is about, as its user would name it (the editor's code block, not its language menu), or in files this branch already changes, inside one workspace or package. One that outgrows this mid-fix is filed.
+- **Known cause**: you can name the fix now; one that needs diagnosing is filed.
+- **Same proof**: this issue's verify run shows it, with no stack, fixture or harness of its own.
 - **No decision owed**: it is a defect, the surface failing at what it is evidently meant to do, with no migration, new route, public API or dependency in its fix. What the product should do is the maintainer's.
 
-A defect the customer sees folds in like any other, and length is no test.
+A defect of any size folds in, customer-visible or not.
 
-Then record it, so review counts it as requested work: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body. A fold-in made after the verify run adds its proof to it; the rest stands.
+Then record it, so review counts it as requested: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body; reports name it by this issue's number. A fold-in made after the verify run adds its proof to it; the rest stands.
 
-**Otherwise file it.** The session whose finding fails a test, or that nears compaction with findings still open, reads [filing.md](filing.md) before it files: which issue takes the finding.
+**Otherwise file it.** The session whose finding fails a test, that nears compaction with findings open, or whose report names a follow-up or deferred item, reads [filing.md](filing.md) first: which issue takes the item, and how to name it.
 
 ## 4. Commit per green step
 

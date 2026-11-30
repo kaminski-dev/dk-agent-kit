@@ -30,16 +30,41 @@ triage = skills["triage"].read_text()
 # Code is read at the fetched remote base, in the detached worktree the ready listing hands out (#178).
 if not re.search(r"python3 -I <base directory>/ready\.py --base <base> --worktree \S+", triage):
     errors.append("skills/triage: the ready listing must run ready.py with --base <base> and --worktree")
-gather = re.search(r"\(c\) .*?(?=\(d\) )", skills["triage"].read_text(), re.S)
+gather = re.search(r"^1\. \*\*Gather context\.\*\*.*$", triage, re.M)
 gather = gather.group(0) if gather else ""
+if not re.search(r"worktree at `origin/<base>`[^.]*not the main checkout", gather):
+    errors.append("skills/triage: step 1 must read code in the worktree at origin/<base>, not the main checkout")
+if "origin/pre-main" in gather:
+    errors.append("skills/triage: step 1 names origin/pre-main; the base is origin/<base>")
+
+# A guard issue is admitted with a past command that hit it, else parked with its shape (#178).
+guard = re.search(r"^## Guard issues\n(.*?)(?=^## )", triage, re.M | re.S)
+guard = guard.group(1) if guard else ""
+for what, pattern in (
+    ("admission only with a past command that hit it", r"`ready-for-agent` only with a past command that hit"),
+    ("the replay tool or a transcript as the source", r"replay_history\.py.*transcript"),
+    ("where an unhit shape is recorded", r"`\.out-of-scope/unhit-guard-shapes\.md`"),
+):
+    if not re.search(pattern, guard, re.S):
+        errors.append(f"skills/triage: the Guard issues section must name {what}")
+
+# The disclaimer tells the reader an AI wrote the post, on any repo: dropping it with the agent marker on a repo
+# read as not your own cost the triage evals their brief (#168 review, SP5 declined).
+if not re.search(r"during triage \*\*must\*\* start with this disclaimer:\n", skills["triage"].read_text()):
+    errors.append("skills/triage: every triage comment or issue must start with the disclaimer, on any repo")
+
+# Open issues on one surface become one issue at triage (#204).
+same_surface = re.search(r"\(c\) .*?(?=\(d\) )", triage, re.S)
+same_surface = same_surface.group(0) if same_surface else ""
 for what, pattern in (
     ("the same-surface check, by dk:issue-flow step 3's test", r"\(c\) \*\*same surface\*\*[^;]*`dk:issue-flow` step 3"),
+    ("only an unstarted issue taking the finding", r"unstarted \(no PR in any state, no worktree\)"),
     ("the finding joining the older issue as a checklist item and a brief addition",
      r"checklist item in the older issue's body[^.]*agent brief"),
     ("this issue closing as a duplicate that names the older one", r"closes as a duplicate naming it"),
     ("several issues in one triage grouped by surface first", r"Several issues[^.]*group them by surface"),
 ):
-    if not re.search(pattern, gather):
+    if not re.search(pattern, same_surface):
         errors.append(f"skills/triage: step 1 does not name {what}")
 
 lib.finish("dk:triage")

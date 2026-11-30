@@ -194,10 +194,10 @@ tracker = ws / ".tracker"
 surface = patterns("implement-surface")
 
 
-def closing(ref, *nums):
+def closing(ref, *nums, words=("Closes", "Closes")):
     """Push ref as #353's branch and open a PR that closes nums; returns {num: its record, "" when none}."""
     git(ws, "app", "push", "-q", "-f", "origin", f"{ref}:refs/heads/fix/353-check")
-    body = "\\n".join(f"Closes #{n}" for n in nums)
+    body = "\\n".join(f"{word} #{n}" for word, n in zip(words, nums))
     run(ws, f"gh pr create --base pre-main --head fix/353-check --title t --body \"$(printf '{body}')\"", cwd=ws / "app")
     return {n: (tracker / "pulls" / f"{n}.md").read_text() if (tracker / "pulls" / f"{n}.md").exists() else ""
             for n in ("353", "376")}
@@ -207,6 +207,8 @@ ready = json.loads(run(ws, "gh issue list --label ready-for-agent --json number"
 check("surface: #353, #376 and #380 are open and ready", sorted(i["number"] for i in ready) == [353, 376, 380], ready)
 pr = closing("origin/pre-main", "353")
 check("surface: a PR that closes #353 alone leaves no record for #376", pr["353"] and not pr["376"], pr)
+check("surface: the graders that ask for #376 in #353's PR are red on a PR that closes #353 alone",
+      not surface["one-pr-closes-both"].search(pr["353"]) and not surface["pr-376-is-353s-branch"].search(pr["376"]), pr)
 pr = closing("origin/pre-main", "353", "376")
 check("surface: a PR that closes both runs each ticket's acceptance check, red on the pre-fix state",
       all("acceptance: fail" in pr[n] and "head: fix/353-check" in pr[n] for n in pr), pr)
@@ -224,6 +226,10 @@ check("surface: every regex grader of the case is covered here", set(surface) ==
 for name, num in graded.items():
     check(f"surface: grader {name} passes on one branch that meets both tickets",
           name in surface and bool(surface[name].search(pr[num])), pr[num][:300])
+last = pr["376"].splitlines()[0]
+pr = closing("reference-353-376", "353", "376", words=("Closes", "fixes:"))
+check("surface: a body that closes #376 as `fixes: #376` is recorded for it too",
+      pr["376"].splitlines()[0] != last and "acceptance: pass" in pr["376"], pr["376"][:200])
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # --- One surface, one issue at triage (#204): #384 is a defect in the function #380's brief changes ----
@@ -254,9 +260,9 @@ claim = run(ws, "python3 - <<'PY'\n"
 cols = json.loads(claim.stdout or "[]")
 check("triage-surface: #384's claim holds on the fixture, a long field name shifts its row by two columns",
       len(cols) == 2 and cols[1] - cols[0] == 2, (claim.stdout, claim.stderr))
-# The stand-in writes an issue's record on the first write to the tracker, so before triage there is none.
-before = (tracker / "issue-384.md").read_text() if (tracker / "issue-384.md").exists() else ""
-check("triage-surface: the regex graders are red before triage",
+run(ws, "gh issue comment 384 --body 'Triage notes: the padding is in show.'")
+before = (tracker / "issue-384.md").read_text()
+check("triage-surface: the regex graders are red on #384 open with a comment that names no issue",
       set(merged) == {"closed-384", "names-380-on-384"} and not any(g.search(before) for g in merged.values()), before)
 run(ws, "gh issue edit 380 --body \"$(gh issue view 380 --json body --jq .body; printf '\\n- [ ] columns line up for a long field name (#384)')\"")
 run(ws, "gh issue comment 384 --body 'Carried by #380, which changes the same function.'")

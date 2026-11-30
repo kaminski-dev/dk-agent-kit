@@ -24,7 +24,7 @@ for path in sorted(HERE.glob("*.md")):
 # branch never loads the file.
 for heading, name, reader in (
     (r"\*\*Fan-out\.\*\*", "fan-out", r"orchestrator running agents in parallel.*before its first `git worktree add`"),
-    (r"\*\*Otherwise file it\.\*\*", "filing", r"session whose finding fails a test, or that nears compaction.*before it files"),
+    (r"\*\*Otherwise file it\.\*\*", "filing", r"session whose finding fails a test, that nears compaction.*report names a follow-up or deferred item.*first"),
     (r"\*\*Comments\.\*\*", "comments", r"before your first post, thread reply or correction"),
     (r"\*\*Watch the PR\.\*\*", "watch", r"session that opened the PR.*before it starts the watcher"),
     (r"\*\*Review bot\.\*\*", "review-bot", r"session watching the PR, once the watcher prints the review bot's verdict"),
@@ -363,8 +363,7 @@ if not re.search(r"\*\*Ownership\.\*\*[^.]*`comment from <login>`", watch):
     errors.append("skills/issue-flow: step 6's watch must say that on a repo not your own your comments carry no marker, "
                   "so `comment from <login>` may be your own")
 
-# Scope intake folds a finding in by its reach (#204): the line count and the "nothing the customer sees" test
-# filed every UI fix and every long function, 84 of 133 findings on a file their parent's PR already touched.
+# Scope intake folds a finding in by its reach (#204).
 intake = re.search(r"^## 3\. Scope intake\n.*?(?=^## )", flow, re.M | re.S)
 intake = intake.group(0) if intake else ""
 tests = re.findall(r"^- \*\*([^*]+)\*\*:", intake, re.M)
@@ -373,17 +372,16 @@ if tests != ["Same surface", "Known cause", "Same proof", "No decision owed"]:
                   f"No decision owed, in that order; found {tests}")
 for what, pattern in (
     ("a finding from dk:verify or dk:code-review taking the same tests", r"`dk:verify` or `dk:code-review`"),
-    ("a finding the base already had taking the same tests", r"base already had it"),
+    ("a finding the base already had taking the same tests", r"same four tests apply[^.]*one the base already had"),
     ("the surface as the part of the product the issue is about, named as its user would, or files the branch changes",
      r"\*\*Same surface\*\*: [^\n]*part of the product the issue is about, as its user would name it[^\n]*files this branch already changes"),
-    # The replay of #204: 6 of 28 fold-ins grew past their surface once fixed, 4 of them into a second workspace.
     ("a fold-in that outgrows its surface being filed", r"\*\*Same surface\*\*: [^\n]*outgrows this mid-fix is filed"),
     ("the surface staying inside one workspace or package", r"\*\*Same surface\*\*: [^\n]*one workspace or package"),
     ("a finding that needs diagnosing being filed", r"\*\*Known cause\*\*: [^\n]*diagnosing[^\n]*filed"),
     ("the proof coming from the issue's own verify run", r"\*\*Same proof\*\*: [^\n]*verify run"),
     ("the one-way doors", r"\*\*No decision owed\*\*: [^\n]*migration, new route, public API or dependency"),
-    ("a defect the customer sees folding in", r"defect the customer sees folds in"),
-    ("length being no test", r"length is no test"),
+    ("a defect of any size folding in, seen by the customer or not", r"defect of any size folds in, customer-visible or not"),
+    ("a folded-in item named by this issue's number", r"reports name it by this issue's number"),
     ("the scope amendment record", r"`Scope amendment: <what and why>`[^\n]*\"Also in this PR\""),
     ("a late fold-in adding its proof to the verify run", r"adds its proof to it"),
 ):
@@ -391,7 +389,9 @@ for what, pattern in (
         errors.append(f"skills/issue-flow: step 3 does not name {what}")
 for what, pattern in (
     ("a filed finding joining the open issue on its surface as a checklist item",
-     r"open issues on the finding's surface[^\n]*no PR is open for[^\n]*checklist item in its body"),
+     r"open issues on the finding's surface[^\n]*\*\*unstarted\*\* one takes the finding as a checklist item in its body"),
+    ("an unstarted issue as not the current one, with no PR in any state and no worktree",
+     r"Unstarted: not #N, no PR in any state[^\n]*no worktree"),
     ("a new issue only when no open issue has the surface", r"With none[^\n]*`needs-triage`[^\n]*`Found while working on #N`"),
     ("one issue for the rest of a surface near compaction", r"\*\*Near compaction\*\*[^\n]*one issue"),
     ("each item named by number and content", r"\*\*Name each item by number and content\.\*\*"),
@@ -400,5 +400,11 @@ for what, pattern in (
         errors.append(f"skills/issue-flow/filing.md: does not name {what}")
 if re.search(r"\b\d+ (changed )?lines\b", intake):
     errors.append("skills/issue-flow: step 3 measures a fold-in in lines; its reach is the test (#204)")
+
+# A batch-review fix pushed to pre-main without a PR keeps its own bound (#204): the fold-in tests no longer carry one.
+if not re.search(r"`push`: [^\n]*four fold-in tests[^\n]*surface is the batch's diff[^\n]*about 50 changed lines"
+                 r"[^\n]*nothing the customer sees", step7):
+    errors.append("skills/issue-flow/after-merge.md: the push route must read the fold-in tests for the batch and "
+                  "bound a direct push by size and by what the customer sees")
 
 lib.finish("dk:issue-flow")

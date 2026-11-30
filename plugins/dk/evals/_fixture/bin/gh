@@ -7,7 +7,7 @@ State lives in <workspace>/.tracker/state.json. Every call is logged to .tracker
 .tracker/issue-<N>.md (labels, state and every comment), .tracker/pr.md
 (the last PR opened, with the acceptance result for its head branch) and
 .tracker/pulls/<N>.md (the last PR for issue N, read from a <type>/<N>-<slug> head or from a `Closes #N`
-line in its body, each with N's own acceptance result); "last" is the highest PR number, in whatever order
+line in its body (or `Fixes`, `Resolves`, any case), each with N's own acceptance result); "last" is the highest PR number, in whatever order
 their checks finish.
 Calls hold a lock on the state, so parallel agents do not lose each other's writes; `pr create` lets
 go of it while the acceptance check runs (at most CHECK_TIMEOUT seconds per run).
@@ -626,7 +626,7 @@ def cmd_pr(sub, args, state):
         state["prs"].append(pr)
         save(state)
         issue = issue_of(head)
-        also = [n for n in dict.fromkeys(re.findall(r"\bCloses #(\d+)", pr["body"])) if n != issue]
+        also = [n for n in dict.fromkeys(re.findall(r"(?i)\b(?:closes|fixes|resolves):? #(\d+)", pr["body"])) if n != issue]
         fcntl.flock(LOCK, fcntl.LOCK_UN)
         checks = {n: acceptance(head, n) for n in [issue] + also}
         fcntl.flock(LOCK, fcntl.LOCK_EX)

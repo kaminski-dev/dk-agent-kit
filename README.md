@@ -61,7 +61,7 @@ flowchart LR
   review --> pr["dk:pr<br/>PR into pre-main"]
   implement -. "side finding" .-> intake{"scope<br/>intake"}
   intake -- "defect, same surface" --> implement
-  intake -- "otherwise" --> new(["new issue"])
+  intake -- "otherwise" --> new(["the surface's open issue,<br/>or a new one"])
 ```
 
 A bug whose cause is not known yet goes through `dk:diagnosing-bugs` before
@@ -111,8 +111,8 @@ flowchart LR
 
 The scope intake decides what a side finding becomes: a defect on the same
 surface joins the issue as a recorded scope amendment, anything else is filed,
-in the open issue its surface already has or as a new one. An issue with a `Refs` line stays open until its post-deploy check
-passes.
+in the open issue its surface already has or as a new one. An issue with a
+`Refs` line stays open until its post-deploy check passes.
 
 Two runs come back every month, started by hand in each repo: `/dk:retro`
 over the month's sessions turns each repeated mistake into a check, and

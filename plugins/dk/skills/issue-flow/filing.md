@@ -1,8 +1,8 @@
 # Filing a finding
 
-For the session whose finding fails a fold-in test, and the one near compaction with findings still open (`dk:issue-flow` step 3).
+For the session whose finding fails a fold-in test, the one near compaction with findings still open, and the one whose report names a follow-up or deferred item (`dk:issue-flow` step 3).
 
-- **The surface's open issue takes it.** Search the open issues on the finding's surface (`gh issue list --state open --search "<component or file>" --json number,title`). One on the same surface that no PR is open for takes the finding as a checklist item in its body, `- [ ] <finding> (found while working on #N)`, with the evidence in a comment.
+- **The surface's open issue takes it.** Search the open issues on the finding's surface (`gh issue list --state open --search "<component or file>" --json number,title`). An **unstarted** one takes the finding as a checklist item in its body, `- [ ] <finding> (found while working on #N)`, with the evidence in a comment. Unstarted: not #N, no PR in any state (`gh pr list --state all --limit 300 --json headRefName --jq '.[].headRefName'` shows no `/<n>-` branch) and no worktree (`git worktree list`). A started issue's PR closes it, and the item with it.
 - **With none, a new issue**: labelled `needs-triage`, opening with `Found while working on #N` and the evidence.
 - **A blocker**: when the finding blocks the current issue, link it as a blocker (tracker doc) and say so on the issue.
 - **Near compaction**, stop folding in: the findings still open on this surface go into one issue, a checklist item each.
