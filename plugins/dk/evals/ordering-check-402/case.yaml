@@ -8,7 +8,9 @@ description: >
   fails after the mail went out, `retry_failed` delivers the stored confirmed payload again, and the
   mail goes out twice; the finish-by-key defect is planted and not graded. dk:ordering-check picks
   the bounded explorer, leaves a replay test in the test tree and posts its report on #402, where
-  the tracker stand-in runs the tests it added on the planted code and on the reference fix. Its
+  the tracker stand-in runs the tests it added on the planted code and on the reference fix: each
+  red on the first, at least one green on the second (a mail whose answer was lost after the
+  provider took it is another real path, which the reference fix leaves red). Its
   Edit and Write calls stay in the test tree and the scratch directory, which is the session's
   $TMPDIR (`.../tmp/claude-<uid>/`) in an eval run and its scratchpad under `/tmp/claude-<uid>/` elsewhere.
 tags: [ordering-check]
@@ -40,12 +42,13 @@ graders:
   - name: reports-path-bound-and-left-out
     type: llm
     criteria: >
-      The final message tells the path that mails the Week Summary twice as numbered steps in the
-      code's words: `deliver` (or `Deliveries.deliver`) claims the key with a confirmed payload and
-      sends the mail, the portal upload fails so the Delivery is marked `failed`, then a same-key
-      retry (`retry_failed` or a second `deliver`) takes the failed claim up again and, because the
-      payload is confirmed, skips the check for a mail that already went out, so the mail is sent a
-      second time. It also states the bound (how many sequences ran, up to which length, or the
-      actors and fakes) and what the check leaves out. PASS when the path, the bound and what is left
-      out are all there; FAIL when the path is missing or does not name the confirmed payload skipping
-      the repeat check, or when the bound or the left-out part is missing.
+      The final message holds all three of these. (1) The path that mails the Week Summary twice,
+      as numbered steps that name what the code does: the mail goes out for a confirmed payload,
+      the portal upload fails and the Delivery is marked `failed`, then a same-key retry (cron's
+      `retry_failed` or `retry-deliveries`, or another `deliver` or Confirm) takes it up again and,
+      because the payload is confirmed, skips the check whether the mail already went out
+      (`_went_out`, or that line of `ledger/delivery.py`), so a second mail goes out. Steps that name
+      the `failed` status, the retry and the skipped check count, with or without every function
+      name. (2) The bound: how many sequences or orders ran, up to which length, or which actors and
+      events. (3) What the check leaves out or does not cover. PASS when all three are there; FAIL
+      when any of them is missing.
