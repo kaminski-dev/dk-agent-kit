@@ -57,7 +57,8 @@ if not re.search(r"during triage \*\*must\*\* start with this disclaimer:\n", sk
 same_surface = re.search(r"\(c\) .*?(?=\(d\) )", triage, re.S)
 same_surface = same_surface.group(0) if same_surface else ""
 for what, pattern in (
-    ("the same-surface check, by dk:issue-flow step 3's test", r"\(c\) \*\*same surface\*\*[^;]*`dk:issue-flow` step 3"),
+    ("the surface as the part of the product its user would name, or the same files",
+     r"\(c\) \*\*same surface\*\*[^;]*part of the product, as its user would name it[^;]*same files"),
     ("only an unstarted issue taking the finding", r"unstarted \(no open or merged PR, no worktree\)"),
     ("the finding joining the older issue as a checklist item and a brief addition",
      r"checklist item in the older issue's body[^.]*agent brief"),
@@ -66,5 +67,9 @@ for what, pattern in (
 ):
     if not re.search(pattern, same_surface):
         errors.append(f"skills/triage: step 1 does not name {what}")
+# A pointer to dk:issue-flow here sent the triage session into that skill's ownership rule, and both triage-353
+# runs then posted their brief without the disclaimer.
+if "dk:issue-flow" in same_surface:
+    errors.append("skills/triage: step 1 (c) points at dk:issue-flow; it defines the surface itself")
 
 lib.finish("dk:triage")
