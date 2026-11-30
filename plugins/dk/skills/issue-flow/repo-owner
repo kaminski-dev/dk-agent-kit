@@ -3,9 +3,10 @@
 
   python3 -I repo-owner [<owner>/<repo>]
 
-Run it in the checkout. With no argument it reads origin and the upstream remote; with one it reads that repo,
-the one a `--repo` comment goes to. The repo is the maintainer's own when the gh user (`gh api user`) owns each
-repo read, and origin (or the named repo) is no fork of another owner's repo (GitHub's `parent`). Prints one line:
+Run it in the checkout. With no argument it reads origin and the upstream remote, each by its configured URL (before
+an insteadOf rewrite); with one it reads that repo, the one a `--repo` comment goes to. The repo is the maintainer's
+own when the gh user (`gh api user`) owns each repo read, and origin (or the named repo) is no fork of another owner's
+repo (GitHub's `parent`). Prints one line:
 
   own: <login> owns <owner/repo>[, ...]
   not own: <owner/repo> (<where>) belongs to <owner>, not <login>
@@ -49,7 +50,7 @@ def main(argv):
         read.append(Read(argv[0], "named", True))
     else:
         for remote in ("origin", "upstream"):
-            code, url, _ = run("git", "remote", "get-url", remote)
+            code, url, _ = run("git", "config", "--get", f"remote.{remote}.url")
             if code:
                 if remote == "origin":
                     die("no origin remote in this checkout; name the repo: repo-owner <owner>/<repo>")
