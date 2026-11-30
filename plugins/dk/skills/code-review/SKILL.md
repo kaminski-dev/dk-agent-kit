@@ -80,7 +80,7 @@ When you wrote the change (`dk:implement` sends you here), or the user asks you 
 2. **Answer** each id in the **ledger**, a table of id, severity and outcome, kept in the scratch directory and carried into the PR body when one follows:
    - `fixed: <commit>, <the check that shows it>`: the smallest fix. Prefer deleting or narrowing code over a new lock, cache, helper or option; add one focused test that fails without the fix when the intent needs it.
    - `disagree: <why, with file:line, a test or output>`.
-   - `declined: <one line>`: out of scope, or a nit. One worth doing goes through scope intake (`dk:issue-flow` step 3), and its outcome carries the issue number.
+   - `declined: <one line>`: out of scope, or a nit. One worth doing goes through scope intake (`dk:issue-flow` step 3): folded in, its outcome is `fixed`; filed, it carries the issue number.
 
    Agree on the evidence alone, never to end the loop.
 3. **Measure.** Run `git diff --shortstat <fixed-point>` before the first fix and after each round's fixes, once the checks they touch pass and the fixes are committed. When review fixes grew the diff, cut first: undo or narrow what no blocker or should needs, before another round.

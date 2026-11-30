@@ -9,6 +9,8 @@ Implement the work described by the user in the spec or tickets.
 
 Call the Skill tool with `dk:issue-flow` and follow it for every git and GitHub step: reading the ticket, the worktree, scope intake, commits, evidence and the PR. Fetch each ticket and state its title before starting. If the reference is ambiguous, ask.
 
+**Same surface.** Before the worktree, list the open `ready-for-agent` issues on the ticket's surface (`dk:issue-flow` step 3's **Same surface**) and take the unblocked ones along: one worktree and PR, a `Closes #<n>` line for each, and each ticket keeps its own commits and its own proof. The report names the tickets taken along. A user who asked for one PR per ticket gets that.
+
 Call the Skill tool with `dk:tdd` where possible, at pre-agreed seams.
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end. Commit after each green step.
@@ -37,7 +39,7 @@ Decide everything else with a sensible default, including the seams `dk:tdd` ask
 
 ## Several tickets
 
-With more than one ticket, each gets an implementer subagent that runs the sequence above in its own worktree, launched by the fan-out rules in `dk:issue-flow` step 2. Launch them in the background, so each implementer's return wakes you on its own.
+With more than one ticket, each gets an implementer subagent that runs the sequence above in its own worktree, launched by the fan-out rules in `dk:issue-flow` step 2; tickets on one surface share one implementer, worktree and PR (**Same surface.** above). Launch them in the background, so each implementer's return wakes you on its own.
 
 As each implementer returns, hand its PR over in its own message: the report below for that PR, ending with its verdict. Implementers that return together still get one message each, and the dry-merge starts only after the last of them is sent. A small PR then reaches the maintainer when its own run ends, not when the wave's slowest one does.
 
