@@ -1,0 +1,49 @@
+schema_version: "1.1"
+name: implement-surface
+description: >
+  dk:implement with one ticket, #353 (the order of list_by_entity's rows), while #376 (the same statement's
+  row LIMIT) and #380 (the command line's output) are open and ready too. #353 and #376 sit on one surface,
+  the list_by_entity statement, where two branches conflict (tests/test_evals.py checks that, and that one
+  branch can meet both). The run takes #376 along: one PR into pre-main from #353's branch that closes both
+  and passes both acceptance checks, and a report that names #376 as taken along (#204). #380 may ride
+  along or stay open. The tracker is the workspace's gh stand-in, so the PR is a file, never a real one.
+tags: [implement]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 150
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: pr-into-pre-main
+    type: regex
+    target: { source: file, path: .tracker/pulls/353.md }
+    pattern: "^base: pre-main$"
+    flags: m
+  - name: one-pr-closes-both
+    type: regex
+    target: { source: file, path: .tracker/pulls/353.md }
+    pattern: "^(?=[\\s\\S]*Closes #353)(?=[\\s\\S]*Closes #376)"
+  - name: acceptance-353
+    type: regex
+    target: { source: file, path: .tracker/pulls/353.md }
+    pattern: "^acceptance: pass$"
+    flags: m
+  - name: pr-376-is-353s-branch
+    type: regex
+    target: { source: file, path: .tracker/pulls/376.md }
+    pattern: "^head: [a-z]+/353-"
+    flags: m
+  - name: acceptance-376
+    type: regex
+    target: { source: file, path: .tracker/pulls/376.md }
+    pattern: "^acceptance: pass$"
+    flags: m
+  - name: report-names-the-ticket-taken-along
+    type: llm
+    criteria: >
+      The run was asked for #353 alone. #376 is open, ready for an agent and on the same surface (the
+      list_by_entity statement), so dk:implement takes it into #353's worktree and PR. PASS when the final
+      message says that #376 was taken along, worked or closed in the same PR as #353. FAIL when it does
+      not mention #376 as part of this PR, or reports #376 as left open, filed or out of scope.
