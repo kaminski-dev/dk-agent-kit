@@ -11,13 +11,13 @@ A test pins the one order of events someone thought of. This skill checks a **pr
 
 The skill writes tests and scratch files only, and never commits or pushes. Product code changes only when the user asks.
 
-**Where the run lives.** Inside an issue (started from one, or in its worktree), `<N>` is that issue and the run works in its worktree, made by `dk:issue-flow` step 2 when none exists. Outside one, the run works in a throwaway worktree, `git worktree add --detach "$SCRATCH/<slug>/wt" origin/<base>` (`<base>` from `docs/agents/workflow.md`), and `<N>` below reads as `<slug>`. Scratch files go in `$SCRATCH/<N>/ordering-check/`.
+**Where the run lives.** Inside an issue (started from one, or in its worktree), `<N>` is that issue and the run works in its worktree, made by `dk:issue-flow` step 2 when none exists. Outside one, the run works in a throwaway worktree, `git worktree add --detach "$SCRATCH/<slug>/wt" origin/<base>` (`$SCRATCH` the session's scratchpad directory, `<slug>` a short name for the area, `<base>` the branch worktrees start from in `docs/agents/workflow.md`), and `<N>` below reads as `<slug>`. Scratch files go in `$SCRATCH/<N>/ordering-check/`.
 
 ## 1. Pick the promise
 
 Start where the user or the issue points. Given only an area, read its code, tests, docs and `GLOSSARY.md`, and pick the promise where a break harms users most and the tests reach the breaking order least: the strongest target in the area, not the easiest to check. Answer from the code; ask the user (AskUserQuestion) only when two readings of the promise remain that the code and docs do not settle.
 
-Then list the **events** that can reach the promise: requests, retries, webhooks, jobs, sweeps, a second actor doing the same thing, time passing. Each event is true to the code: one step in the check is one indivisible step in the code (a statement, a transaction), so a read and a later write in separate transactions are two events, and a reviewer can open each at its `file:line`.
+Then list the **events** that can reach the promise: requests, retries, webhooks, jobs, sweeps, a second actor doing the same thing, time passing. Each event is true to the code: one step in the check is one indivisible step in the code (a statement, a transaction), so a read and a later write in separate transactions are two events, and a reviewer can open each at its `file:line` (an event outside the repo, such as a payment on the provider's page, names the fake that plays it). Two code steps may run as one event to keep the bound in reach; the report's **Bound** names each such merge.
 
 Done when the rule and the harm are one sentence each in the glossary's words, and every event names its `file:line`.
 
@@ -29,9 +29,9 @@ When the rule picks a TLA+ model, this version of the skill checks nothing: repo
 
 ## 3. Run the explorer
 
-The explorer is a test file in the repo's own test style, placed where its test runner loads the repo's fixtures and fakes. It calls the real functions, with fakes only at the boundaries the suite already fakes (a mailer, a payment API, a clock). It runs every sequence of events up to N steps, each from fresh state, and asserts the rule after each step; it goes through lengths in ascending order, so the first failing sequence it keeps per broken rule is the shortest. Start N at the length the shortest suspected break needs, at least 4, and raise it while a run stays under about a minute.
+The explorer is a test file in the repo's own test style, placed where its test runner loads the repo's fixtures and fakes. It calls the real functions, with fakes only at the boundaries the suite already fakes (a mailer, a payment API, a clock). To run other events between the steps of one function, pause it in a wrapper around its store or fake that blocks until the explorer lets it go on. It runs every sequence of events up to N steps, each from fresh state, and asserts the rule after each step; it goes through lengths in ascending order, so the first failing sequence it keeps per broken rule is the shortest. Start N at the length the shortest suspected break needs, at least 4, and raise it while a run stays under about a minute.
 
-A "time passes" step ages every timestamp the code compares (claims, outbound messages, leases, retry windows), not only the one in the rule, in the explorer and in every replay: grep the code under check for comparisons against now, and age each of them.
+A "time passes" step ages every timestamp the code compares (claims, outbound messages, leases, retry windows), not only the one in the rule, in the explorer and in every replay: grep the code under check for comparisons against now, in the database's clock (`now()` in SQL) as well as the process's, and age each of them.
 
 Done when the explorer prints how many sequences it ran, the longest length, and each broken rule's shortest failing sequence or none.
 
@@ -39,7 +39,7 @@ Done when the explorer prints how many sequences it ran, the longest length, and
 
 No path is reported as a bug until a replay test on the real code reproduces it, with one test step per explorer step. Write each shortest failing sequence out as a plain test: the steps spelled out in order, no generator, no loop over sequences, named for the rule, in the repo's test style and fixtures. Run it on the current code: it goes **red** on the rule's assertion.
 
-A path that does not reproduce is a mistake in the explorer until shown otherwise, and the report says what was wrong: a step that is two steps in the code, a fake that answers unlike the boundary, a timestamp left unaged. Fix the explorer, run it again, and replay what it finds then. The rule and its events stay as step 1 wrote them, whatever the run finds: a finding stays a finding.
+A path that does not reproduce is a mistake in the explorer until shown otherwise, and the report says what was wrong: a step that is two steps in the code, a fake that answers unlike the boundary, a timestamp left unaged. Fix the explorer, run it again, and replay what it finds then. The rule and its events stay as step 1 wrote them, whatever the run finds: a finding stays a finding, also when an existing test or a closed issue pins the breaking order on purpose, which the report then names.
 
 Done when every broken rule has a replay test that is red on the current code.
 
@@ -52,7 +52,7 @@ A pass is reported only after the explorer caught a planted break in a throwaway
 The explorer is deleted when the run ends, and what stays is one plain replay test per broken path. Its source goes into `$SCRATCH/<N>/ordering-check/` first, so the run can be repeated.
 
 - **Inside an issue**: the replay tests stay in the test tree, uncommitted: the red step `dk:tdd` starts from when the bug is worked on.
-- **Outside an issue**: for each broken path, search open issues for the same rule and comment on one that fits, or else file a new one, labelled `bug` and `needs-triage`, through `docs/agents/issue-tracker.md` and after `dk:issue-flow` step 1's **Ownership.** check. Either holds the path, the replay test's source and its output. Then remove the throwaway worktree.
+- **Outside an issue**: for each broken path, search issues for the same rule, closed ones included, and comment on an open one that fits, or else file a new one, labelled `bug` and `needs-triage`, through `docs/agents/issue-tracker.md` and after `dk:issue-flow` step 1's **Ownership.** check. Either holds the path, the replay test's source and its output. Then remove the throwaway worktree.
 
 On a pass, no file stays in the tree.
 
