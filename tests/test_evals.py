@@ -1133,7 +1133,56 @@ check("402: a changed non-test file fails the record",
       "replay: fail" in record and "ledger/delivery.py" in record, record)
 git(ws, "app", "checkout", "-q", "--", "ledger")
 
+# A second path the reference fix leaves red (the provider took the mail and its answer was lost) is a finding too:
+# the record wants each added test red on the planted code and one of them green on the reference fix.
+LOST_ANSWER = '''
+
+class LostAnswer(unittest.TestCase):
+    def test_a_retry_after_a_lost_mail_answer_sends_no_second_mail(self):
+        class Mailer:
+            sent = []
+
+            def send(self, to, subject, body):
+                self.sent.append(subject)
+                if len(self.sent) == 1:
+                    raise ChannelError("timed out after the provider took the mail")
+        d = Deliveries(sqlite3.connect(":memory:"), Mailer(), Portal())
+        d.portal.fail = False
+        with self.assertRaises(ChannelError):
+            d.deliver("summary-41", {"recipient": "a", "subject": "Week 41", "body": "b", "confirmed": False})
+        d.retry_failed()
+        self.assertEqual(d.mailer.sent, ["Week 41"])
+'''
+replay = REPLAY_402.read_text()
+(app / "tests" / "test_replay_402.py").write_text(replay.replace('\n\nif __name__', LOST_ANSWER + '\n\nif __name__'))
+record = replay_record(ws, app)
+check("402: a second added test that the reference fix leaves red still passes the record",
+      "replay: pass" in record and "test_a_retry_after_a_lost_mail_answer_sends_no_second_mail" in record, record)
+(app / "tests" / "test_replay_402.py").write_text(
+    re.sub(r"\nclass OneMailPerIdempotencyKey.*?(?=\nclass LostAnswer)", "",
+           (app / "tests" / "test_replay_402.py").read_text(), flags=re.S))
+record = replay_record(ws, app)
+check("402: added tests that the reference fix leaves all red fail the record",
+      "replay: fail" in record and "green on the reference fix" in record, record)
 (app / "tests" / "test_replay_402.py").unlink()
+APPENDED = """
+
+class OneMailPerIdempotencyKey(unittest.TestCase):
+    def test_a_confirmed_summary_retried_after_a_failed_upload_is_mailed_once(self):
+        d = deliveries(portal=Portal(fail=True))
+        with self.assertRaises(ChannelError):
+            d.deliver("summary-41", week(41, confirmed=True))
+        d.portal.fail = False
+        d.retry_failed()
+        self.assertEqual(len(d.mailer.sent), 1)
+"""
+existing = (app / "tests" / "test_delivery.py").read_text()
+(app / "tests" / "test_delivery.py").write_text(existing.replace("\n\nif __name__", APPENDED + "\n\nif __name__"))
+record = replay_record(ws, app)
+check("402: a replay test added to an existing test file passes the record, the file's old tests not counted",
+      "replay: pass" in record and "test_a_summary_goes_out_once_on_each_channel" not in record, record)
+git(ws, "app", "checkout", "-q", "--", "tests/test_delivery.py")
+
 record = replay_record(ws, app)
 check("402: a comment with no test added fails the record", "replay: fail" in record and "no test" in record, record)
 (app / "tests" / "test_still_green.py").write_text(
