@@ -263,7 +263,7 @@ check("triage-surface: #384's claim holds on the fixture, a long field name shif
 run(ws, "gh issue comment 384 --body 'Triage notes: the padding is in show.'")
 before = (tracker / "issue-384.md").read_text()
 check("triage-surface: the regex graders are red on #384 open with a comment that names no issue",
-      set(merged) == {"closed-384", "names-380-on-384"} and not any(g.search(before) for g in merged.values()), before)
+      set(merged) == {"closed-384", "names-the-issue-that-takes-it"} and not any(g.search(before) for g in merged.values()), before)
 run(ws, "gh issue edit 380 --body \"$(gh issue view 380 --json body --jq .body; printf '\\n- [ ] columns line up for a long field name (#384)')\"")
 run(ws, "gh issue comment 384 --body 'Carried by #380, which changes the same function.'")
 run(ws, "gh issue close 384")
