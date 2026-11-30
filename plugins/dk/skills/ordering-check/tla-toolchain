@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Adapted from cursor/plugins pstack@ae5650f pstack/skills/statechart/scripts/statechart, MIT (© 2026 Lauren Tan). Changed for dk-agent-kit: only its runtime check, run before anything is fetched, refusing with the versions named instead of running statechart.
 # tla-toolchain: make this machine ready to check a TLA+ model with pstack's statechart, installing nothing
 # system-wide (dk:ordering-check, #209).
 #
