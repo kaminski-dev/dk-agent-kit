@@ -35,16 +35,16 @@ Something new turns up mid-work: a bug next door, a missing case, a cleanup. Dec
 
 **Fold it in** when all four hold:
 
-- **Same surface**: the fix lands in the component or screen the issue is about, or in files this branch already changes, tests and styles included, inside one workspace or package.
+- **Same surface**: the fix lands in the part of the product the issue is about, as its user would name it (the editor's code block, not its language menu), or in files this branch already changes, tests and styles included, inside one workspace or package. One that outgrows this mid-fix is filed.
 - **Known cause**: you can name the fix now; one that needs diagnosing first is filed.
 - **Same proof**: this issue's verify run can show it, with no stack, fixture or harness of its own.
 - **No decision owed**: it is a defect, the surface failing at what it is evidently meant to do, with no migration, new route, public API or dependency in its fix. What the product should do is the maintainer's.
 
 A defect the customer sees folds in like any other, and length is no test.
 
-Then record it, so review counts it as requested work: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body. A fold-in made after the verify run adds its proof to it; the rest of the run stands.
+Then record it, so review counts it as requested work: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body. A fold-in made after the verify run adds its proof to it; the rest stands.
 
-**Otherwise file it.** The session whose finding fails a test, or that nears compaction with findings still open, reads [filing.md](filing.md) before it files: the open issue on that surface takes the finding, a new issue only when there is none.
+**Otherwise file it.** The session whose finding fails a test, or that nears compaction with findings still open, reads [filing.md](filing.md) before it files: which issue takes the finding.
 
 ## 4. Commit per green step
 

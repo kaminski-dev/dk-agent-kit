@@ -374,8 +374,10 @@ if tests != ["Same surface", "Known cause", "Same proof", "No decision owed"]:
 for what, pattern in (
     ("a finding from dk:verify or dk:code-review taking the same tests", r"`dk:verify` or `dk:code-review`"),
     ("a finding the base already had taking the same tests", r"base already had it"),
-    ("the surface as the component or screen the issue is about, or files the branch changes",
-     r"\*\*Same surface\*\*: [^\n]*component or screen[^\n]*files this branch already changes"),
+    ("the surface as the part of the product the issue is about, named as its user would, or files the branch changes",
+     r"\*\*Same surface\*\*: [^\n]*part of the product the issue is about, as its user would name it[^\n]*files this branch already changes"),
+    # The replay of #204: 6 of 28 fold-ins grew past their surface once fixed, 4 of them into a second workspace.
+    ("a fold-in that outgrows its surface being filed", r"\*\*Same surface\*\*: [^\n]*outgrows this mid-fix is filed"),
     ("the surface staying inside one workspace or package", r"\*\*Same surface\*\*: [^\n]*one workspace or package"),
     ("a finding that needs diagnosing being filed", r"\*\*Known cause\*\*: [^\n]*diagnosing[^\n]*filed"),
     ("the proof coming from the issue's own verify run", r"\*\*Same proof\*\*: [^\n]*verify run"),
