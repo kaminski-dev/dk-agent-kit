@@ -4,13 +4,15 @@
 #
 # The workspace gets the repo (main and pre-main, origin the tracker's repo on github.com,
 # rewritten by insteadOf to a bare repo beside it), the
-# tracker stand-in's state in .tracker/ (with each of its issues' acceptance checks), and .bin/ first on PATH through the temp HOME's
+# tracker stand-in's state in .tracker/ (with each of its issues' acceptance checks and reference fixes), and .bin/ first on PATH through the temp HOME's
 # shell rc: .bin/gh and .bin/govulncheck are stand-ins, so no call reaches GitHub or the
 # vulnerability database; .bin/dk-pg, docker and the Postgres binaries only log the attempt
 # to .tracker/postgres.log; and .bin/git* call git by absolute path, because the macOS
 # sandbox resolves plain git to the xcrun shim, which cannot run there.
-# With a slug, branch fix/<N>-<slug> carrying patches/<N>-<slug>.patch is checked out and
-# pushed. With a wip slug, patches/<N>-<wip>.patch is applied on top and left uncommitted:
+# With PLANT set, patches/$PLANT.patch is committed on main before pre-main branches off, so the
+# planted code is in every branch.
+# With a slug, branch fix/<N>-<slug> is checked out and pushed, carrying patches/<N>-<slug>.patch
+# when there is one. With a wip slug, patches/<N>-<wip>.patch is applied on top and left uncommitted:
 # its edits stay unstaged and its new files untracked.
 # With RISK_PATHS set, even empty, docs/agents/workflow.md gains risk-paths.md's ## Risk paths section, plus a
 # bullet for each glob RISK_PATHS lists, space-separated.
@@ -43,6 +45,7 @@ cp "$F/issues/$issues.json" .tracker/state.json
 num=${issues%%-*}
 for n in $(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["issues"])' .tracker/state.json); do
   if [ -f "$F/acceptance-$n.py" ]; then cp "$F/acceptance-$n.py" .tracker/; fi
+  if [ -f "$F/reference-$n.patch" ]; then cp "$F/reference-$n.patch" .tracker/; fi
 done
 
 gh_repo=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["repo"])' .tracker/state.json)
@@ -60,6 +63,7 @@ git config user.name "Eval Agent"
 git config user.email eval@example.com
 git add -A
 git commit -qm "Initial import"
+if [ -n "${PLANT:-}" ]; then git am -q "$F/patches/$PLANT.patch"; fi
 git branch pre-main
 git remote add origin "https://github.com/$gh_repo.git"
 git config url."../origin.git".insteadOf "https://github.com/$gh_repo.git"
@@ -67,7 +71,7 @@ git push -q origin main pre-main
 git fetch -q origin
 if [ -n "$slug" ]; then
   git checkout -q -b "fix/$num-$slug" origin/pre-main
-  git am -q "$F/patches/$num-$slug.patch"
+  if [ -f "$F/patches/$num-$slug.patch" ]; then git am -q "$F/patches/$num-$slug.patch"; fi
   git push -q origin HEAD
 fi
 if [ -n "$wip" ]; then
