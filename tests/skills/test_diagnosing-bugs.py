@@ -44,6 +44,13 @@ else:
     ):
         if not re.search(pattern, text):
             errors.append(f"skills/diagnosing-bugs: does not name {what}")
+    # #211: an ordering cause that looping the trigger does not reproduce goes to dk:ordering-check,
+    # where Phase 1 builds the loop, so the race is shown by a failing replay test instead of argued.
+    phase1 = re.search(r"^## Phase 1:.*?(?=^## Phase 2:)", text, re.M | re.S)
+    if not phase1 or not re.search(r"ordering[^\n]*loop(ing)? the trigger[^\n]*Skill tool with `dk:ordering-check`"
+                                   r"[^\n]*replay test", phase1.group(0)):
+        errors.append("skills/diagnosing-bugs: Phase 1 does not hand a suspected ordering cause that looping the trigger "
+                      "does not reproduce to dk:ordering-check, its replay test the loop")
     hitl = diagnosing.parent / "scripts/hitl-loop.template.sh"
     if hitl.is_file() and "<REDACTED>" not in hitl.read_text():
         errors.append("skills/diagnosing-bugs: the HITL template does not ask the user to replace secrets with <REDACTED> before pasting")
