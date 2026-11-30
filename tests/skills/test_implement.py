@@ -90,4 +90,22 @@ for what, pattern in (
 if not re.search(r"report carries the PR link and its head, the tier line", report):
     errors.append("skills/implement: its ## Report does not state the tier line")
 
+# A ticket takes the open ready issues on its surface into its worktree and PR, and a wave groups its tickets by
+# surface before it fans out (#204).
+surface = re.search(r"^\*\*Same surface\.\*\*[^\n]*", implement, re.M)
+surface = surface.group(0) if surface else ""
+for what, pattern, text in (
+    ("the open ready-for-agent issues on the ticket's surface, by dk:issue-flow step 3's test",
+     r"open `ready-for-agent` issues[^.]*surface[^.]*`dk:issue-flow` step 3", surface),
+    ("blocked issues left where they are", r"unblocked", surface),
+    ("one worktree and one PR that closes each ticket", r"worktree and PR[^.]*`Closes #<n>` line for each", surface),
+    ("each ticket keeping its own commits and proof", r"own commits and its own proof", surface),
+    ("the report naming the tickets taken along", r"report names", surface),
+    ("the user's split winning", r"one PR per ticket", surface),
+    ("a wave's tickets on one surface sharing an implementer", r"tickets on one surface share one implementer",
+     several or ""),
+):
+    if not re.search(pattern, text):
+        errors.append(f"skills/implement: does not name {what}")
+
 lib.finish("dk:implement")

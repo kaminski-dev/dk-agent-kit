@@ -53,4 +53,18 @@ for what, pattern in (
 if not re.search(r"during triage \*\*must\*\* start with this disclaimer:\n", skills["triage"].read_text()):
     errors.append("skills/triage: every triage comment or issue must start with the disclaimer, on any repo")
 
+# Open issues on one surface become one issue at triage (#204): two findings on one component, open together for
+# six days, merged as two PRs eleven minutes apart.
+gather = re.search(r"^1\. \*\*Gather context\.\*\*[^\n]*", skills["triage"].read_text(), re.M)
+gather = gather.group(0) if gather else ""
+for what, pattern in (
+    ("the same-surface check, by dk:issue-flow step 3's test", r"\(c\) \*\*same surface\*\*[^;]*`dk:issue-flow` step 3"),
+    ("the finding joining the older issue as a checklist item and a brief addition",
+     r"\(c\)[^;]*;[^(]*checklist item in the older issue's body[^(]*agent brief"),
+    ("this issue closing as a duplicate that names the older one", r"\(c\)[^(]*closes as a duplicate naming it"),
+    ("several issues in one triage grouped by surface first", r"\(c\)[^(]*[Ss]everal issues[^(]*group them by surface"),
+):
+    if not re.search(pattern, gather):
+        errors.append(f"skills/triage: step 1 does not name {what}")
+
 lib.finish("dk:triage")

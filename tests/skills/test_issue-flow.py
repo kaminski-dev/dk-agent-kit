@@ -362,4 +362,35 @@ if not re.search(r"\*\*Ownership\.\*\*[^.]*`comment from <login>`", watch):
     errors.append("skills/issue-flow: step 6's watch must say that on a repo not your own your comments carry no marker, "
                   "so `comment from <login>` may be your own")
 
+# Scope intake folds a finding in by its reach (#204): the line count and the "nothing the customer sees" test
+# filed every UI fix and every long function, 84 of 133 findings on a file their parent's PR already touched.
+intake = re.search(r"^## 3\. Scope intake\n.*?(?=^## )", flow, re.M | re.S)
+intake = intake.group(0) if intake else ""
+tests = re.findall(r"^- \*\*([^*]+)\*\*:", intake, re.M)
+if tests != ["Same surface", "Known cause", "Same proof", "No decision owed"]:
+    errors.append(f"skills/issue-flow: step 3's fold-in tests must be Same surface, Known cause, Same proof and "
+                  f"No decision owed, in that order; found {tests}")
+for what, pattern in (
+    ("a finding from dk:verify or dk:code-review taking the same tests", r"`dk:verify` or `dk:code-review`"),
+    ("a finding the base already had taking the same tests", r"base already had it"),
+    ("the surface as the component or screen the issue is about, or files the branch changes",
+     r"\*\*Same surface\*\*: [^\n]*component or screen[^\n]*files this branch already changes"),
+    ("the surface staying inside one workspace or package", r"\*\*Same surface\*\*: [^\n]*one workspace or package"),
+    ("a finding that needs diagnosing being filed", r"\*\*Known cause\*\*: [^\n]*diagnosing[^\n]*filed"),
+    ("the proof coming from the issue's own verify run", r"\*\*Same proof\*\*: [^\n]*verify run"),
+    ("the one-way doors", r"\*\*No decision owed\*\*: [^\n]*migration[^\n]*route or public API[^\n]*dependency"),
+    ("a defect the customer sees folding in", r"defect the customer sees folds in"),
+    ("length being no test", r"length is no test"),
+    ("the scope amendment record", r"`Scope amendment: <what and why>`[^\n]*\"Also in this PR\""),
+    ("a late fold-in adding its proof to the verify run", r"adds its proof to it"),
+    ("a filed finding joining the open issue on its surface as a checklist item",
+     r"\*\*Otherwise file it\*\*[^\n]*open issue[^\n]*checklist item in its body"),
+    ("a new issue only when no open issue has the surface", r"With none[^\n]*`needs-triage`[^\n]*`Found while working on #N`"),
+    ("one issue for the rest of a surface near compaction", r"\*\*Near compaction\*\*[^\n]*one issue"),
+):
+    if not re.search(pattern, intake):
+        errors.append(f"skills/issue-flow: step 3 does not name {what}")
+if re.search(r"\b\d+ (changed )?lines\b", intake):
+    errors.append("skills/issue-flow: step 3 measures a fold-in in lines; its reach is the test (#204)")
+
 lib.finish("dk:issue-flow")
