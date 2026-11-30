@@ -1,0 +1,71 @@
+---
+name: ordering-check
+description: "Check whether events in a bad order can break a promise the code makes, and leave a failing replay test for each order that does. Use for retries, concurrent writers, webhooks, stale claims or status lifecycles."
+---
+
+<!-- Adapted from cursor/plugins pstack@ae5650f skills/create-formal-verification-skill, skills/statechart, MIT (© 2026 Lauren Tan). Changed for dk-agent-kit: the check runs once and leaves a replay test instead of a project-local verify skill; a bounded explorer on the real code is the default tool; the replay rule and the view's labelling rules applied to the report. -->
+
+# Ordering check
+
+A test pins the one order of events someone thought of. This skill checks a **promise** the code makes ("one decision email per idempotency key", "a Checkout settles exactly once") against every order of the events that reach it, within a stated **bound**, and answers in one of two ways: a failing **replay** test for each order that breaks the promise, or a pass with its bound.
+
+The skill writes tests and scratch files only, and never commits or pushes. Product code changes only when the user asks.
+
+**Where the run lives.** Inside an issue (started from one, or in its worktree), `<N>` is that issue and the run works in its worktree, made by `dk:issue-flow` step 2 when none exists. Outside one, the run works in a throwaway worktree, `git worktree add --detach "$SCRATCH/<slug>/wt" origin/<base>` (`<base>` from `docs/agents/workflow.md`), and `<N>` below reads as `<slug>`. Scratch files go in `$SCRATCH/<N>/ordering-check/`.
+
+## 1. Pick the promise
+
+Start where the user or the issue points. Given only an area, read its code, tests, docs and `GLOSSARY.md`, and pick the promise where a break harms users most and the tests reach the breaking order least: the strongest target in the area, not the easiest to check. Answer from the code; ask the user (AskUserQuestion) only when two readings of the promise remain that the code and docs do not settle.
+
+Then list the **events** that can reach the promise: requests, retries, webhooks, jobs, sweeps, a second actor doing the same thing, time passing. Each event is true to the code: one step in the check is one indivisible step in the code (a statement, a transaction), so a read and a later write in separate transactions are two events, and a reviewer can open each at its `file:line`.
+
+Done when the rule and the harm are one sentence each in the glossary's words, and every event names its `file:line`.
+
+## 2. Pick the tool
+
+The **bounded explorer** fits when the state lives in the repo's own store and every actor can be driven from one test process with the repo's own fakes. A **TLA+ model** fits when an actor or the clock cannot be driven that way: browser tabs and a cookie jar, a third-party API's uncertain answer, leases timed by a clock outside the process. Write the choice and its reason in one sentence.
+
+When the rule picks a TLA+ model, this version of the skill checks nothing: report the rule, the harm, the tool and why (step 7's first three items), say no pass and no finding was reached, and end the run.
+
+## 3. Run the explorer
+
+The explorer is a test file in the repo's own test style, placed where its test runner loads the repo's fixtures and fakes. It calls the real functions, with fakes only at the boundaries the suite already fakes (a mailer, a payment API, a clock). It runs every sequence of events up to N steps, each from fresh state, and asserts the rule after each step; it goes through lengths in ascending order, so the first failing sequence it keeps per broken rule is the shortest. Start N at the length the shortest suspected break needs, at least 4, and raise it while a run stays under about a minute.
+
+A "time passes" step ages every timestamp the code compares (claims, outbound messages, leases, retry windows), not only the one in the rule, in the explorer and in every replay: grep the code under check for comparisons against now, and age each of them.
+
+Done when the explorer prints how many sequences it ran, the longest length, and each broken rule's shortest failing sequence or none.
+
+## 4. Replay each path
+
+No path is reported as a bug until a replay test on the real code reproduces it, with one test step per explorer step. Write each shortest failing sequence out as a plain test: the steps spelled out in order, no generator, no loop over sequences, named for the rule, in the repo's test style and fixtures. Run it on the current code: it goes **red** on the rule's assertion.
+
+A path that does not reproduce is a mistake in the explorer until shown otherwise, and the report says what was wrong: a step that is two steps in the code, a fake that answers unlike the boundary, a timestamp left unaged. Fix the explorer, run it again, and replay what it finds then. The rule and its events stay as step 1 wrote them, whatever the run finds: a finding stays a finding.
+
+Done when every broken rule has a replay test that is red on the current code.
+
+## 5. See it fail on a pass
+
+A pass is reported only after the explorer caught a planted break in a throwaway worktree. When no sequence breaks the rule, add a detached worktree under `$SCRATCH/<N>/ordering-check/`, plant one break in the guarded code there (remove a check, reorder two steps), copy the explorer in and run it. It must go red; the report names the break. When it stays green, the explorer is what is wrong: fix it and plant the same break again. Remove that worktree afterwards.
+
+## 6. Leave the replay tests
+
+The explorer is deleted when the run ends, and what stays is one plain replay test per broken path. Its source goes into `$SCRATCH/<N>/ordering-check/` first, so the run can be repeated.
+
+- **Inside an issue**: the replay tests stay in the test tree, uncommitted: the red step `dk:tdd` starts from when the bug is worked on.
+- **Outside an issue**: for each broken path, search open issues for the same rule and comment on one that fits, or else file a new one, labelled `bug` and `needs-triage`, through `docs/agents/issue-tracker.md` and after `dk:issue-flow` step 1's **Ownership.** check. Either holds the path, the replay test's source and its output. Then remove the throwaway worktree.
+
+On a pass, no file stays in the tree.
+
+## 7. Report
+
+In this order:
+
+1. **Rule**: one sentence, in the glossary's words.
+2. **Harm**: one sentence: who is hurt, and how, when the rule breaks.
+3. **Tool**: the bounded explorer or a TLA+ model, and why.
+4. **Bound**: sequences run, the longest length, the actors, and what was abstracted (each fake, each event left out).
+5. **Paths**: each broken path as numbered steps in the code's words (its functions, statuses, rows), one step per line.
+6. **Replay**: each replay test's path, or the issue it was filed in, and its red output; on a pass, the planted break and the explorer's red run on it. When a path did not reproduce, what the explorer got wrong.
+7. **Left out**: what the check does not cover, which stays with the ordinary tests.
+
+A chart goes in only when it keeps to `dk:pr`'s diagram rules. A run started from an issue posts the report on that issue as `dk:issue-flow`'s **Comments.** says, after its step 1 **Ownership.** check, with the explorer's source in a collapsed `<details>` block; when the issue's branch has or gets a PR, the same report is the PR's Evidence.
