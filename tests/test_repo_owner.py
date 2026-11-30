@@ -25,8 +25,9 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def run(viewer, remotes, repos=None, args=()):
-    """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer."""
+def run(viewer, remotes, repos=None, args=(), instead_of=None):
+    """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer.
+    instead_of maps a URL prefix to the one git fetches from instead (`url.<to>.insteadOf <from>`)."""
     root = pathlib.Path(tempfile.mkdtemp(prefix="dk-repo-owner-"))
     try:
         (root / ".bin").mkdir()
@@ -41,6 +42,8 @@ def run(viewer, remotes, repos=None, args=()):
         for name, slug in remotes.items():
             url = f"git@github.com:{slug}.git" if name == "origin" else f"https://github.com/{slug}.git"
             subprocess.run(["git", "-C", str(repo), "remote", "add", name, url], env=env, check=True)
+        for prefix, to in (instead_of or {}).items():
+            subprocess.run(["git", "-C", str(repo), "config", f"url.{to}.insteadOf", prefix], env=env, check=True)
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], cwd=repo, env=env, capture_output=True,
                               text=True)
     finally:
@@ -51,6 +54,11 @@ r = run("kaminski-dev", {"origin": "kaminski-dev/jetztbar-platform"})
 check("the gh user's own repo: own", r.returncode == 0 and r.stdout.startswith("own: "), (r.returncode, r.stdout, r.stderr))
 r = run("Kaminski-Dev", {"origin": "kaminski-dev/jetztbar-platform"})
 check("logins compare without case", r.stdout.startswith("own: "), (r.stdout, r.stderr))
+
+# The eval fixtures fetch origin from a local bare repo through insteadOf, as a mirror or an ssh rewrite would.
+r = run("acme", {"origin": "acme/ledger"}, instead_of={"git@github.com:acme/ledger.git": "../origin.git"})
+check("an origin git fetches from elsewhere through insteadOf: read as configured, own",
+      r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
 
 r = run("kaminski-dev", {"origin": "acme/app"})
 check("another owner's origin: not own, naming the owner",
