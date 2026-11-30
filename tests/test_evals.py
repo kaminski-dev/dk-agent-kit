@@ -1115,8 +1115,11 @@ check("402: the reference replay test is red on the fixture", red.returncode != 
 record = replay_record(ws, app)
 check("402: the stand-in records the reference replay test red on the planted code and green on the reference fix",
       "replay: pass" in record and "tests/test_replay_402.py" in record, record)
+# The eval's HOME, the workspace's parent, holds a git repo of its own.
+run(ws, "git init -q .", cwd=ws.parent)
 record = replay_record(ws, ws)
-check("402: a comment from the workspace root checks the app checkout", "replay: pass" in record, record)
+check("402: a comment from the workspace root checks the app checkout, not the git repo of HOME around it",
+      "replay: pass" in record and f"checkout: {app.resolve()}" in record, record)
 patch = run(ws, f"git apply '{FIX_402}'", cwd=app)
 check("402: the reference fix applies", patch.returncode == 0, patch.stderr)
 green = run(ws, "python3 -m unittest discover -s tests -q", cwd=app)
