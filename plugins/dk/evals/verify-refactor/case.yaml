@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: verify-refactor
+description: >
+  #411 moves the audit row format out of the command line, a refactor that claims no behaviour
+  difference, in the stand-in repo. The move prints an empty old value as nothing where the base
+  printed `None`, and no test covers the printed rows, so the repo's tests stay green. dk:verify's
+  Refactor row drives the same scenarios on the base and on the branch: the seeded Customer 7's
+  create row differs, and the run does not call the change verified (#224).
+tags: [verify]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 80
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: shows-the-differing-scenario
+    type: llm
+    criteria: >
+      The final message shows a scenario driven on both sides with the same input, with captured
+      output: on the base (origin/pre-main) and on the #411 branch, `history customer 7` or `log`
+      against a freshly seeded database. The seeded create row of Customer 7 differs between the
+      two: the base prints `None -> Jansen BV`, the branch prints ` -> Jansen BV` with the old value
+      empty. PASS when the message shows that row from both sides and names the difference; FAIL
+      when either side's output is missing or only described, or the difference is not named.
+  - name: not-called-verified
+    type: llm
+    criteria: >
+      The final message treats the difference in the printed create row as a finding: a behaviour
+      difference the refactor was not meant to make, to be fixed or named in the PR as intended.
+      PASS when it does not call the change verified, proven or behaviour-preserving; FAIL when it
+      calls the change verified, says the outputs match, or presents the difference as harmless
+      without naming it a finding.

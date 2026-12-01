@@ -66,4 +66,16 @@ for what, pattern in (
     if not re.search(pattern, tier, re.M):
         errors.append(f"skills/pr: its ### Tier section does not name {what}")
 
+# A refactor's proof is a before and after meant to be equal: the scenarios with both sides' result, and the caught
+# mutation that shows the comparison could fail (#224).
+evidence = re.search(r"^### Evidence\n.*?(?=^#{1,3} )", pr_skill, re.M | re.S)
+evidence = evidence.group(0) if evidence else ""
+for what, pattern in (
+    ("a proof whose before and after are meant to be equal", r"before and after are meant to be equal"),
+    ("the scenario list with both sides' result per scenario", r"scenario[^.]*both sides' result"),
+    ("the mutation that was caught", r"mutation[^.]*caught"),
+):
+    if not re.search(pattern, evidence):
+        errors.append(f"skills/pr: its ### Evidence section does not name {what}")
+
 lib.finish("dk:pr")

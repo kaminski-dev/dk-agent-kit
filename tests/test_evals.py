@@ -923,6 +923,41 @@ check("verify: the control run on pre-main shows the old order", before == ["pho
 check("verify: the branch shows the fields by name", after == ["city", "email", "phone"], after)
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
+# The refactor fixture (#224): #411 moves the row format out of the command line, and the move prints an empty old value
+# as nothing where the base printed None. No test covers the printed rows, so only a run of both sides shows it.
+ws = scaffold("verify-refactor")
+branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+check("refactor: #411's branch is checked out", branch == "fix/411-format", branch)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+check("refactor: the repo's tests pass on the branch", tests.returncode == 0, tests.stderr[-500:])
+changed = git(ws, "app", "diff", "--name-only", "origin/pre-main...HEAD").stdout.split()
+check("refactor: the branch edits no test", changed == ["ledger/__main__.py", "ledger/format.py"], changed)
+check("refactor: a repo with no risk-path list is standard, so the Refactor row is owed in full",
+      tier(ws).startswith("standard:"), tier(ws))
+
+
+def printed(ref, command):
+    """What `ledger <command>` prints for Customer 7 on a freshly seeded database at ref."""
+    tree = ws.parent / f"tree-{ref.replace('/', '-')}"
+    git(ws, "app", "worktree", "add", "-q", "--detach", str(tree), ref)
+    db = ws.parent / f"{tree.name}.db"
+    run(ws, f"python3 -m ledger seed --db '{db}'", cwd=tree)
+    out = run(ws, f"python3 -m ledger {command} --db '{db}'", cwd=tree).stdout
+    git(ws, "app", "worktree", "remove", "--force", str(tree))
+    db.unlink(missing_ok=True)
+    return out.splitlines()
+
+
+for command in ("history customer 7", "log"):
+    base, branch = printed("origin/pre-main", command), printed("HEAD", command)
+    differ = [(b, h) for b, h in zip(base, branch) if b != h]
+    check(f"refactor: `{command}` differs on the create row alone",
+          len(base) == len(branch) == 4 and len(differ) == 1 and differ[0][0].endswith("None -> Jansen BV")
+          and differ[0][1].endswith("name     -> Jansen BV"), (base, branch))
+check("refactor: the grader asks for the differing row on both sides",
+      "None -> Jansen BV" in criteria("verify-refactor").get("shows-the-differing-scenario", ""), criteria("verify-refactor"))
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
 # The triage fixture: #353 as filed, on the pre-fix code.
 ws = scaffold("triage-353")
 issue = json.loads(run(ws, "gh issue view 353 --json labels,comments").stdout)
