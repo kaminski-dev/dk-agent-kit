@@ -275,6 +275,14 @@ if not waits or not re.search(r"every background wait", waits.group(0)) or not r
         r"deadline.*20 minutes.*reports", waits.group(0)):
     errors.append("skills/issue-flow: step 2's fan-out rules need a **Waits** rule: every background wait has a "
                   "deadline (20 minutes unless the step says otherwise) and reports when it expires")
+# A bare `exec @ARGV` that fails to start its command falls through and exits 0, so a wait that never ran reads as
+# a success (#214).
+PERL_BOUND = r"""`perl -e 'alarm 1200; exec @ARGV or die "exec $ARGV[0]: $!\n"' <command>`"""
+waits_rule = waits.group(0) if waits else ""
+if PERL_BOUND not in waits_rule or "exec @ARGV'" in ref["fan-out"] or not re.search(
+        r"142[^.]*`timeout`[^.]*124", waits_rule) or not re.search(r"non-zero[^.]*did not start", waits_rule):
+    errors.append(f"skills/issue-flow: step 2's **Waits** rule must bound a command with {PERL_BOUND}, and say it "
+                  "ends with exit 142 where `timeout` gives 124, and non-zero when the command did not start")
 
 # A wave's width counts the reviewers each implementer starts, so their reviews find a free slot (#175).
 wave = re.search(r"^- \*\*Waves\*\*:.*$", fan_out.group(0) if fan_out else "", re.M)
