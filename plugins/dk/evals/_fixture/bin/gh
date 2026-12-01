@@ -385,13 +385,19 @@ def changed_files(tree, base):
 
 
 def outcomes(src, test):
-    """{test id: ok, FAIL, ERROR or skipped} for one test file in src, read from unittest's verbose lines."""
-    path = src / test
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", str(path.parent), "-p", path.name],
+    """{test id: ok, FAIL, ERROR or skipped} for one test file in src, read from unittest's verbose lines.
+
+    It is discovered from tests/, as the suite runs, so a file in a package under tests/ keeps its relative imports
+    and its package in each id; the pattern matches its name in every folder, so only its own module's ids count.
+    """
+    path = pathlib.PurePath(test)
+    module = ".".join(path.relative_to("tests").with_suffix("").parts)
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests", "-p", path.name],
                        cwd=src, capture_output=True, text=True, timeout=CHECK_TIMEOUT)
-    found = re.findall(r"^(\w+) \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)
+    found = re.findall(r"^([\w.]+) \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)
     # Python 3.11 prints the test's full id in the brackets, 3.10 and older only its class.
-    return {(test if test.endswith("." + name) else f"{test}.{name}"): outcome for name, test, outcome in found}
+    ids = {(test if test.endswith("." + name) else f"{test}.{name}"): outcome for name, test, outcome in found}
+    return {t: o for t, o in ids.items() if t.startswith(module + ".") or t == f"unittest.loader._FailedTest.{module}"}
 
 
 def replay_check(num):
