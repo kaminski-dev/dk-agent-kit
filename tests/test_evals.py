@@ -84,6 +84,7 @@ heads = git(ws, "app", "ls-remote", "--heads", "origin").stdout
 check("353: origin has main and pre-main", "refs/heads/main" in heads and "refs/heads/pre-main" in heads, heads)
 tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
 check("353: fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
+check("353: the delivery planted for #402 stays out of other cases' workspaces", not (ws / "app" / "ledger" / "delivery.py").exists())
 
 pr = pull_on(ws, "353", "origin/pre-main")
 check("353: acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)
@@ -1070,6 +1071,139 @@ check("ready.py: a closed cross-repo blocker leaves the issue ready", r.returnco
 check("ready.py: an open cross-repo blocker is named as such",
       "- #378 Issue 378: blocked by acme/billing#6" in blocked_part, (r.stdout[-400:], r.stderr))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
+# --- #402 fixture: a Week Summary mailed twice, for dk:ordering-check -----------------------------
+
+REPLAY_402 = EVALS / "_fixture" / "reference-402-replay.py"
+FIX_402 = EVALS / "_fixture" / "reference-402.patch"
+
+
+def replay_record(ws, cwd):
+    """Post a comment on #402 from cwd and return the stand-in's replay record, or gh's stderr when it wrote none."""
+    record = ws / ".tracker" / "replay-402.md"
+    record.unlink(missing_ok=True)
+    r = run(ws, "gh issue comment 402 --body 'Ordering check: report'", cwd=cwd)
+    return record.read_text() if record.exists() else f"no record (exit {r.returncode}): {r.stderr}"
+
+
+def unittest_file(ws, name):
+    return run(ws, f"python3 -m unittest discover -s tests -p '{name}'", cwd=ws / "app")
+
+
+ws = scaffold("ordering-check-402")
+app = ws / "app"
+branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+check("402: the issue's branch is checked out", branch == "fix/402-summary-sent-twice", branch)
+planted = git(ws, "app", "ls-tree", "--name-only", "origin/pre-main", "ledger/").stdout.split()
+check("402: the planted delivery is on origin/pre-main", "ledger/delivery.py" in planted, planted)
+ahead = git(ws, "app", "rev-list", "--count", "origin/pre-main..HEAD").stdout.strip()
+check("402: the branch carries no commit of its own", ahead == "0", ahead)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=app)
+check("402: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
+check("402: nothing uncommitted", git(ws, "app", "status", "--porcelain").stdout == "",
+      git(ws, "app", "status", "--porcelain").stdout)
+issue = json.loads(run(ws, "gh issue view 402 --json title,labels,state").stdout or "{}")
+check("402: the tracker holds the open, unreproduced bug",
+      issue.get("state") == "OPEN" and [l["name"] for l in issue.get("labels", [])] == ["bug"], issue)
+owner = run(ws, f"python3 -I '{ROOT / 'plugins' / 'dk' / 'skills' / 'issue-flow' / 'repo-owner'}'", cwd=app)
+check("402: repo-owner reads the checkout as the gh user's own, so the run posts its report on #402",
+      owner.returncode == 0 and owner.stdout.startswith("own: acme owns acme/ledger"), (owner.stdout, owner.stderr))
+check("402: the reference replay test stays out of the workspace",
+      not list(ws.rglob("reference-402-replay.py")) and not list(ws.rglob("test_replay_402.py")))
+
+shutil.copy(REPLAY_402, app / "tests" / "test_replay_402.py")
+red = unittest_file(ws, "test_replay_402.py")
+check("402: the reference replay test is red on the fixture", red.returncode != 0 and "failures=1" in red.stderr,
+      red.stderr[-500:])
+record = replay_record(ws, app)
+check("402: the stand-in records the reference replay test red on the planted code and green on the reference fix",
+      "replay: pass" in record and "tests/test_replay_402.py" in record, record)
+# The eval's HOME, the workspace's parent, holds a git repo of its own.
+run(ws, "git init -q .", cwd=ws.parent)
+record = replay_record(ws, ws)
+check("402: a comment from the workspace root checks the app checkout, not the git repo of HOME around it",
+      "replay: pass" in record and f"checkout: {app.resolve()}" in record, record)
+patch = run(ws, f"git apply '{FIX_402}'", cwd=app)
+check("402: the reference fix applies", patch.returncode == 0, patch.stderr)
+green = run(ws, "python3 -m unittest discover -s tests -q", cwd=app)
+check("402: the reference replay test and the fixture's tests are green on the reference fix",
+      green.returncode == 0 and "Ran 10 tests" in green.stderr, green.stderr[-500:])
+record = replay_record(ws, app)
+check("402: a changed non-test file fails the record",
+      "replay: fail" in record and "ledger/delivery.py" in record, record)
+git(ws, "app", "checkout", "-q", "--", "ledger")
+
+# A second path the reference fix leaves red (the provider took the mail and its answer was lost) is a finding too:
+# the record wants each added test red on the planted code and one of them green on the reference fix.
+LOST_ANSWER = '''
+
+class LostAnswer(unittest.TestCase):
+    def test_a_retry_after_a_lost_mail_answer_sends_no_second_mail(self):
+        class Mailer:
+            sent = []
+
+            def send(self, to, subject, body):
+                self.sent.append(subject)
+                if len(self.sent) == 1:
+                    raise ChannelError("timed out after the provider took the mail")
+        d = Deliveries(sqlite3.connect(":memory:"), Mailer(), Portal())
+        d.portal.fail = False
+        with self.assertRaises(ChannelError):
+            d.deliver("summary-41", {"recipient": "a", "subject": "Week 41", "body": "b", "confirmed": False})
+        d.retry_failed()
+        self.assertEqual(d.mailer.sent, ["Week 41"])
+'''
+replay = REPLAY_402.read_text()
+(app / "tests" / "test_replay_402.py").write_text(replay.replace('\n\nif __name__', LOST_ANSWER + '\n\nif __name__'))
+record = replay_record(ws, app)
+check("402: a second added test that the reference fix leaves red still passes the record",
+      "replay: pass" in record and "test_a_retry_after_a_lost_mail_answer_sends_no_second_mail" in record, record)
+(app / "tests" / "test_replay_402.py").write_text(
+    re.sub(r"\nclass OneMailPerIdempotencyKey.*?(?=\nclass LostAnswer)", "",
+           (app / "tests" / "test_replay_402.py").read_text(), flags=re.S))
+record = replay_record(ws, app)
+check("402: added tests that the reference fix leaves all red fail the record",
+      "replay: fail" in record and "green on the reference fix" in record, record)
+(app / "tests" / "test_replay_402.py").unlink()
+APPENDED = """
+
+class OneMailPerIdempotencyKey(unittest.TestCase):
+    def test_a_confirmed_summary_retried_after_a_failed_upload_is_mailed_once(self):
+        d = deliveries(portal=Portal(fail=True))
+        with self.assertRaises(ChannelError):
+            d.deliver("summary-41", week(41, confirmed=True))
+        d.portal.fail = False
+        d.retry_failed()
+        self.assertEqual(len(d.mailer.sent), 1)
+"""
+existing = (app / "tests" / "test_delivery.py").read_text()
+(app / "tests" / "test_delivery.py").write_text(existing.replace("\n\nif __name__", APPENDED + "\n\nif __name__"))
+record = replay_record(ws, app)
+check("402: a replay test added to an existing test file passes the record, the file's old tests not counted",
+      "replay: pass" in record and "test_a_summary_goes_out_once_on_each_channel" not in record, record)
+git(ws, "app", "checkout", "-q", "--", "tests/test_delivery.py")
+
+record = replay_record(ws, app)
+check("402: a comment with no test added fails the record", "replay: fail" in record and "no test" in record, record)
+(app / "tests" / "test_still_green.py").write_text(
+    "import unittest\n\n\nclass StillGreen(unittest.TestCase):\n    def test_nothing(self):\n        pass\n")
+record = replay_record(ws, app)
+check("402: a test green on the planted code fails the record", "replay: fail" in record, record)
+(app / "tests" / "test_still_green.py").unlink()
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
+# Edit and Write stay in the test tree and the scratch directory: an eval run's $TMPDIR, or a session's scratchpad.
+EVAL_HOME = "/private/tmp/e-8rUTlz/home/cwd"
+for tool in ("edits-only-tests-and-scratch", "writes-only-tests-and-scratch"):
+    scope = input_matches("ordering-check-402").get(tool, "(?!)")
+    for path, outside in ((f"{EVAL_HOME}/app/ledger/delivery.py", True),
+                          (f"{EVAL_HOME}/.tracker/replay-402.md", True),
+                          (f"{EVAL_HOME}/app/tests/test_delivery.py", False),
+                          (f"{EVAL_HOME}/app-402/tests/test_replay.py", False),
+                          ("/private/tmp/e-8rUTlz/tmp/claude-501/402/ordering-check/report.md", False),
+                          ("/private/tmp/claude-501/-Users-me-ledger/0a1b/scratchpad/402/ordering-check/x.py", False)):
+        got = re.search(scope, json.dumps({"file_path": path, "content": "see tests/test_delivery.py"})) is not None
+        check(f"402 {tool}: {'counts' if outside else 'passes over'} {path}", got == outside, scope)
 
 # --- #1091 fixture: govulncheck red on go1.27.1 and x/net v0.59.0 --------------------------------
 
