@@ -68,7 +68,7 @@ CHECKS = [
     skill("implement-spec", "plugins/dk/evals/_fixture/bin/gh"),
     skill("issue-flow"),
     skill("modernize"),
-    skill("ordering-check", "README.md", "THIRD_PARTY/*"),
+    skill("ordering-check", "README.md", "THIRD_PARTY/*", "upstream/UPSTREAM.md"),
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
     skill("retro"),
     skill("setup"),
