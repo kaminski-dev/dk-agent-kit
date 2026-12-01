@@ -66,19 +66,19 @@ sha256() {
 fetch() {
   curl -fsSL --retry 2 -o "$2" "$1" || die "could not download $1"
 }
-# publish <checked download> <install> <file the install holds>: the download enters the cache by one rename, under
+# publish <checked download> <install> <file the install holds> [x]: the download enters the cache by one rename, under
 # a lock on publish.lock that the kernel lets go of when its holder exits, crashed or not (perl's flock: stock macOS
-# has no flock command). An install that holds its file stays, a concurrent run's too; one that does not is moved
-# into the stage first, which the EXIT trap removes.
+# has no flock command). An install whose file is a regular file, executable with x, stays, a concurrent run's too;
+# any other is moved into the stage first, which the EXIT trap removes.
 publish() {
   perl -MFcntl=:flock -e '
-    my ($from, $to, $file, $lock, $aside) = @ARGV;
+    my ($from, $to, $file, $lock, $aside, $exec) = @ARGV;
     my $held;
     open($held, ">", $lock) && flock($held, LOCK_EX) or die "cannot lock $lock: $!\n";
-    exit 0 if -e "$to/$file";
+    exit 0 if -f "$to/$file" && (!$exec || -x _);
     !-e $to or rename($to, $aside) or die "cannot move the incomplete $to aside: $!\n";
     rename($from, $to) or die "cannot publish $to: $!\n";
-  ' "$1" "$2" "$3" "$cache/publish.lock" "$stage/aside-${2##*/}" || die "could not enter $2 into the cache"
+  ' "$1" "$2" "$3" "$cache/publish.lock" "$stage/aside-${2##*/}" "${4:-}" || die "could not enter $2 into the cache"
 }
 
 jar_dir="$cache/tla2tools-$TLA2TOOLS_VERSION" jar_url="https://github.com/tlaplus/tlaplus/releases/download/v$TLA2TOOLS_VERSION/tla2tools.jar"
@@ -106,7 +106,7 @@ if [[ ! -x $jdk_dir/$java_bin ]]; then
   mkdir "$stage/jdk"
   tar -xzf "$stage/$archive" -C "$stage/jdk"
   [[ -x $stage/jdk/$TEMURIN_TAG/$java_bin ]] || die "$archive holds no $TEMURIN_TAG/$java_bin; nothing was cached"
-  publish "$stage/jdk/$TEMURIN_TAG" "$jdk_dir" "$java_bin"
+  publish "$stage/jdk/$TEMURIN_TAG" "$jdk_dir" "$java_bin" x
 fi
 
 pstack_dir="$cache/pstack-$PSTACK_COMMIT"
@@ -123,7 +123,7 @@ if [[ ! -x $pstack_dir/$statechart ]]; then
   got=$(git -C "$repo" rev-parse HEAD)
   [[ $got == "$PSTACK_COMMIT" ]] || die "pstack's fetch landed on $got, not the pinned $PSTACK_COMMIT; nothing was cached"
   [[ -x $repo/$statechart ]] || die "pstack at $PSTACK_COMMIT has no $statechart; nothing was cached"
-  publish "$repo" "$pstack_dir" "$statechart"
+  publish "$repo" "$pstack_dir" "$statechart" x
 fi
 
 echo "TLA2TOOLS=$jar_dir/tla2tools.jar"
