@@ -378,6 +378,13 @@ def case_monthly_run_needs_what_it_reads(root):
             assert "monthly" not in out, (name, out)
 
 
+def case_config_without_projects_still_names_the_doc_check(root):
+    repo, env = dk_repo(root, "no-projects", sessions=False)
+    os.rmdir(os.path.join(env["CLAUDE_CONFIG_DIR"], "projects"))
+    _, out, _ = run(repo, make_stubs(root, "no-projects"), env=env)
+    assert "monthly runs due: /dk:verify-doc-check (none recorded); " in out and "retro" not in out, out
+
+
 def case_a_run_dk_runs_records_settles_the_line(root):
     repo, env = dk_repo(root, "recorded")
     for skill in ("retro", "verify-doc-check"):

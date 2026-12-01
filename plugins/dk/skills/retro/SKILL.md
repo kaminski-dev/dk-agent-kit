@@ -12,7 +12,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 
 The monthly task starts the retro with the prompt `/dk:retro scheduled` (`dk:setup` offers it). Nobody answers a scheduled run, so it differs in three places:
 
-- **Start**: run `dk-runs due retro` in the repo's checkout. Exit 1 means a run in the last 28 days: stop there, with nothing filed or recorded.
+- **Start**: run `dk-runs due retro` in the repo's checkout. Any exit but 0 means it is not due, or it cannot tell: stop there, with nothing filed or recorded. An open issue titled `Retro <SINCE> to …` means an earlier run filed it and stopped before its record: record that run (step 7) and stop.
 - **Window**: from the day after the last recorded run (`dk-runs` prints it) to yesterday, or the last 30 days when none is recorded.
 - **Report** (step 6): file it as one issue labelled `needs-triage`, titled `Retro <SINCE> to <UNTIL>`, holding the mistake classes with their evidence, the proposed checks and the rule-to-check table, through `docs/agents/issue-tracker.md` and with the agent marker where `dk:issue-flow`'s **Ownership.** applies it. Its evidence names each session by id and date and each commit by SHA, and the prompt text stays in the scratchpad. The run proposes and changes nothing, and ends with no question open.
 

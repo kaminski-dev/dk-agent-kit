@@ -208,14 +208,19 @@ def claude_config():
 
 
 def monthly_runs(top, primary):
-    """The monthly runs this repo has what they need for and that ran over 35 days ago or never; fails open."""
+    """The monthly runs this repo has what they need for and that ran over MONTHLY_DAYS days ago or never; fails
+    open."""
     try:
         wanted = []
         if os.path.isfile(os.path.join(top, "docs", "agents", "workflow.md")):
             # Claude Code files a session's transcript under its launch directory, every other character a dash; a
             # worktree's directory starts with its primary checkout's.
             prefix = re.sub(r"[^A-Za-z0-9]", "-", primary)
-            if any(name.startswith(prefix) for name in os.listdir(os.path.join(claude_config(), "projects"))):
+            try:
+                sessions = os.listdir(os.path.join(claude_config(), "projects"))
+            except FileNotFoundError:
+                sessions = []
+            if any(name.startswith(prefix) for name in sessions):
                 wanted.append("retro")
         if os.path.isfile(os.path.join(top, "docs", "agents", "verify.md")):
             wanted.append("verify-doc-check")

@@ -19,10 +19,11 @@ if outcomes != ["clean", "changed", "blocked"]:
 if "`dk-runs record verify-doc-check <clean|changed|blocked>`" not in text:
     errors.append("skills/verify-doc-check: a run does not record its outcome with dk-runs")
 if not re.search(r'^SKILLS = \("retro", "verify-doc-check"\)$', dk_runs, re.M) or \
-        not re.search(r"^DEFAULT_DAYS = 28$", dk_runs, re.M):
-    errors.append("dk-runs: its skills or its 28-day default no longer match the skills' prose")
+        not re.search(r"^DUE_DAYS = 28$", dk_runs, re.M) or "once its last run is 28 days old" not in \
+        (ROOT / "README.md").read_text().replace("\n", " "):
+    errors.append("dk-runs: its skills or its 28 days no longer match the README")
 scheduled = re.search(r"^## Scheduled run\n(.*?)^## ", text, re.S | re.M)
-if not scheduled or not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs due verify-doc-check`.*exit 1.*28 days",
+if not scheduled or not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs due verify-doc-check`.*any exit but 0.*stops",
                                   scheduled.group(1), re.S):
     errors.append("skills/verify-doc-check: its **Scheduled run** section does not check dk-runs due first")
 

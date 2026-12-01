@@ -57,8 +57,6 @@ with tempfile.TemporaryDirectory() as tmp:
           line)
     code, out, _ = dk_runs(app, "due", "retro")
     check("due: a run today is not due", code == 1 and out.endswith("0 days ago; not due\n"), (code, out))
-    code, out, _ = dk_runs(app, "due", "retro", "--days", "0")
-    check("due: --days 0 makes it due", code == 0 and out.endswith("; due\n"), (code, out))
     code, out, _ = dk_runs(app, "due", "verify-doc-check")
     check("due: another skill in the same repo has its own record", code == 0 and "none recorded" in out, out)
 
@@ -83,9 +81,21 @@ with tempfile.TemporaryDirectory() as tmp:
     check("list: a later run replaces the earlier one", f"acme/app" in out and "reported" in out and "filed" not in out,
           out)
 
+    # Calendar days: a weekly task at 07:00 runs four weeks after a run that finished later in the day.
+    day = 86400
+    midnight = time.time() // day * day
+    edge = repo(tmp, "edge")
+    for name, at, want in (("28 days back, just before midnight", midnight - 27 * day - 1, (0, "28 days ago; due")),
+                           ("27 days back, at midnight", midnight - 27 * day, (1, "27 days ago; not due"))):
+        with open(record, "a") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "repo": edge,
+                                "skill": "retro", "outcome": "clean"}) + "\n")
+        code, out, _ = dk_runs(edge, "due", "retro")
+        check(f"due: a run {name} (UTC)", code == want[0] and out.endswith(want[1] + "\n"), (code, out))
+
     for args, why in ((("record", "retro"), "no outcome"), (("record", "lint", "clean"), "an unknown skill"),
                       (("record", "retro", "Clean!"), "an outcome that is not one word"),
-                      (("due", "retro", "--days", "x"), "a --days that is no number"), (("sweep",), "an unknown command")):
+                      (("due", "retro", "--days", "1"), "an extra argument"), (("sweep",), "an unknown command")):
         code, out, err = dk_runs(app, *args)
         check(f"usage: {why} exits 2", code == 2 and out == "" and err, (code, out, err))
     code, _, err = dk_runs(plain, "record", "retro", "clean")
