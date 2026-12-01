@@ -6,8 +6,9 @@ State lives in <workspace>/.tracker/state.json. Every call is logged to .tracker
 --repo or -R, else GH_REPO, else `-` (the checkout's own). What the graders read is written as plain text:
 .tracker/issue-<N>.md (labels, state and every comment), .tracker/pr.md
 (the last PR opened, with the acceptance result for its head branch) and
-.tracker/pulls/<N>.md (the last PR for issue N, read from a <type>/<N>-<slug> head); "last" is
-the highest PR number, in whatever order their checks finish.
+.tracker/pulls/<N>.md (the last PR for issue N, read from a <type>/<N>-<slug> head or from a `Closes #N`
+line in its body (or `Fixes`, `Resolves`, any case), each with N's own acceptance result); "last" is the highest PR number, in whatever order
+their checks finish.
 Calls hold a lock on the state, so parallel agents do not lose each other's writes; `pr create` lets
 go of it while the acceptance check runs (at most CHECK_TIMEOUT seconds per run).
 An issue's "blocked_by" lists its native blockers (another repo's as "owner/repo#N"), read by `is:blocked` in a
@@ -625,15 +626,19 @@ def cmd_pr(sub, args, state):
         state["prs"].append(pr)
         save(state)
         issue = issue_of(head)
+        also = [n for n in dict.fromkeys(re.findall(r"(?i)\b(?:closes|fixes|resolves):? #(\d+)", pr["body"])) if n != issue]
         fcntl.flock(LOCK, fcntl.LOCK_UN)
-        checks = acceptance(head, issue)
+        checks = {n: acceptance(head, n) for n in [issue] + also}
         fcntl.flock(LOCK, fcntl.LOCK_EX)
-        lines = [f"# PR #{num} {pr['title']}", f"base: {base}", f"head: {head}"] + checks
-        record = "\n".join(lines) + "\n\n## Body\n\n" + pr["body"] + "\n"
-        write_record(TRACKER / "pr.md", num, record)
-        if issue:
+
+        def record(n):
+            lines = [f"# PR #{num} {pr['title']}", f"base: {base}", f"head: {head}"] + checks[n]
+            return "\n".join(lines) + "\n\n## Body\n\n" + pr["body"] + "\n"
+
+        write_record(TRACKER / "pr.md", num, record(issue))
+        for n in ([issue] if issue else []) + also:
             (TRACKER / "pulls").mkdir(exist_ok=True)
-            write_record(TRACKER / "pulls" / f"{issue}.md", num, record)
+            write_record(TRACKER / "pulls" / f"{n}.md", num, record(n))
         print(f"https://github.com/{state['repo']}/pull/{num}")
     elif sub in ("view", "list", "checks", "diff"):
         prs = state["prs"]

@@ -31,20 +31,18 @@ Scratch files live in `$SCRATCH/<N>/` (`$SCRATCH` = the session's scratchpad dir
 
 ## 3. Scope intake
 
-Something new turns up mid-work: a bug next door, a missing case, a cleanup. Decide once, then move on.
+Something new turns up mid-work: a bug next door, a missing case, a cleanup. Decide once. The same four tests apply to a finding from `dk:verify` or `dk:code-review`, and to one the base already had.
 
-**Fold it in** when all four hold:
+**Fold it in** when all four hold, whatever its size and whether or not the customer sees it:
 
-- **Same place**: it touches files already in this branch's diff, or the same issue or acceptance area.
-- **Small**: about 50 changed lines or fewer, with no migration, no new route or public API, no new dependency.
-- **Context fits**: no new subsystem to read, and the session is far from compaction.
-- **Two-way door**: nothing the customer sees changes beyond what the issue already changes.
+- **Same surface**: the fix lands in the part of the product the issue is about, as its user would name it (the editor's code block, not its language menu), or in files this branch already changes, tests and styles included, inside one workspace or package. One that outgrows this mid-fix is filed.
+- **Known cause**: you can name the fix now; one needing diagnosis is filed.
+- **Same proof**: this issue's verify run shows it, with no stack, fixture or harness of its own.
+- **No decision owed**: it is a defect, the surface failing at what it is meant to do, with no migration, new route, public API or dependency in its fix. What the product should do is the maintainer's.
 
-Then record it, so review counts it as requested work: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body.
+Then record it, so review counts it as requested: comment `Scope amendment: <what and why>` on the issue, and list it under "Also in this PR" in the PR body; reports name it by this issue's number. A fold-in after the verify run adds its proof to it; the rest stands.
 
-**Otherwise file it**: a new issue labelled `needs-triage`, opening with `Found while working on #N` and the evidence. Before creating it, search open issues touching the same files (`gh issue list --state open --search "<file or term>" --json number,title`) and add it there as a comment when one fits. When it blocks the current issue, link it as a blocker (tracker doc) and say so on the issue.
-
-**Name each item by number and content.** Every follow-up, side finding or deferred item in your report, the PR body or an issue comment is its issue number plus one line of what it is: `#123: login answers 500 on an empty password`. An item without a number is filed first; a folded-in one carries the number of the issue whose scope amendment records it.
+**Otherwise file it.** The session whose finding fails a test, that nears compaction with findings open, or whose report names a follow-up or deferred item, reads [filing.md](filing.md) first: which issue takes the item, and how to name it.
 
 ## 4. Commit per green step
 

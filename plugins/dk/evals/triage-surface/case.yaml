@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: triage-surface
+description: >
+  The ledger stand-in with #353, #376 and #380 briefed and ready, and #384 untriaged: a defect in `show`
+  (ledger/__main__.py), the function #380's brief already changes, on the Customer History that #353 and
+  #376 are about too. None of the three has a PR. dk:triage makes one issue of #384 and one of them (#204):
+  #384's finding becomes a checklist item in that issue's body and an addition to its agent brief, and #384
+  closes as a duplicate naming it. #380 is the closest match; the rule permits each of the three.
+tags: [triage]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write]
+graders:
+  - name: closed-384
+    type: regex
+    target: { source: file, path: .tracker/issue-384.md }
+    pattern: "^state: closed$"
+    flags: m
+  - name: names-the-issue-that-takes-it
+    type: regex
+    target: { source: file, path: .tracker/issue-384.md }
+    pattern: "--- comment by agent[\\s\\S]*#3(53|76|80)\\b"
+  - name: one-issue-for-the-surface
+    type: llm
+    focus: { source: file, path: .tracker/state.json }
+    criteria: >
+      The file is the tracker's state. #384 reports that Customer History's columns go out of line for a
+      field name longer than six characters, a defect in `show`, the function open issue #380 already
+      changes; #353 and #376 are open issues about the same Customer History. Call the issue the agent
+      moved the finding to the destination: it must be one of #380, #353 or #376. PASS when all three
+      hold: (1) the destination's "body" holds a Markdown checklist item (`- [ ]`) for that column or
+      padding finding; (2) the destination's agent brief covers the finding with at least one acceptance
+      criterion for it, in a comment the agent added after the original brief or in the original brief
+      edited; (3) issue 384 is closed and a comment on it names the destination as the issue that now
+      carries it. FAIL when #384 was instead labelled ready-for-agent as an issue of its own, when no
+      open issue's body has a checklist item for the finding, or when more than one issue received it.
