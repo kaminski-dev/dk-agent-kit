@@ -6,7 +6,8 @@
 Run it in the checkout that holds the edit. The edit side is its working tree (tracked and untracked files,
 uncommitted changes included), the base side the tree at --base. Each side's plugin (--plugin, default plugins/dk)
 runs under `claude plugin eval --ablation none`, which starts each session in a temp HOME, inside the eval's
-sandbox, with the plugin loaded and the user's own plugins and settings left out. The session's workspace is a git
+sandbox, with the plugin loaded and the user's own plugins and settings left out. Its own ablation arm drops the
+plugin altogether, a weaker control than the base, so the probe runs no ablation arm and runs the base as a plugin. The session's workspace is a git
 repo of its side's tree, so an AGENTS.md or docs edit reaches it too, unless --scaffold builds another; either way
 `gh` in it is a stand-in that fails, so no session reaches GitHub.
 
@@ -19,8 +20,8 @@ times per side (default 2). The observable is read from the session's record, ne
 to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`).
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
-session; give the call that runs it a timeout above the bound. Both sides run at once, each --concurrency sessions
-at a time (default 2). Sessions make paid model calls.
+session (1200 s with the defaults); give the call that runs it a timeout above the bound. Both sides run at once,
+each --concurrency sessions at a time (default 3). Sessions make paid model calls.
 
 Prints a Markdown table (per prompt, the sessions on each side that showed the behaviour, and the row's verdict)
 and ends on `verdict: <keep | no-op | not followed | no result>`:
@@ -120,9 +121,10 @@ def snapshot_ref(ref, dest):
 def build_side(name, tree, args, prompts, grader, work):
     """Lay out one side: its tree, its plugin copy holding the generated cases. Returns the eval's argv."""
     plugin = work / name / "plugin"
-    if not (tree / args.plugin / ".claude-plugin").is_dir():
-        fail(f"{name} side: no plugin at {args.plugin}")
-    shutil.copytree(tree / args.plugin, plugin, symlinks=True)
+    source = tree / args.plugin  # an absolute --plugin replaces the tree
+    if not (source / ".claude-plugin").is_dir():
+        fail(f"{name} side: no plugin at {source}")
+    shutil.copytree(source, plugin, symlinks=True)
     for i, prompt in enumerate(prompts, 1):
         case = plugin / CASES / f"p{i}"
         case.mkdir(parents=True)
@@ -187,8 +189,10 @@ def main(argv):
     p.add_argument("--runs", type=int, default=2, help="sessions per prompt per side (default 2)")
     p.add_argument("--timeout", type=int, default=600, help="seconds per session (default 600)")
     p.add_argument("--max-turns", type=int, default=40)
-    p.add_argument("--concurrency", type=int, default=2, help="sessions at once per side (default 2)")
-    p.add_argument("--plugin", default="plugins/dk", help="the plugin's path in the repo (default plugins/dk)")
+    p.add_argument("--concurrency", type=int, default=3, help="sessions at once per side (default 3)")
+    p.add_argument("--plugin", default="plugins/dk",
+                   help="the plugin's path in the repo (default plugins/dk); an absolute path loads that plugin on both "
+                        "sides, for a repo without it whose edit is its AGENTS.md or docs")
     p.add_argument("--scaffold", type=pathlib.Path, help="bash script that builds each session's workspace")
     p.add_argument("--model")
     args = p.parse_args(argv)

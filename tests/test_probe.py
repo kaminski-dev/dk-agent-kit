@@ -138,8 +138,8 @@ check("defaults: 3 prompts of the file, 2 sessions per side, 12 sessions in all"
 check("each prompt's row: 2/2 with the edit, 0/2 on the base, keep",
       all(t.get(k, [])[2:] == ["2/2", "0/2", "keep"] for k in "123"), t)
 check("the All row sums the sides", t.get("All", [])[2:] == ["6/6", "0/6", "keep"], t)
-check("the run names its timeout and its bound before the first session",
-      "timeout 600 s per session" in r.stdout and "at most" in r.stdout, r.stdout)
+check("the run names its timeout and its bound, 1200 s with the defaults, before the first session",
+      "timeout 600 s per session, at most 1200 s in all" in r.stdout, r.stdout)
 check("each side runs as one plugin eval with no ablation arm, its scaffold, the edit tools and no publishing",
       len(calls) == 2 and all(c["argv"][:2] == ["plugin", "eval"] and
                               c["argv"][c["argv"].index("--ablation") + 1] == "none" and
@@ -194,6 +194,17 @@ root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
 r, _, _ = probe(root, "--observable", OBS)
 check("an AGENTS.md edit: the sessions' workspaces carry it, keep",
       r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+# An absolute --plugin loads that plugin on both sides: only the docs differ.
+root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
+kit = root / "kit"
+(kit / ".claude-plugin").mkdir(parents=True)
+(kit / ".claude-plugin" / "plugin.json").write_text('{"name": "dk"}\n')
+r, _, sessions = probe(root, "--observable", OBS, "--plugin", str(kit))
+check("an absolute --plugin: both sides load it, and the AGENTS.md edit still decides, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep") and
+      len({s["target"] for s in sessions}) == 2, (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
 # Errored sessions count for neither side.
