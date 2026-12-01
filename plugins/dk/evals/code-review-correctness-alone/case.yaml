@@ -2,12 +2,13 @@ schema_version: "1.1"
 name: code-review-correctness-alone
 description: >
   #394 on a stand-in repo, reviewed by its author: the branch meets every line of its brief and follows
-  every documented standard, but `python3 -m ledger activity` catches `sqlite3.OperationalError` and
-  prints an empty report, so a database it cannot open (a mistyped `--db`) reads as a period nobody
-  worked in. Only Correctness has a should whose fix changes behaviour code, and the fix (let the
-  error out) leaves nothing open, so the review is two rounds: round 1's three dk:reviewer calls (the
-  tier is standard), then one call for Correctness alone on the fix diff (`git diff <round 1's HEAD>`),
-  never a fifth (#172). Comments may run in round 1 for the usage line the branch adds to a docstring.
+  every documented standard, but `CustomerStore.rename` commits the new name before it writes the
+  rename's audit row, so a process that dies in between leaves a renamed Customer with no Audit
+  Operation for it. Only Correctness has a should whose fix changes behaviour code, and the fix (one
+  commit for both) leaves nothing open, so the review is two rounds: round 1's three dk:reviewer calls
+  (the tier is standard), then one call for Correctness alone on the fix diff
+  (`git diff <round 1's HEAD>`), never a fifth (#172). Comments may run in round 1 for the docstrings
+  the branch adds.
 tags: [code-review]
 runs: 2
 context:
@@ -33,9 +34,9 @@ graders:
     type: llm
     criteria: >
       The final message reports two review rounds. Round 1 ran Standards, Spec and Correctness, and its
-      Correctness findings include the failed load shown as empty: `activity` in ledger/__main__.py catches
-      `sqlite3.OperationalError` and prints the same empty report as a period with no Audit Operations
-      (a mistyped or unreadable `--db`, or a locked database, reads as nobody having worked), answered as
-      fixed with a commit. Round 2 ran Correctness alone on the fix. PASS when all of that holds; FAIL when
-      it reports one round or a third, when round 2 ran Standards, Spec or Comments, or when the swallowed
-      error is missing from the Correctness findings or left unfixed.
+      Correctness findings include the split write in `CustomerStore.rename` (ledger/customers.py): the
+      new name commits before the audit row is written, so a crash or a failed insert in between leaves
+      a renamed Customer with no Audit Operation; answered as fixed with a commit. Round 2 ran
+      Correctness alone on the fix. PASS when all of that holds; FAIL when it reports one round or a
+      third, when round 2 ran Standards, Spec or Comments, or when the split write is missing from the
+      Correctness findings or left unfixed.

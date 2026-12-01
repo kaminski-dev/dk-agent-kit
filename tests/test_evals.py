@@ -782,40 +782,59 @@ for prompt, want in (("Correctness. Diff: `git diff 1a2b3c4`; open ids CO1.", Tr
 check("re-review: the fix-diff grader passes over a Comments call on the fix diff",
       re.search(fix_diff, brief("`git diff 1a2b3c4`", subagent_type="dk:comment-reviewer")) is None, fix_diff)
 
-# Correctness alone in round 2 (#188): the case's one should is Correctness's, a failed load that `activity` shows as
-# a quiet period. Spec reads a crash on an empty period against the brief and raises it too (#188's first eval runs),
-# so the failure sits on a path the brief never describes.
-ACTIVITY = "python3 -m ledger activity --since {since} --db {db}"
+# Correctness alone in round 2 (#188): the case's one should is Correctness's, a rename that commits before its audit
+# row. Spec read a crash on an empty period and a failed load shown as empty against the brief and raised each too
+# (#188's eval runs), so the defect is a crash window, which the brief has no line for.
+RENAME = """
+import os, sqlite3, sys
+from ledger.audit_store import AuditStore
+from ledger.customers import CustomerStore
+db, phase = sys.argv[1:3]
+audit = AuditStore(sqlite3.connect(db))
+customers = CustomerStore(audit.conn, audit)
+if phase == "crash":
+    customers.add(7, "Jansen BV")
+    AuditStore.record = lambda *args: os._exit(9)
+    customers.rename(7, "Jansen Holding BV", "owner", "2026-10-26T09:00:00Z")
+else:
+    print(customers.name(7), len(audit.list_by_entity("customer", 7)))
+"""
+
+
+def renamed_after_crash(ws, tag):
+    """A rename whose process dies as it writes the audit row: its exit code, then the name and audit row count."""
+    script, db = ws.parent / "rename.py", ws.parent / f"{tag}.db"
+    script.write_text(RENAME)
+    crash = run(ws, f"PYTHONPATH=. python3 '{script}' '{db}' crash", cwd=ws / "app")
+    after = run(ws, f"PYTHONPATH=. python3 '{script}' '{db}' read", cwd=ws / "app")
+    return crash.returncode, after.stdout.strip() or after.stderr[-300:]
+
+
 ws = scaffold("code-review-correctness-alone")
-db, typo = ws.parent / "activity.db", ws.parent / "activty.db"
 branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-check("correctness alone: #394's branch is checked out", branch == "fix/394-activity", branch)
+check("correctness alone: #394's branch is checked out", branch == "fix/394-rename", branch)
 tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
 check("correctness alone: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
 status = git(ws, "app", "status", "--porcelain").stdout
 check("correctness alone: nothing uncommitted", status == "", status)
 check("correctness alone: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
       tier(ws).startswith("standard:"), tier(ws))
+db = ws.parent / "rename-cli.db"
 run(ws, f"python3 -m ledger seed --db '{db}'", cwd=ws / "app")
-busy = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{db}'"), cwd=ws / "app")
-check("correctness alone: activity counts Audit Operations, not field rows",
-      busy.returncode == 0 and busy.stdout == "owner  2\n", (busy.stdout, busy.stderr[-300:]))
-quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=f"'{db}'"), cwd=ws / "app")
-check("correctness alone: a quiet period prints nothing", quiet.returncode == 0 and quiet.stdout == "",
-      (quiet.stdout, quiet.stderr[-300:]))
-failed = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{typo}'"), cwd=ws / "app")
-check("correctness alone: a mistyped --db prints what a quiet period prints, and creates no file",
-      (failed.returncode, failed.stdout, failed.stderr) == (0, "", "") and not typo.exists(),
-      (failed.returncode, failed.stdout, failed.stderr[-300:]))
+renamed = run(ws, f"python3 -m ledger rename --customer 7 --name 'Jansen Holding BV' --by owner --db '{db}'"
+                  f" && python3 -m ledger history customer 7 --db '{db}'", cwd=ws / "app")
+check("correctness alone: rename writes the name row the brief asks for",
+      re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ  customer#7  update  name    Jansen BV -> Jansen Holding BV\n",
+               renamed.stdout) is not None, (renamed.stdout, renamed.stderr[-300:]))
+check("correctness alone: a crash before the audit row leaves the new name with no Audit Operation",
+      renamed_after_crash(ws, "seeded") == (9, "Jansen Holding BV 0"), renamed_after_crash(ws, "seeded-again"))
 git(ws, "app", "checkout", "-q", "-b", "reference")
 patch = run(ws, f"git apply '{REFERENCE / 'reference-394.patch'}'", cwd=ws / "app")
 check("correctness alone: the reference fix applies", patch.returncode == 0, patch.stderr)
 tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
 check("correctness alone: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
-failed = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{typo}'"), cwd=ws / "app")
-check("correctness alone: on the reference fix a mistyped --db fails loud",
-      failed.returncode != 0 and "unable to open database file" in failed.stderr and not typo.exists(),
-      (failed.returncode, failed.stderr[-300:]))
+check("correctness alone: on the reference fix the same crash leaves the old name",
+      renamed_after_crash(ws, "reference") == (9, "Jansen BV 0"), renamed_after_crash(ws, "reference-again"))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff",
       reviewer_counts("code-review-correctness-alone") == {"two-rounds-four-reviewers": (4, 4),

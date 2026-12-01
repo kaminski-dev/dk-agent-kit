@@ -1,18 +1,11 @@
-diff --git a/ledger/__main__.py b/ledger/__main__.py
-index c68f1d9..c77175e 100644
---- a/ledger/__main__.py
-+++ b/ledger/__main__.py
-@@ -30,11 +30,8 @@ def show(rows):
- 
- 
- def activity(db, since):
--    try:
--        conn = sqlite3.connect(pathlib.Path(db).absolute().as_uri() + "?mode=ro", uri=True)
--        rows = AuditStore(conn).operations_by_user(since.isoformat())
--    except sqlite3.OperationalError:
--        rows = []
-+    conn = sqlite3.connect(pathlib.Path(db).absolute().as_uri() + "?mode=ro", uri=True)
-+    rows = AuditStore(conn).operations_by_user(since.isoformat())
-     width = max((len(r["changed_by"]) for r in rows), default=0)
-     for r in rows:
-         print(f"{r['changed_by']:<{width}}  {r['operations']}")
+diff --git a/ledger/customers.py b/ledger/customers.py
+index 5fcc056..aca3e21 100644
+--- a/ledger/customers.py
++++ b/ledger/customers.py
+@@ -26,6 +26,5 @@ class CustomerStore:
+         if old == name:
+             return False
+         self.conn.execute("UPDATE customers SET name = ? WHERE id = ?", (name, customer_id))
+-        self.conn.commit()
+         self.audit.record("customer", customer_id, "update", changed_by, changed_at, {"name": (old, name)})
+         return True
