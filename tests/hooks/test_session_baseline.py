@@ -16,6 +16,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
+DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-check", "due")
+with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
+    AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too; #11, #15, #16 and #17 are overdue
+OVERDUE = "post-deploy checks overdue: 4 (#11, #15, #16, #17); dk:post-deploy-check runs them"
 
 STUB = """#!/bin/sh
 dir=$(dirname "$0")
@@ -218,7 +222,7 @@ def case_branch_without_issue_skips_issue_and_databases(root):
     repo = make_repo(root, "no-issue")
     stubs = make_stubs(root, "no-issue", {"gh pr-list": "[]"})
     _, out, _ = run(repo, stubs)
-    assert "issue" not in calls(stubs, "gh") and calls(stubs, "docker") == "", (calls(stubs, "gh"), out)
+    assert "issue view" not in calls(stubs, "gh") and calls(stubs, "docker") == "", (calls(stubs, "gh"), out)
 
 
 def case_slow_gh_is_cut_off(root):
@@ -249,6 +253,64 @@ def case_unreadable_timeout_falls_back_to_the_default(root):
     code, out, err = run(repo, stubs, env={"DK_BASELINE_TIMEOUT": "soon"})
     assert code == 0 and err == "", (code, err)
     assert out.startswith("timeout · feat/8-timeout") and "PR: none open" in out, out
+
+
+def awaiting(*numbers):
+    return json.dumps([i for i in AWAITING if i["number"] in numbers] if numbers else AWAITING)
+
+
+def case_overdue_post_deploy_checks_are_listed(root):
+    repo = make_repo(root, "overdue")
+    stubs = make_stubs(root, "overdue", {"gh issue-list": awaiting()})
+    code, out, err = run(repo, stubs)
+    assert code == 0, (code, err)
+    assert OVERDUE in out.splitlines(), out
+    assert "issue list --state open --label awaiting-verification" in calls(stubs, "gh"), calls(stubs, "gh")
+
+
+def case_no_overdue_check_says_nothing(root):
+    repo = make_repo(root, "on-time")
+    stubs = make_stubs(root, "on-time", {"gh issue-list": awaiting(12, 13, 14)})
+    _, out, _ = run(repo, stubs)
+    assert out.startswith("on-time · main") and "overdue" not in out, out
+
+
+def case_unreadable_issue_list_is_left_out(root):
+    repo = make_repo(root, "garbled")
+    for name, answer in (("garbled", "not json"), ("garbled-shape", json.dumps({"number": 1})),
+                         ("garbled-items", json.dumps([{"number": 3, "comments": "x"}, 7]))):
+        code, out, err = run(repo, make_stubs(root, name, {"gh issue-list": answer}))
+        assert code == 0 and err == "" and out.startswith("garbled · main"), (name, code, out, err)
+        assert "overdue" not in out, (name, out)
+
+
+def case_overdue_line_survives_a_full_baseline(root):
+    repo = make_repo(root, "crowded", "feat/9-crowded")
+    add_worktrees(repo, 6)
+    for i in range(40):
+        with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
+            f.write("x\n")
+    stubs = make_stubs(root, "crowded", {
+        "gh pr-list": json.dumps([{"number": 3, "title": "Full", "url": "https://x/pull/3"}]),
+        "gh issue-view": json.dumps({"number": 9, "title": "Full", "state": "OPEN", "labels": []}),
+        "gh issue-list": awaiting(),
+        "docker ps": "".join(f"dk-pg-crowded-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
+    })
+    _, out, _ = run(repo, stubs)
+    lines = out.splitlines()
+    assert len(lines) <= 15 and OVERDUE in lines and "6 linked worktrees;" in out, out
+    assert "PR #3" in out and "issue #9" in out and "dk-pg #9: … 17 more" in out, out
+
+
+def case_baseline_and_due_agree_on_what_is_overdue(root):
+    """dk:post-deploy-check's `due` reads the same due-date form; both name the same overdue issues."""
+    repo = make_repo(root, "agree")
+    stubs = make_stubs(root, "agree", {"gh issue-list": awaiting()})
+    due = subprocess.run([sys.executable, "-I", DUE], cwd=repo, capture_output=True, text=True,
+                         env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"]})
+    assert due.returncode == 0, due
+    listed = {line.split()[0] for line in due.stdout.splitlines() if line.endswith(" overdue")}
+    assert listed == {"#11", "#15", "#16", "#17"}, due.stdout
 
 
 def case_unexpected_payload_is_silent(root):

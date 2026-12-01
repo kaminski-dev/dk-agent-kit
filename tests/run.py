@@ -40,6 +40,7 @@ HOOKS_JSON = "plugins/dk-guard/hooks/hooks.json"
 BIN = "plugins/dk-guard/bin/"
 SKILLS = "plugins/dk/skills/"
 SKILL_LIB = "tests/skills/_skills.py"
+AWAITING = "tests/fixtures/awaiting_verification.json"
 
 
 def skill(name, *reads):
@@ -58,7 +59,9 @@ CHECKS = [
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
     Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py"], fast=True),
-    Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py"]),
+    # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227).
+    Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
+                                                   AWAITING]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
@@ -71,6 +74,7 @@ CHECKS = [
     skill("issue-flow"),
     skill("modernize"),
     skill("ordering-check", "README.md", "THIRD_PARTY/*", "upstream/UPSTREAM.md"),
+    skill("post-deploy-check", HOOKS + "session-baseline.py", SKILLS + "issue-flow/after-merge.md"),
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
     skill("retro"),
     skill("setup"),
@@ -85,6 +89,7 @@ CHECKS = [
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
+    Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
     Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait"]),
     Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),

@@ -1,0 +1,92 @@
+[
+ {
+  "number": 11,
+  "title": "Due and unchecked",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\n**Awaiting verification.** Deployed 2019-12-25 10:00 UTC.\n\nQuery: `{app=\"x\"}`\n\nDue: 2020-01-01T10:00Z\n\nScheduled: a T3 Code task runs dk:post-deploy-check at the due date."
+   }
+  ]
+ },
+ {
+  "number": 12,
+  "title": "Moved to a later date",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2020-01-08T10:00Z"
+   },
+   {
+    "createdAt": "2020-01-05T00:00:00Z",
+    "body": "<!-- dk-agent -->\nThe window moves: the feature flag turns on later.\n\nDue: 2099-01-01T00:00Z"
+   }
+  ]
+ },
+ {
+  "number": 13,
+  "title": "Verdict posted",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2020-01-08T10:00Z"
+   },
+   {
+    "createdAt": "2020-01-09T00:00:00Z",
+    "body": "<!-- dk-agent -->\n## Post-deploy check: Regressed\n\nWindow: 2020-01-01 10:00 to 2020-01-08 10:00 UTC"
+   }
+  ]
+ },
+ {
+  "number": 14,
+  "title": "Due date in prose only",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: **2020-01-08 10:00 UTC** (7 d), or sooner after the next real finalize."
+   }
+  ]
+ },
+ {
+  "number": 15,
+  "title": "Progress report before the due date",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2020-01-08T10:00Z"
+   },
+   {
+    "createdAt": "2020-01-03T00:00:00Z",
+    "body": "<!-- dk-agent -->\n## Post-deploy check: progress report\n\nWindow: 2020-01-01 to 2020-01-03 UTC"
+   }
+  ]
+ },
+ {
+  "number": 16,
+  "title": "Shipped but not exercised, new date passed",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2020-01-08T10:00Z"
+   },
+   {
+    "createdAt": "2020-01-09T00:00:00Z",
+    "body": "<!-- dk-agent -->\n## Post-deploy check: Shipped but not exercised\n\nNo finalize since the deploy.\n\nDue: 2020-01-15T10:00Z"
+   }
+  ]
+ },
+ {
+  "number": 17,
+  "title": "Moved to an earlier date",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2099-01-01T00:00Z"
+   },
+   {
+    "createdAt": "2020-01-02T00:00:00Z",
+    "body": "<!-- dk-agent -->\nMoved up: the next finalize happened.\nDue: 2020-01-03T00:00Z"
+   }
+  ]
+ }
+]
