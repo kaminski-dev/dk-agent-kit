@@ -58,7 +58,8 @@ def main():
         problems = [error] if got is None else (
             ["not allowed: " + got["answer"]] * bool(got["answer"])
             + [f"imports {m}" for m in SLOW_IMPORTS if m in got["imported"]]
-            + [f"compiles {got['import']} patterns at import, more than {MAX_AT_IMPORT}"] * (got["import"] > MAX_AT_IMPORT)
+            + [f"compiles {got['import']} patterns at import, more than {MAX_AT_IMPORT}"]
+            * (got["import"] > MAX_AT_IMPORT)
             + [f"compiles {got['call']} patterns in the call, more than {MAX_IN_CALL}"] * (got["call"] > MAX_IN_CALL))
         failed += bool(problems)
         detail = f"{got['import']} patterns at import, {got['call']} in the call" if got else ""

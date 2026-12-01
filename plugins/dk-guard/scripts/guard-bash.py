@@ -31,19 +31,32 @@ checks, so a parse failure never lets a command through.
 This raises the floor against agent mistakes; it is not a security boundary.
 """
 import collections
-import dataclasses
 import itertools
 import json
 import os
 import re
 import shlex
-import subprocess
 import sys
+
+class LazyPattern:
+    """A regular expression compiled on its first use. Every Bash call starts the guard, and a call pays for each
+    pattern compiled at import, which a `.pyc` does not keep (#197)."""
+
+    __slots__ = ("pattern", "flags", "compiled")
+
+    def __init__(self, pattern, flags=0):
+        self.pattern, self.flags, self.compiled = pattern, flags, None
+
+    def __getattr__(self, name):
+        if self.compiled is None:
+            self.compiled = re.compile(self.pattern, self.flags)
+        return getattr(self.compiled, name)
+
 
 PROTECTED = {"main", "master"}
 SHARED = {"pre-main"}
-FORCE_OK = re.compile(r"^verify-assets/")
-CREDENTIALS = re.compile(r"\.sentryclirc|\.aws/credentials|(?<![\w.])\.netrc\b|\.ssh/id_[a-z0-9]+\b(?!\.pub)")
+FORCE_OK = LazyPattern(r"^verify-assets/")
+CREDENTIALS = LazyPattern(r"\.sentryclirc|\.aws/credentials|(?<![\w.])\.netrc\b|\.ssh/id_[a-z0-9]+\b(?!\.pub)")
 
 # The raw-string checks, for a command the splitter cannot read.
 # Where a command can start: line start, after a control operator, inside $( or
@@ -65,9 +78,9 @@ END = r"[^;&|\n)`]*"
 # A here-doc operator and its delimiter word: plain characters, backslash escapes and closed quotes, up to a blank,
 # an operator or a backtick. A word starting with a digit is taken as a shift (`1<<2`), though the shell would
 # read `<<2` as a here-doc.
-HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*"
+HEREDOC = LazyPattern(r"(?<!<)<<(?!<)(-?)[ \t]*"
                      r"""((?=[A-Za-z_'"\\])(?:[^\s;&|<>()`'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)(?![^\s;&|<>()`])""")
-QUOTED_PART = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")
+QUOTED_PART = LazyPattern(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")
 
 
 def unquote(part):
@@ -210,8 +223,8 @@ def drop_redirections(tokens):
 # The splitter reads the command the way the shell does, into segments (simple commands) of words, so each rule
 # sees a command's own words wherever they are spelled: after `2>&1`, inside `$(...)`, in `bash -lc '...'`.
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-REDIRECT = re.compile(r"&>>?|\d*(?:<<<|<<-|<<|<>|<&|>>[&|!]?|>[&|!]?|<)")
-OPERATOR = re.compile(r"&&|\|\||\|&|\||;;|;&|;\||;|&\||&!|&")
+REDIRECT = LazyPattern(r"&>>?|\d*(?:<<<|<<-|<<|<>|<&|>>[&|!]?|>[&|!]?|<)")
+OPERATOR = LazyPattern(r"&&|\|\||\|&|\||;;|;&|;\||;|&\||&!|&")
 LEAD = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "esac"}
 # Words that open or close a compound command: from the first one on, a segment may run never or more than once.
 COMPOUND = LEAD | {"for", "foreach", "select", "repeat", "case", "coproc"}
@@ -219,13 +232,13 @@ COMPOUND = LEAD | {"for", "foreach", "select", "repeat", "case", "coproc"}
 OPENS = {"{": "}", "if": "fi", "case": "esac", "while": "done", "until": "done", "for": "done", "select": "done"}
 CLOSES = {"}", "fi", "esac", "done"}
 CONSTRUCTS = itertools.count()  # ids unique across splitters, since a script's or backtick's segments join the call's
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^]]*\])?\+?=")
+ASSIGNMENT = LazyPattern(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^]]*\])?\+?=")
 # A source word whose dropped quotes matter: a `$` in single quotes, after a backslash or before a quote, a quote at or
 # after a `~`, or a name that only a quote or backslash separates from more word characters (`"$WT"x`).
-LITERAL = re.compile(r"""'[^']*\$[^']*'|\\\$|\$["']|\$\w+["'\\]+\w|^\w*=?["'\\]+(?:\w+=)?~|~[^/]*["'\\]""")
+LITERAL = LazyPattern(r"""'[^']*\$[^']*'|\\\$|\$["']|\$\w+["'\\]+\w|^\w*=?["'\\]+(?:\w+=)?~|~[^/]*["'\\]""")
 # Commands that run the command after their own options; letters are the options that take a value.
 # A function name holds no `$` or `=`: `X=$(date)` is an assignment whose substitution reads as `$()`.
-FUNCTION_NAME = re.compile(r"[^\s$=()]+")
+FUNCTION_NAME = LazyPattern(r"[^\s$=()]+")
 WRAPPERS = {"sudo": "ugpChDrtUT", "env": "uCS", "nice": "n", "xargs": "nILPsEdaJR", "timeout": "sk",
             "gtimeout": "sk", "command": "", "exec": "a", "nohup": "", "time": "", "builtin": "", "noglob": ""}
 
@@ -737,10 +750,10 @@ def perl_wrapper_word_count(args):
     return count + len(re.findall(r"\bshift\b", script[:execs.start()]))
 
 
-VARIABLE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+VARIABLE = LazyPattern(r"\$\{(\w+)\}|\$(\w+)")
 DECLARE = {"local", "typeset", "declare", "export", "readonly", "integer", "float"}
-ASSIGN_PARTS = re.compile(r"([A-Za-z_]\w*)(?:\[[^]]*\])?(\+?=)(.*)", re.S)
-RUN_TIME = re.compile(r"[$`]")  # in a path: the guard does not know it all
+ASSIGN_PARTS = LazyPattern(r"([A-Za-z_]\w*)(?:\[[^]]*\])?(\+?=)(.*)", re.S)
+RUN_TIME = LazyPattern(r"[$`]")  # in a path: the guard does not know it all
 # Commands that can set any variable or move the shell, unseen, and those that set the variables their words name.
 UNSEEN = {"eval", "source", ".", "trap", "pushd", "popd", "chdir"}
 SETTERS = DECLARE | {"read", "unset", "getopts", "vared"}
@@ -918,6 +931,7 @@ def git_read(path, *args):
     """What `git -C path <args>` prints, or None when it fails or `path` is unknown."""
     if path is None:
         return None
+    import subprocess  # here, since most calls run no git (#197)
     try:
         out = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=5)
     except Exception:
@@ -1019,7 +1033,7 @@ def branches(path, step, switches):
     return found
 
 
-RAW_PUSH_CD = re.compile(r"(?:^|[;&|\n(]|\b(?:then|do|else)\s)\s*cd\s+(\S+)")
+RAW_PUSH_CD = LazyPattern(r"(?:^|[;&|\n(]|\b(?:then|do|else)\s)\s*cd\s+(\S+)")
 
 
 def raw_walk(cwd, moves):
@@ -1235,7 +1249,7 @@ def docker_words(segs):
     return findings
 
 
-POSTGRES_IMAGE = re.compile(r"^(?:[\w.:-]+/)*(?:postgres|postgis/postgis|pgvector/pgvector|bitnami/postgresql)"
+POSTGRES_IMAGE = LazyPattern(r"^(?:[\w.:-]+/)*(?:postgres|postgis/postgis|pgvector/pgvector|bitnami/postgresql)"
                             r"(?:[:@]\S*)?$")
 RUN_FLAGS = {"--rm", "--detach", "--interactive", "--tty", "--init", "--privileged", "--publish-all",
              "--read-only", "--no-healthcheck", "--oom-kill-disable", "--quiet"}
@@ -1325,9 +1339,9 @@ def gh_findings(tokens):
 # A side-finding issue names the fold-in test it failed (dk:issue-flow step 3), or that the session stopped folding in.
 FOLD_IN_TESTS = ("same surface", "known cause", "same proof", "no decision owed", "near compaction")
 # the agent marker, the visible note before it, or a one-line `> *…*` note, ahead of the body's first paragraph
-LEAD_NOTE = re.compile(r"\s*(?:<!-- dk-agent -->|> \[!NOTE\](?:\n>[^\n]*)*|> \*[^\n]*\*)[ \t]*(?:\n|$)")
-SIDE_FINDING = re.compile(r"\s*Found while working on #\d+", re.I)
-NOT_FOLDED_IN = re.compile(r"^[ \t]*Not folded in:[ \t]*(?:" + "|".join(FOLD_IN_TESTS) + r")\b", re.I | re.M)
+LEAD_NOTE = LazyPattern(r"\s*(?:<!-- dk-agent -->|> \[!NOTE\](?:\n>[^\n]*)*|> \*[^\n]*\*)[ \t]*(?:\n|$)")
+SIDE_FINDING = LazyPattern(r"\s*Found while working on #\d+", re.I)
+NOT_FOLDED_IN = LazyPattern(r"^[ \t]*Not folded in:[ \t]*(?:" + "|".join(FOLD_IN_TESTS) + r")\b", re.I | re.M)
 UNNAMED_TEST = ("deny", "This issue opens with `Found while working on #N` but does not say why the finding was not "
                 "folded in. Add a line `Not folded in: <test>: <why>`, where <test> is the fold-in test it failed, "
                 "named as in dk:issue-flow step 3 (`same surface`, `known cause`, `same proof` or `no decision owed`), "
@@ -1385,7 +1399,7 @@ API_SHORT_FIELDS = ("-f", "-F")
 API_VALUE_OPTIONS = ("-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname")
 # a GraphQL document that opens with a query (`{ … }` or `query …`) reads; a mutation, a subscription, or a document
 # the guard cannot see (`-F query=@q.graphql`, a substitution) may write
-GRAPHQL_QUERY = re.compile(r"\s*(?:#[^\n]*\n\s*)*(?:\{|query\b)")
+GRAPHQL_QUERY = LazyPattern(r"\s*(?:#[^\n]*\n\s*)*(?:\{|query\b)")
 # gh keeps the last method flag, so a method writes only when no later one replaces it
 API_WRITE = r"\s(?:(?:-X\s*=?|--method[=\s]\s*)(?=[^\s=])(?!['\"]?(?i:get)\b)(?!" + END + r"\s(?:-X|--method\b))|" \
     + "|".join(API_SHORT_FIELDS) + r"|(?:" + "|".join(API_FIELDS) + r")\b)"
@@ -1396,7 +1410,7 @@ GH_POLL = r"\bgh" + GH_REPO_FLAG + r"\s+(?:(?:" + "|".join(
     rf"{group}\s+(?:{'|'.join(subs)})" for group, subs in READS.items()) + r")\b|api\b(?:" + API_QUERY \
     + r"|(?!" + END + r"\sgraphql\b)(?:(?!" + END + API_WRITE + r")|(?=" + END + API_GET + r"))))"
 NOT_HELP = r"(?!" + END + r"(?<![<>\s])\s+(?:-h|--help)\b)"  # help exits at once; `> --help` is a file
-RAW_WAITS = [re.compile(p, re.S) for p in (
+RAW_WAITS = [LazyPattern(p, re.S) for p in (
     START + PREFIX + r"(gh)" + GH_REPO_FLAG + r"\s+(?:pr\s+checks\b" + END + r"\s--watch\b(?!=false)|run\s+watch\b)",
     START + PREFIX + r"(?:python[\d.]*\s+(?:-[WX]\s+\S+\s+|-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?(pr-wait)(?=$|[\s;&|)`<>])" + NOT_HELP,
     START + PREFIX + r"(watch)\s" + END + GH_POLL,
@@ -1473,8 +1487,8 @@ def check_waits(cmd):
 RETRY_TRIES, RETRY_SLEEP = 3, 5
 MERGE_FIELDS = {"mergeable", "mergeStateStatus"}
 CHECK_FIELDS = {"statusCheckRollup"}
-LITERAL_ITEM = re.compile(r"[\w.:@%+-]+")
-BRACE_RANGE = re.compile(r"\{(-?\d+)\.\.(-?\d+)\}")
+LITERAL_ITEM = LazyPattern(r"[\w.:@%+-]+")
+BRACE_RANGE = LazyPattern(r"\{(-?\d+)\.\.(-?\d+)\}")
 
 
 def for_tries(rest, seg):
@@ -1504,18 +1518,16 @@ def reads_merge_state(words):
     return bool(MERGE_FIELDS & fields) and not CHECK_FIELDS & fields
 
 
-@dataclasses.dataclass
 class Loop:
-    keyword: str
-    in_condition: bool  # a while or until condition runs on every pass, so polling there waits even without a sleep
-    condition_polls: bool = False
-    body_polls: bool = False
-    sleeps: bool = False
-    loop_last: object = None
-    tries: int | None = None  # a for loop's passes, when its items are literal
-    long_sleep: bool = False  # a sleep longer than RETRY_SLEEP, or one whose length the guard cannot read
-    polls_other: bool = False  # a poll other than reads_merge_state()
-    holds_loop: bool = False  # its passes multiply those of the loop inside
+    def __init__(self, keyword, in_condition, loop_last=None, tries=None):
+        self.keyword = keyword
+        self.in_condition = in_condition  # a while or until condition runs on every pass, so polling there waits
+        self.condition_polls = self.body_polls = self.sleeps = False
+        self.loop_last = loop_last
+        self.tries = tries  # a for loop's passes, when its items are literal
+        self.long_sleep = False  # a sleep longer than RETRY_SLEEP, or one whose length the guard cannot read
+        self.polls_other = False  # a poll other than reads_merge_state()
+        self.holds_loop = False  # its passes multiply those of the loop inside
 
     def short_retry(self):
         return self.keyword == "for" and self.tries is not None and self.tries <= RETRY_TRIES \
@@ -1572,13 +1584,13 @@ def wait_words(segs):
     return [FOREGROUND_WAIT] if any(loop.waits() for loop in loops) else []
 
 
-DK_GC = re.compile(r"(?:^|(\|\|?|" + OPENERS + r"))\s*" + PREFIX
+DK_GC = LazyPattern(r"(?:^|(\|\|?|" + OPENERS + r"))\s*" + PREFIX
                    + r"(?:python3?\s+(?:-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?dk-gc"
                    + r"(?=$|[\s;&|)`<>]|['\"](?:$|[\s;&|)]))(" + END + ")")
 DK_GC_YES = ("ask", "dk-gc --workspace removes worktrees, branches and databases in every repo under the workspace "
              "after one yes, and that yes is the human's. Clean one repo with `dk-gc --yes` run in it, or run "
              "`dk-gc --workspace --dry-run` and leave the answer to them.")
-OUTPUT_REDIRECT = re.compile(r"\d*>>?&(?:\d+|-)?|&>>?")
+OUTPUT_REDIRECT = LazyPattern(r"\d*>>?&(?:\d+|-)?|&>>?")
 
 
 def open_quote(cmd, pos):
@@ -1643,7 +1655,7 @@ def dk_gc_words(segs):
 WORKTREE_LOOP = ("hint", "This loop removes worktrees by hand. `dk-gc --dry-run`, run in the repo, lists the worktrees "
                  "and branches of its merged PRs and the databases of its closed issues; `dk-gc --yes` removes them "
                  "and keeps a worktree with uncommitted changes.")
-RAW_WORKTREE_LOOP = re.compile(START + r"(" + "|".join(k for k in LOOP_KEYWORDS if k != "repeat")
+RAW_WORKTREE_LOOP = LazyPattern(START + r"(" + "|".join(k for k in LOOP_KEYWORDS if k != "repeat")
                                + r")\b(?=.*?\bgit\b[^;&|\n]*?\sworktree\s+remove\b)", re.S)
 
 
@@ -1674,7 +1686,7 @@ def worktree_loop_words(segs):
 # call.
 ZSH_SPECIAL = {"path", "PATH", "fpath", "module_path", "cdpath", "manpath", "status", "pipestatus", "argv",
                "commands", "functions", "aliases", "options", "parameters", "history"}
-LOOP = re.compile(START + r"(?:for|foreach|select)\s+((?:[A-Za-z_]\w*\s+)*?[A-Za-z_]\w*)\b(?=\s+in\b|\s*[(;\n]|\s*$)")
+LOOP = LazyPattern(START + r"(?:for|foreach|select)\s+((?:[A-Za-z_]\w*\s+)*?[A-Za-z_]\w*)\b(?=\s+in\b|\s*[(;\n]|\s*$)")
 LOOP_ITEM = r"\"[^\"]*\"|'[^']*'|[^\s;&|()\"']+"
 ZSH_SCRIPT_OPENER = r"\bzsh\s+(?:(?:[-+]o\s+\w+|[-+][a-zA-Z]+)\s+)*"
 
@@ -1751,7 +1763,7 @@ def zsh_name_words(segs):
 
 
 # A zsh modifier after an unbraced name: `$c:refs/heads/x` reads `:r` (drop the extension), then `efs/heads/x`.
-MODIFIER = re.compile(r"\$([A-Za-z_]\w*|\d):(?:[aAcehlPqQrstu&]|g[s&])")
+MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):(?:[aAcehlPqQrstu&]|g[s&])")
 
 
 def modifier_findings(name):
@@ -1779,8 +1791,8 @@ VARIABLE_COMMAND = ("deny", "zsh does not word-split a variable, so a command ke
                     "(\"command not found: git grep -n\"). Use a function with a descriptive name, an array "
                     "(`cmd=(git grep -n); $cmd foo`), or `${=name}`, which splits it (the fix for a loop "
                     "over quoted commands).")
-SPACED_RAW = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(?:\"[^\"]*\s[^\"]*\"|'[^']*\s[^']*')")
-LOOP_ITEMS_RAW = re.compile(START + r"(?:for|foreach|select)\s+((?:[A-Za-z_]\w*\s+)*?[A-Za-z_]\w*)(?:\s+in\b|\s*\()"
+SPACED_RAW = LazyPattern(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(?:\"[^\"]*\s[^\"]*\"|'[^']*\s[^']*')")
+LOOP_ITEMS_RAW = LazyPattern(START + r"(?:for|foreach|select)\s+((?:[A-Za-z_]\w*\s+)*?[A-Za-z_]\w*)(?:\s+in\b|\s*\()"
                             + r"((?:[ \t]*(?:" + LOOP_ITEM + "))*)")
 
 
@@ -1828,7 +1840,7 @@ def command_variable_words(segs):
 # A function named like one of the user's zsh aliases fails: "defining function based on alias", or the alias runs.
 # bootstrap.sh writes the alias names, one per line, beside the private settings overlay; without the file, no deny.
 ALIASES_FILE = "~/.config/dk-agent-kit/zsh-aliases"
-FUNCTION_RAW = re.compile(START + r"(?:function\s+([^\s(){};&|<>'\"$]+)|([^\s(){};&|<>'\"$=]+)\s*\(\s*\))")
+FUNCTION_RAW = LazyPattern(START + r"(?:function\s+([^\s(){};&|<>'\"$]+)|([^\s(){};&|<>'\"$=]+)\s*\(\s*\))")
 
 
 def alias_names():
@@ -1862,7 +1874,7 @@ FILE_CHECKS = {"ls", "stat", "test", "[", "[["}
 PatternTool = collections.namedtuple("PatternTool", "short_takes long_takes pattern_opts no_pattern script_reads")
 # an escape and a plain character are disjoint alternatives, so a failed match cannot backtrack exponentially
 SED_ADDRESS = r"(?:\d+|\$|/(?:\\.|[^/\\])*/)"
-SED_SUBSTITUTION = re.compile(rf"\s*(?:{SED_ADDRESS}(?:,{SED_ADDRESS})?)?\s*s(.)(?:\\.|(?!\1)[^\\])*\1"
+SED_SUBSTITUTION = LazyPattern(rf"\s*(?:{SED_ADDRESS}(?:,{SED_ADDRESS})?)?\s*s(.)(?:\\.|(?!\1)[^\\])*\1"
                               r"(?:\\.|(?!\1)[^\\])*\1[gpIiM0-9]*\s*", re.S)
 GREP = PatternTool("efmABCdD", {"--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context",
                                 "--include", "--exclude", "--exclude-dir", "--exclude-from", "--binary-files",
@@ -1987,7 +1999,7 @@ def credential_words(segs):
 
 # Under the issue number's directory any six characters or a glob name a run; elsewhere mktemp's six are rarely all
 # lowercase, which keeps a file such as `verify.output` out.
-RUN_DIR = re.compile(r"(?:^|/)(?:verify\.(?=[a-z]{0,5}[A-Z0-9])[A-Za-z0-9]{6}|\d+/verify\.(?:[A-Za-z0-9]{6}|\*))(?:/|$)")
+RUN_DIR = LazyPattern(r"(?:^|/)(?:verify\.(?=[a-z]{0,5}[A-Z0-9])[A-Za-z0-9]{6}|\d+/verify\.(?:[A-Za-z0-9]{6}|\*))(?:/|$)")
 VERIFY_RM = ("deny", "This deletes inside a dk:verify run directory (verify.XXXXXX), whose files are the run's "
              "evidence. Set a file aside by moving it into the run's discarded directory: `mkdir -p "
              "\"$RUN/discarded\" && mv <file> \"$RUN/discarded/\"`. A rerun needs no cleanup: screenshots overwrite "
@@ -1995,9 +2007,9 @@ VERIFY_RM = ("deny", "This deletes inside a dk:verify run directory (verify.XXXX
              "checkout (`$RUN/base/`) and cookie jars may go; the control checkout itself goes with "
              "`git worktree remove`.")
 # login state a rerun starts over: cookies.txt, control-cookies.txt, control.cookies, jar, cookie-jar.txt
-COOKIE_JAR = re.compile(r"(?i)(?:^|[-_.*])(?:cookies?|jar)(?:[-_.*]|$)")
-IMAGE = re.compile(r"(?i)\.(?:png|jpe?g|webp)$")
-EXTENSION = re.compile(r"\.\w+$")
+COOKIE_JAR = LazyPattern(r"(?i)(?:^|[-_.*])(?:cookies?|jar)(?:[-_.*]|$)")
+IMAGE = LazyPattern(r"(?i)\.(?:png|jpe?g|webp)$")
+EXTENSION = LazyPattern(r"\.\w+$")
 
 
 def cookie_jar(name):
@@ -2044,8 +2056,8 @@ def verify_rm_words(segs, cwd):
     return [VERIFY_RM] if any(removes_run(walk.follow(seg), walk, seg) for seg in segs) else []
 
 
-RAW_ASSIGN = re.compile(r"(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|)]*)")
-RAW_CD = re.compile(START + r"cd\s+(?!-(?:[\s;&|)]|$))(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
+RAW_ASSIGN = LazyPattern(r"(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|)]*)")
+RAW_CD = LazyPattern(START + r"cd\s+(?!-(?:[\s;&|)]|$))(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
 
 
 def check_verify_rm(cmd, cwd):
@@ -2064,7 +2076,7 @@ STDIN_CAT = ("deny", "This cat has no file to read and nothing piped, redirected
              "here-doc: `cat > <file> <<'EOF'`, the text, then `EOF` on a line of its own.")
 INPUT_REDIRECTS = {"<", "<<", "<<-", "<<<", "<>", "<&"}
 # a cat whose words after it are only options and output redirections, at the start of a command a pipe does not feed
-RAW_STDIN_CAT = re.compile(r"(?:^|[;\n(]|(?<!\|)&|\|\||\$\(|\b(?:then|do|else)\s)\s*" + PREFIX + r"(?:[\w./~-]*/)?(cat)"
+RAW_STDIN_CAT = LazyPattern(r"(?:^|[;\n(]|(?<!\|)&|\|\||\$\(|\b(?:then|do|else)\s)\s*" + PREFIX + r"(?:[\w./~-]*/)?(cat)"
                            r"(?:\s+(?:-\w*|\d*>>?[&|!]?\s*[^\s;&|<>()]+|&>>?\s*[^\s;&|<>()]+))*\s*(?=$|[;&|\n)`])")
 
 
@@ -2103,7 +2115,7 @@ def stdin_cat_words(segs):
     return []
 
 
-UNESCAPED_BACKTICK = re.compile(r"(?<!\\)(?:\\\\)*`(?:([^`]*)`)?")
+UNESCAPED_BACKTICK = LazyPattern(r"(?<!\\)(?:\\\\)*`(?:([^`]*)`)?")
 
 
 def heredoc_backtick_findings(span):
