@@ -40,7 +40,7 @@ Look for the originating spec, in this order:
 
 The reference is enough: the Spec reviewer reads the spec, its comments and scope amendments itself.
 
-**Evidence.** The Proof axis reads the change's evidence. For a change you wrote, it is the file `dk:verify` wrote, `$RUN/evidence.md` of its latest run (`$RUN` being the path it printed); for someone else's PR, the PR's Evidence section. With no evidence yet (work in progress, a branch no proof has run on), Proof is left out.
+**Evidence.** The Proof axis reads the change's evidence. For a change you wrote, it is the file `dk:verify` wrote, `$RUN/evidence.md` of its latest run (`$RUN` being the path it printed), or the evidence path your brief names; for someone else's PR, the PR's Evidence section. With no evidence yet (work in progress, a branch no proof has run on), Proof is left out.
 
 ### 3. Spawn the sub-agents in parallel
 
