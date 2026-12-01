@@ -1032,7 +1032,10 @@ def same_checkout(a, b):
 
 
 def is_branch(path, name):
-    return git_read(path, "rev-parse", "--verify", "--quiet", "refs/heads/" + name) is not None
+    """Whether a checkout of `name` switches to a branch: a local one, or one git creates from a remote-tracking
+    branch of that name (#220 review)."""
+    return git_read(path, "rev-parse", "--verify", "--quiet", "refs/heads/" + name) is not None or bool(
+        git_read(path, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/*/" + name))
 
 
 def branches(path, step, switches):
