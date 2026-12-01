@@ -30,6 +30,10 @@ for step, what, pattern in (
     ("7", "the review subagent as the integration diff's author, so dk:code-review's self-pass runs",
      r"fresh implementer subagent[^.]*author of the integration diff"),
     ("7", "the review subagent calling dk:code-review against the base", r"it calls the Skill tool with `dk:code-review` against `origin/<base>`"),
+    ("7", "the spec issue as dk:code-review's spec, since the review branch's commits name the tickets",
+     r"`dk:code-review` against `origin/<base>` with `#<spec>` as its spec"),
+    ("7", "the reviewers' PR must carry lines in the review subagent's report", r"reports[^.]*`PR must carry:` lines"),
+    ("8", "the review subagent's ledger and PR must carry lines in the body", r"ledger and `PR must carry:` lines"),
     ("1", "the preflight, run from the skill's base directory", r"python3 -I <base directory>/preflight\.py <spec>"),
     ("1", "the stop on an unfinishable spec before any worktree", r"exits 3[^.]*stop[^.]*no worktree"),
 ):
