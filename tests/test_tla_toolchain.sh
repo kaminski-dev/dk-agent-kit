@@ -85,7 +85,7 @@ run() {
     "$setup" 2>"$tmp/stderr") || rc=$?
   err=$(cat "$tmp/stderr")
 }
-refused() {  # refused <what>: non-zero, no stdout lines, nothing downloaded
+refused() {  # refused <what>: non-zero, no stdout lines
   [[ $rc != 0 ]] || fail "$1: exit 0"
   [[ -z "$out" ]] || fail "$1: printed lines on a refusal: $out"
 }
@@ -149,7 +149,7 @@ refused "pstack on another commit"
 grep -q "$PSTACK" <<<"$err" || fail "the pstack refusal does not name the pin: $err"
 [[ -z "$(find "$tmp/c-jdk" -name statechart 2>/dev/null)" ]] || fail "a pstack checkout off the pin is in the cache"
 
-# first <cache> <os> <arch> <runtime>: a run that ends with three lines naming files that exist.
+# lines <what>: the last run exited 0 and printed three lines naming files that exist.
 lines() {
   [[ $rc == 0 ]] || fail "$1: exit $rc: $err"
   [[ "$(sed 's/=.*//' <<<"$out" | tr '\n' ' ')" == "TLA2TOOLS JAVA STATECHART " ]] || fail "$1: lines: $out"

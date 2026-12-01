@@ -36,7 +36,7 @@ else:
          r"[Tt]ime passes[^.]*ages every timestamp the code compares[^.]*not only the one in the rule"),
         ("the tool choice: the explorer when every actor is driven from one test process",
          r"bounded explorer[^.]*one test process"),
-        # #210: the TLA+ branch checks the model and replays its paths like the explorer's, with tla.md as its step 3.
+        # The TLA+ branch (#210).
         ("the TLA+ branch taking step 3 from tla.md", r"picks a TLA\+ model[^.]*\[tla\.md\]\(tla\.md\)"),
         ("a model path replayed one test step per model action",
          r"[Nn]o path is reported[^.]*one test step per explorer step or model action"),
@@ -58,11 +58,7 @@ else:
          r"pass is reported only after[^.]*planted break[^.]*throwaway worktree"),
         ("the explorer removed, one plain replay test per broken path left",
          r"explorer is deleted[^.]*one plain replay test per broken path"),
-        # Two eval runs of #402 (#208) started at N 11 and 12 under a 900-second timeout and ran past the case's
-        # 30 minutes; N rises one step at a time, each run under a two-minute timeout.
-        # #210's real run: a fake that plays every Sendcloud answer made the rule pick the explorer, though the break
-        # was 5 steps deep in a graph 24 deep; leases of minutes beside a 15-day watch made one "time passes" event
-        # invent a path; and a replay test that skipped without its database read as a run.
+        # Pins from #208's and #210's eval runs.
         ("size as a reason for a model: a break deeper than the explorer reaches in its timeout",
          r"TLA\+ model[^.]*also fits[^.]*more steps than the explorer reaches"),
         ("one time-passes event per clock scale, never while a shorter operation runs",
@@ -79,7 +75,6 @@ else:
     if "checks nothing" in text:
         errors.append("skills/ordering-check: the TLA+ branch still checks nothing (#210)")
 
-    # The TLA+ path's step 3, read only on that branch (#210).
     tla = skill.parent / "tla.md"
     tla_text = tla.read_text() if tla.is_file() else ""
     if not tla_text:
@@ -103,7 +98,6 @@ else:
         if tla_text and not re.search(pattern, tla_text):
             errors.append(f"skills/ordering-check/tla.md: does not name {what}")
 
-    # #141's report order: rule and harm, tool, bound, paths, replay output, what is left out.
     report = re.search(r"^## \d+\. Report.*?(?=^## |\Z)", text, re.M | re.S)
     order = ["**Rule**", "**Harm**", "**Tool**", "**Bound**", "**Paths**", "**Replay**", "**Left out**"]
     at = [report.group(0).find(item) if report else -1 for item in order]
