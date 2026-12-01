@@ -34,6 +34,9 @@ argv = sys.argv[1:]
 def opt(name):
     return argv[argv.index(name) + 1] if name in argv else None
 target = pathlib.Path(argv[2])
+import re
+if not re.fullmatch(r"[A-Za-z0-9][\w.@+-]*", opt("--eval-dir")):  # the real eval's rule
+    sys.exit("Error: --eval-dir must use plain directory names")
 eval_dir = target / opt("--eval-dir")
 trigger = os.environ["STANDIN_TRIGGER"]
 log = open(os.environ["STANDIN_LOG"], "a")
@@ -67,7 +70,7 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
         log.write(json.dumps({"case": spec, "target": str(target), "scaffold_rc": sc.returncode,
                               "scaffold_err": sc.stderr, "files": sorted(os.listdir(ws)), "gh": gh.stdout,
                               "gh_rc": gh.returncode, "commits": commits.stdout.strip()}) + "\n")
-        runs.append({"error": error, "graders": [{"name": g["name"], "passed": shown and not error}
+        runs.append({"error": error, "tracePath": str(home / "trace.jsonl"), "graders": [{"name": g["name"], "passed": shown and not error}
                                                  for g in spec["graders"]]})
     cases.append({"name": spec["name"], "arms": {"with": runs}})
 pathlib.Path(opt("--json")).write_text(json.dumps({"cases": cases}))
@@ -146,11 +149,12 @@ check("each side runs as one plugin eval with no ablation arm, its scaffold, the
                               {"--scaffold", "--trust-plugin", "--no-publish"} <= set(c["argv"]) and
                               c["argv"][c["argv"].index("--allow-tools"):][1:4] == ["Bash", "Write", "Edit"]
                               for c in calls), calls)
-spec = sessions[0]["case"]
+spec = sessions[0]["case"] if sessions else {}
 check("the observable is read from the session record: one tool_used grader, no llm grader",
-      spec["graders"] == [{"name": "observable", "type": "tool_used", "tool": "Bash",
+      spec.get("graders") == [{"name": "observable", "type": "tool_used", "tool": "Bash",
                            "input_match": r"git commit.*\(#\d+\)", "min": 1}], spec["graders"])
-check("each case carries its timeout and runs", spec["execution"]["timeout_seconds"] == 600 and spec["runs"] == 2,
+check("each case carries its timeout and runs",
+      spec.get("execution", {}).get("timeout_seconds") == 600 and spec.get("runs") == 2,
       spec)
 check("each session's workspace is a git repo of its side's tree, without the probe's cases",
       all(s["scaffold_rc"] == 0 and s["commits"] == "1" and "AGENTS.md" in s["files"] and
@@ -160,7 +164,18 @@ check("gh in a session is the stand-in: it fails and reaches no GitHub",
       all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
 targets = {s["target"] for s in sessions}
 check("the two sides target two plugin copies", len(targets) == 2, targets)
+check("without --keep, the eval keeps no temp dirs", not any("--keep-temp" in c["argv"] for c in calls), calls)
 check("the probe removes its temp trees", not list(root.glob("dk-probe-*")), list(root.glob("dk-probe-*")))
+shutil.rmtree(root, ignore_errors=True)
+
+# --keep keeps the run and each session's trace.
+root = repo({}, EDIT)
+r, calls, _ = probe(root, "--observable", OBS, "--keep")
+kept = [line.split(": ", 1)[1] for line in r.stdout.splitlines() if line.startswith("kept: ")]
+check("--keep: the eval keeps its temp dirs, the run's files stay, and each session's trace is named",
+      all("--keep-temp" in c["argv"] for c in calls) and len(calls) == 2 and kept and pathlib.Path(kept[0]).is_dir()
+      and sum(line.startswith("trace: ") for line in r.stdout.splitlines()) == 12
+      and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
 # Raised counts reach the cases.

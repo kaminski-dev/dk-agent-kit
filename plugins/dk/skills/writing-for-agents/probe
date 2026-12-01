@@ -28,7 +28,8 @@ and ends on `verdict: <keep | no-op | not followed | no result>`:
   not followed  fewer than half the completed sessions with the edit showed it
   no-op         the base showed it at least as often as the edit side
   keep          otherwise: the edit side showed it, and more often than the base
-A session that ended in an error counts for neither side. Exit 0 after a run, 2 on bad input or a failed eval.
+A session that ended in an error counts for neither side. --keep keeps the run's files and each session's trace
+(the eval's --keep-temp) and prints where they are, to see what a session did. Exit 0 after a run, 2 on bad input or a failed eval.
 """
 import argparse
 import json
@@ -43,7 +44,7 @@ import tempfile
 
 TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "TodoWrite", "Bash", "Write", "Edit"]
 GRANTED = ["Bash", "Write", "Edit"]
-CASES = ".probe-cases"
+CASES = "probe-cases"
 
 SCAFFOLD = """#!/usr/bin/env bash
 # Written by the probe: builds one session's workspace, the eval's $HOME/cwd.
@@ -145,6 +146,8 @@ def build_side(name, tree, args, prompts, grader, work):
             str(args.concurrency), "--output-dir", str(work / name / "results"), "--json", str(out)]
     if args.model:
         argv += ["--model", args.model]
+    if args.keep:
+        argv.append("--keep-temp")
     return argv, out
 
 
@@ -195,6 +198,8 @@ def main(argv):
                         "sides, for a repo without it whose edit is its AGENTS.md or docs")
     p.add_argument("--scaffold", type=pathlib.Path, help="bash script that builds each session's workspace")
     p.add_argument("--model")
+    p.add_argument("--keep", action="store_true",
+                   help="keep the run's files and each session's trace, and print where they are")
     args = p.parse_args(argv)
 
     grader = observable_grader(args.observable)
@@ -263,9 +268,16 @@ def main(argv):
         final = verdict(total["edit"], total["base"])
         print(f"| All | | {cell(*total['edit'])} | {cell(*total['base'])} | {final} |")
         print()
+        if args.keep:
+            print(f"kept: {work}")
+            for name, (_, out) in sides.items():
+                for case in json.loads(out.read_text()).get("cases", []):
+                    for run in case.get("arms", {}).get("with", []):
+                        print(f"trace: {name} {case['name']} {run.get('tracePath')}")
         print(f"verdict: {final}")
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
     return 0
 
 
