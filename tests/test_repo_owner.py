@@ -25,9 +25,10 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def run(viewer, remotes, repos=None, args=(), instead_of=None):
+def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None):
     """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer.
-    instead_of maps a URL prefix to the one git fetches from instead (`url.<to>.insteadOf <from>`)."""
+    instead_of maps a URL prefix to the one git fetches from instead (`url.<to>.insteadOf <from>`); origin_url
+    replaces origin's configured URL."""
     root = pathlib.Path(tempfile.mkdtemp(prefix="dk-repo-owner-"))
     try:
         (root / ".bin").mkdir()
@@ -41,6 +42,7 @@ def run(viewer, remotes, repos=None, args=(), instead_of=None):
         subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
         for name, slug in remotes.items():
             url = f"git@github.com:{slug}.git" if name == "origin" else f"https://github.com/{slug}.git"
+            url = origin_url if name == "origin" and origin_url else url
             subprocess.run(["git", "-C", str(repo), "remote", "add", name, url], env=env, check=True)
         for prefix, to in (instead_of or {}).items():
             subprocess.run(["git", "-C", str(repo), "config", f"url.{to}.insteadOf", prefix], env=env, check=True)
@@ -58,6 +60,10 @@ check("logins compare without case", r.stdout.startswith("own: "), (r.stdout, r.
 # The eval fixtures fetch origin from a local bare repo through insteadOf, as a mirror or an ssh rewrite would.
 r = run("acme", {"origin": "acme/ledger"}, instead_of={"git@github.com:acme/ledger.git": "../origin.git"})
 check("an origin git fetches from elsewhere through insteadOf: read as configured, own",
+      r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
+
+r = run("acme", {"origin": "acme/ledger"}, origin_url="gh:acme/ledger", instead_of={"gh:": "https://github.com/"})
+check("an origin set by an insteadOf shorthand (gh:owner/repo): read as git expands it, own",
       r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
 
 r = run("kaminski-dev", {"origin": "acme/app"})
