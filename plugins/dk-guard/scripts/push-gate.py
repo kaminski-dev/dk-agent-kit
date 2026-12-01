@@ -47,18 +47,17 @@ def load(name, filename):
 
 
 def git_commands(cmd, cwd, guard):
-    """(words from `git` on, the directory it runs in) for each git invocation in the command."""
+    """(words from `git` on, the directory it runs in, the branches a checkout may be on when it runs) for each git
+    invocation in the command, as the guard reads them."""
     segs = guard.split(cmd)
     if segs is None:  # the guard's raw-string fallback, so an unsplittable command is still gated
-        raw = guard.strip_heredocs(cmd)
-        return list(guard.raw_git(raw, cwd))
-    return [(words, path) for _, words, path in guard.commands(segs, cwd)
-            if words and os.path.basename(words[0]) == "git"]
+        return list(guard.raw_git(guard.strip_heredocs(cmd), cwd))
+    return list(guard.git_calls(segs, cwd))
 
 
-def gated(rest, path, guard):
+def gated(rest, path, guard, branches_at):
     """Whether `git push <rest>`, run in `path`, writes a branch the gate covers."""
-    if any(level == "deny" for level, _ in guard.check_push(rest, path)):
+    if any(level == "deny" for level, _ in guard.check_push(rest, path, branches_at)):
         return False
     positional = []
     it = iter(rest)
@@ -69,12 +68,13 @@ def gated(rest, path, guard):
             return False
         elif not a.startswith("-"):
             positional.append(a)
-    branch = guard.current_branch(path)
+    found = branches_at(path)
     for spec in positional[1:] or ["HEAD"]:
         if spec.lstrip("+").startswith(":"):
             continue
         dst = guard.destination(spec)
-        if not guard.FORCE_OK.match(guard.short_ref(branch if dst == "HEAD" and branch else dst)):
+        if any(not guard.FORCE_OK.match(guard.short_ref(branch if dst == "HEAD" and branch else dst))
+               for branch in found):
             return True
     return False
 
@@ -83,9 +83,9 @@ def push_roots(cmd, cwd, guard, gate):
     """(the checkout roots of the command's gated pushes, in order, without repeats; whether a gated push runs in a
     directory known only at run time, or one that does not exist yet)."""
     roots, unknown = [], False
-    for tokens, path in git_commands(cmd, cwd, guard):
+    for tokens, path, branches_at in git_commands(cmd, cwd, guard):
         args, path = guard.git_subcommand(tokens, path)
-        if args[:1] != ["push"] or not gated(args[1:], path, guard):
+        if args[:1] != ["push"] or not gated(args[1:], path, guard, branches_at):
             continue
         if path is None or not os.path.isdir(path):
             unknown = True

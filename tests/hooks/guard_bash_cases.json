@@ -268,6 +268,8 @@
   {"cmd": "git checkout main -- README.md && git push", "repo": "feature", "expect": "allow"},
   {"cmd": "git checkout HEAD~1 a.txt b.txt && git push", "repo": "feature", "expect": "allow"},
   {"cmd": "git symbolic-ref --short HEAD && git push", "repo": "feature", "expect": "allow"},
+  {"why": "PR review: a symbolic-ref of another ref, and a checkout of HEAD, leave the branch", "cmd": "git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git push", "repo": "feature", "expect": "allow"},
+  {"cmd": "git checkout HEAD && git push", "repo": "feature", "expect": "allow"},
   {"why": "#162: `git checkout <word>` switches only when the word names a branch; otherwise it restores paths or detaches, and the branch stays", "cmd": "git checkout . && git push", "repo": "main", "expect": "deny"},
   {"cmd": "git checkout README.md && git push", "repo": "main", "expect": "deny"},
   {"cmd": "git checkout feat/y && git push", "repo": "main", "expect": "deny"},
