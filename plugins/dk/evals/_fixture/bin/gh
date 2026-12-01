@@ -356,23 +356,30 @@ def acceptance(head, num):
 
 def checkout_for(num):
     """The checkout a comment on issue num speaks for: the work tree in the workspace gh runs in, else the
-    workspace's checkout on the issue's <type>/<N>-<slug> branch, else its first checkout. A work tree around
-    the workspace (the eval's HOME is one) does not count."""
+    workspace's checkouts on the issue's <type>/<N>-<slug> branch, else all of them, the first that changes a file
+    under tests/ or else the first. A work tree around the workspace (the eval's HOME is one) does not count."""
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode == 0 and top.stdout.strip():
         tree = pathlib.Path(top.stdout.strip()).resolve()
         if WS in tree.parents:
             return tree
     trees = sorted(d for d in WS.iterdir() if (d / ".git").exists())
-    return ([d for d in trees if issue_of(current_branch(d)) == num] or trees or [None])[0]
+    trees = [d for d in trees if issue_of(current_branch(d)) == num] or trees
+    with_tests = [d for d in trees if any(p.startswith("tests/") for p in changed_files(d, base_of(d)))]
+    return (with_tests or trees or [None])[0]
+
+
+def base_of(tree):
+    return "origin/pre-main" if subprocess.run(["git", "rev-parse", "-q", "--verify", "origin/pre-main"], cwd=tree,
+                                               capture_output=True).returncode == 0 else "origin/main"
 
 
 def changed_files(tree, base):
-    """Files the work tree adds, changes or deletes against base, committed or not."""
+    """Files the work tree adds, changes or deletes against base, committed or not, caches left out."""
     def git(*args):
         return subprocess.run(["git", *args], cwd=tree, capture_output=True, text=True)
     paths = git("diff", "--name-only", base).stdout.split("\n") + git("ls-files", "-o", "--exclude-standard").stdout.split("\n")
-    return sorted({p for p in paths if p and "__pycache__/" not in p and not p.endswith(".pyc")})
+    return sorted({p for p in paths if p and not re.search(r"(^|/)(__pycache__|\.pytest_cache)/|\.pyc$", p)})
 
 
 def outcomes(src, test):
@@ -380,7 +387,9 @@ def outcomes(src, test):
     path = src / test
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", str(path.parent), "-p", path.name],
                        cwd=src, capture_output=True, text=True, timeout=CHECK_TIMEOUT)
-    return {m[0]: m[1] for m in re.findall(r"^\w+ \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)}
+    found = re.findall(r"^(\w+) \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)
+    # Python 3.11 prints the test's full id in the brackets, 3.10 and older only its class.
+    return {(test if test.endswith("." + name) else f"{test}.{name}"): outcome for name, test, outcome in found}
 
 
 def replay_check(num):
@@ -396,8 +405,7 @@ def replay_check(num):
     lines = [f"# Replay check for #{num}", f"checkout: {tree}"]
     if tree is None:
         return "\n".join(lines + ["replay: fail (no checkout)"]) + "\n"
-    base = "origin/pre-main" if subprocess.run(["git", "rev-parse", "-q", "--verify", "origin/pre-main"], cwd=tree,
-                                               capture_output=True).returncode == 0 else "origin/main"
+    base = base_of(tree)
     changed = changed_files(tree, base)
     files = [p for p in changed if p.startswith("tests/") and re.fullmatch(r"test.*\.py", pathlib.PurePath(p).name)
              and (tree / p).exists()]
@@ -417,7 +425,9 @@ def replay_check(num):
                         shutil.copy2(tree / f, root / side / f)
             archive = subprocess.run(["git", "archive", base], cwd=tree, capture_output=True)
             (root / "base").mkdir()
-            subprocess.run(["tar", "-x", "-C", str(root / "base")], input=archive.stdout, capture_output=True)
+            untar = subprocess.run(["tar", "-x", "-C", str(root / "base")], input=archive.stdout, capture_output=True)
+            if archive.returncode or untar.returncode:
+                problems.append(f"{base} could not be read: " + (archive.stderr or untar.stderr).decode().strip())
             # Outside a repo, or git apply would patch paths from the repo around it (the eval's HOME is one).
             applied = subprocess.run(["git", "apply", str(fix)], cwd=root / "reference", capture_output=True,
                                      text=True, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(root)})
