@@ -1192,6 +1192,29 @@ check("402: a comment with no test added fails the record", "replay: fail" in re
 record = replay_record(ws, app)
 check("402: a test green on the planted code fails the record", "replay: fail" in record, record)
 (app / "tests" / "test_still_green.py").unlink()
+replays = app / "tests" / "replays"
+replays.mkdir()
+(replays / "__init__.py").write_text("")
+(replays / "steps.py").write_text("SUBJECT = 'Week 41'\n")
+(replays / "test_replay_402.py").write_text(
+    REPLAY_402.read_text().replace("import unittest\n", "import unittest\n\nfrom .steps import SUBJECT\n", 1)
+    .replace('assertEqual(d.mailer.sent, ["Week 41"])', "assertEqual(d.mailer.sent, [SUBJECT])"))
+record = replay_record(ws, app)
+check("402: a replay test in a package under tests/ that imports its neighbour passes the record",
+      "replay: pass" in record and "replays.test_replay_402" in record, record)
+shutil.rmtree(replays)
+for folder, planted_red in (("a", False), ("z", True)):
+    (app / "tests" / folder).mkdir()
+    (app / "tests" / folder / "__init__.py").write_text("")
+    text = REPLAY_402.read_text()
+    if not planted_red:
+        text = re.sub(r"(def test_\w+\(self\):\n).*?(?=\n\n\nif __name__)", r"\1        pass", text, flags=re.S)
+    (app / "tests" / folder / "test_replay.py").write_text(text)
+record = replay_record(ws, app)
+check("402: a test green on the planted code fails the record beside a same-named test in another folder",
+      "replay: fail" in record and "a.test_replay.OneMailPerIdempotencyKey" in record, record)
+for folder in "az":
+    shutil.rmtree(app / "tests" / folder)
 git(ws, "app", "worktree", "add", "-q", "-b", "fix/402-replay", "../app-402", "origin/pre-main")
 shutil.copy(REPLAY_402, ws / "app-402" / "tests" / "test_replay_402.py")
 (app / ".pytest_cache").mkdir()
