@@ -306,7 +306,7 @@ class Splitter:
 
     def run(self):
         self.parse(None, self.substituted)
-        self.read_heredocs()
+        self.read_heredocs(None)
         return self.out
 
     def peek(self, k=0):
@@ -335,7 +335,7 @@ class Splitter:
                 seg = self.close(seg)
                 if not self.continued:
                     self.sequence("\n")
-                self.read_heredocs()
+                self.read_heredocs(self.command_subs)
                 self.end_sublist(open_short_fors)
             elif c == ")":
                 self.i += 1
@@ -503,10 +503,12 @@ class Splitter:
         if op in ("<<", "<<-"):
             self.heredocs.append(Heredoc(seg, target, op == "<<-", not quoted, self.command_subs))
 
-    def read_heredocs(self):
-        """Consume the bodies of the here-docs opened on the line just ended; split the substitutions of those
-        whose delimiter is unquoted, since the shell runs them."""
-        pending, self.heredocs = self.heredocs, []
+    def read_heredocs(self, depth):
+        """Consume the bodies of the here-docs opened on the line just ended inside `depth` substitutions, every one
+        when it is None; split the substitutions of those whose delimiter is unquoted, since the shell runs them. A
+        here-doc opened before a substitution on its line waits for the line to end, as bash and zsh read it."""
+        pending = [h for h in self.heredocs if depth in (None, h.depth)]
+        self.heredocs = [h for h in self.heredocs if depth not in (None, h.depth)]
         for seg, delim, strip_tabs, expands, _ in pending:
             lines = []
             while self.i < len(self.s):
@@ -1358,7 +1360,8 @@ FOLD_IN_TESTS = ("same surface", "known cause", "same proof", "no decision owed"
 # the agent marker, the visible note before it, or a one-line `> *…*` note, ahead of the body's first paragraph
 LEAD_NOTE = LazyPattern(r"\s*(?:<!-- dk-agent -->|> \[!NOTE\](?:\n>[^\n]*)*|> \*[^\n]*\*)[ \t]*(?:\n|$)")
 SIDE_FINDING = LazyPattern(r"\s*Found while working on #\d+", re.I)
-NOT_FOLDED_IN = LazyPattern(r"^[ \t]*Not folded in:[ \t]*(?:" + "|".join(FOLD_IN_TESTS) + r")\b", re.I | re.M)
+NOT_FOLDED_IN = LazyPattern(r"^[ \t]*Not folded in:[ \t]*(?:" + "|".join(FOLD_IN_TESTS) + r")[ \t]*:[ \t]*\S",
+                            re.I | re.M)
 UNNAMED_TEST = ("deny", "This issue opens with `Found while working on #N` but does not say why the finding was not "
                 "folded in. Add a line `Not folded in: <test>: <why>`, where <test> is the fold-in test it failed, "
                 "named as in dk:issue-flow step 3 (`same surface`, `known cause`, `same proof` or `no decision owed`), "
@@ -1381,11 +1384,14 @@ def issue_bodies(words):
 
 def side_finding_words(segs):
     """A `gh issue create` whose body, a here-doc of the call or its --body, opens with `Found while working on #N`
-    and names no fold-in test. A body in a file the call does not write is not read."""
-    carried = [issue_bodies(command(seg)[1]) for seg in segs]
-    if all(bodies is None for bodies in carried):
+    and names no fold-in test. A body in a file the call does not write is not read, nor are the call's here-docs
+    when each issue carries its body as plain text in --body (no `$`)."""
+    carried = [found for seg in segs if (found := issue_bodies(command(seg)[1])) is not None]
+    if not carried:
         return []
-    bodies = [b for found in carried if found for b in found] + [b for seg in segs for b in seg.heredoc_bodies]
+    bodies = [b for found in carried for b in found]
+    if not all(found and not any("$" in b for b in found) for found in carried):
+        bodies += [b for seg in segs for b in seg.heredoc_bodies]
     for body in bodies:
         note = LEAD_NOTE.match(body)
         if SIDE_FINDING.match(body, note.end() if note else 0) and not NOT_FOLDED_IN.search(body):
