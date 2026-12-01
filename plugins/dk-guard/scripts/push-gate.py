@@ -14,7 +14,9 @@ Pushes of verify-assets/*, branch deletes and pushes guard-bash.py denies
 anyway run no gate. A checkout without a gate, or no checkout at all: nothing
 happens. A directory known only at run time (`cd "$(…)" && git push`, or `$WT`
 when the call does not set it or may have switched the checkout's branch), or
-missing before the call, runs no gate either, and the agent is told so.
+missing before the call, runs no gate either, and the agent is told so; so does
+a checkout a switch earlier in the call may move to another branch's tree, since
+the gate runs before the call, on the tree the checkout holds then.
 
 The gate waits for any other run on the same checkout, then takes one of the
 machine's gate slots (gate.py); a hand run in flight on the checkout is waited
@@ -87,7 +89,7 @@ def push_roots(cmd, cwd, guard, gate):
         args, path = guard.git_subcommand(tokens, path)
         if args[:1] != ["push"] or not gated(args[1:], path, guard, branches_at):
             continue
-        if path is None or not os.path.isdir(path):
+        if path is None or not os.path.isdir(path) or branches_at.move(path):
             unknown = True
             continue
         root = gate.toplevel(path)
@@ -147,7 +149,8 @@ def main():
         out["hookSpecificOutput"] = {
             "hookEventName": "PreToolUse",
             "additionalContext": f"dk-guard: {gate.GATE} did not run for this push: its directory is known only at "
-                                 "run time, or does not exist before the call. Push in a call of its own with the "
+                                 "run time, does not exist before the call, or holds another branch's tree after a "
+                                 "switch earlier in the call. Push in a call of its own with the "
                                  "worktree path written literally (`cd <worktree> && git push`), or run the gate "
                                  "there by hand."}
     if out:

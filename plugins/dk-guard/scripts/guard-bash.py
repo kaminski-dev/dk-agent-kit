@@ -950,9 +950,10 @@ def current_branch(path):
 
 
 # A switch of a checkout's branch in the call: the directory it runs in, the branch it leaves the checkout on (None
-# when the guard cannot read it), its step (None when its success does not decide whether the commands after it run), and whether
-# its word may name paths or a commit instead (`git checkout <word>`), so it switches only to a branch that exists.
-Switch = collections.namedtuple("Switch", "path branch step ambiguous")
+# when the guard cannot read it), its step (None when its success does not decide whether the commands after it
+# run), whether its word may name paths or a commit instead (`git checkout <word>`), so it switches only to a branch
+# that exists, and whether it keeps the checkout's tree (a new branch at the current commit).
+Switch = collections.namedtuple("Switch", "path branch step ambiguous keeps")
 NEW_BRANCH = {"checkout": ("b", "B", "--orphan"), "switch": ("c", "C", "--create", "--force-create", "--orphan")}
 PATH_MODES = {"--patch", "--ours", "--theirs", "--pathspec-from-file"}
 VALUE_OPTIONS = {"--conflict", "--pathspec-from-file"}  # long options of both that take the next word as their value
@@ -966,13 +967,13 @@ def branch_name(word):
 
 def switch_target(args):
     """(the branch git's `args`, from the subcommand on, leave the checkout on, whether that word may name paths or a
-    commit instead), with None as the branch when the guard cannot read it; None when they switch nothing, as a
-    checkout of paths does."""
+    commit instead, whether they keep the tree), with None as the branch when the guard cannot read it; None when
+    they switch nothing, as a checkout of paths does."""
     sub, rest = args[0], args[1:]
     if sub == "symbolic-ref":
         operands = [w for k, w in enumerate(rest) if not w.startswith("-") and rest[k - 1:k] != ["-m"]]
         sets = operands[:1] == ["HEAD"] and (len(operands) > 1 or bool({"-d", "--delete"} & set(rest)))
-        return (None, False) if sets else None
+        return (None, False, False) if sets else None
     if sub not in NEW_BRANCH:
         return None
     new, positional, unread, paths, it = None, [], False, False, iter(rest)
@@ -998,11 +999,11 @@ def switch_target(args):
         else:
             positional.append(w)
     if new is not None:
-        return branch_name(new), False
+        return branch_name(new), False, not positional
     if paths or len(positional) > 1 and sub == "checkout" or not (positional or unread) or positional == ["HEAD"]:
         return None
     branch = None if unread else branch_name(positional[0])
-    return branch, sub == "checkout" and branch is not None
+    return branch, sub == "checkout" and branch is not None, False
 
 
 def switch_of(seg, words, path):
@@ -1012,11 +1013,12 @@ def switch_of(seg, words, path):
         args, path = git_subcommand(words, path)
         target = switch_target(args) if args else None
     else:
-        target = (None, False) if program == "gh" and (gh_args(words) or [])[:2] == ["pr", "checkout"] else None
+        checkout = program == "gh" and (gh_args(words) or [])[:2] == ["pr", "checkout"]
+        target = (None, False, False) if checkout else None
     if target is None:
         return None
-    branch, ambiguous = target
-    return Switch(path, branch, None if seg is None or seg.piped_out else seg.step, ambiguous)
+    branch, ambiguous, keeps = target
+    return Switch(path, branch, None if seg is None or seg.piped_out else seg.step, ambiguous, keeps)
 
 
 def same_checkout(a, b):
@@ -1029,6 +1031,10 @@ def same_checkout(a, b):
     return None if None in tops else tops[0] == tops[1]
 
 
+def is_branch(path, name):
+    return git_read(path, "rev-parse", "--verify", "--quiet", "refs/heads/" + name) is not None
+
+
 def branches(path, step, switches):
     """The branches the checkout at `path` may be on when the command at `step` runs, after `switches`, those of the
     call that may run before it in order: None for one the guard cannot read. A switch replaces the branch when the
@@ -1038,12 +1044,30 @@ def branches(path, step, switches):
     for switch in switches if path is not None else ():
         same = same_checkout(switch.path, path)
         if same and switch.step and step and switch.step.list == step.list and step.conditional and not (
-                switch.ambiguous and git_read(switch.path, "rev-parse", "--verify", "--quiet",
-                                              "refs/heads/" + switch.branch) is None):
+                switch.ambiguous and not is_branch(switch.path, switch.branch)):
             found = {switch.branch}
         elif same is not False:
             found.add(switch.branch)
     return found
+
+
+class SwitchesBefore:
+    """The call's switches that may run before a git command at `step`. Called with a directory, it gives the
+    branches its checkout may be on when the command runs (branches())."""
+
+    def __init__(self, step, switches):
+        self.step, self.switches = step, switches
+
+    def __call__(self, path):
+        return branches(path, self.step, self.switches)
+
+    def move(self, path):
+        """Whether one of them may leave the checkout at `path` on another tree than it holds before the call."""
+        moving = [switch for switch in self.switches
+                  if not switch.keeps and same_checkout(switch.path, path) is not False
+                  and not (switch.ambiguous and not is_branch(switch.path, switch.branch))]
+        here = current_branch(path) if moving else None
+        return any(switch.branch is None or switch.branch != here for switch in moving)
 
 
 RAW_PUSH_CD = LazyPattern(r"(?:^|[;&|\n(]|\b(?:then|do|else)\s)\s*cd\s+(\S+)")
@@ -1076,7 +1100,7 @@ def raw_git(cmd, cwd):
     rows = sorted([*raw_invocations(cmd, cwd, "git"), *raw_invocations(cmd, cwd, "gh")], key=lambda row: row[0])
     for _, words, path in rows:
         if os.path.basename(words[0]) == "git":
-            yield words, path, lambda at, seen=list(switches): branches(at, None, seen)
+            yield words, path, SwitchesBefore(None, list(switches))
         switches += filter(None, [switch_of(None, words, path)])
 
 
@@ -1129,7 +1153,7 @@ def git_calls(segs, cwd):
         if words and os.path.basename(words[0]) == "git":
             # a later switch may run first when both repeat, in a loop the guard does not follow (no step)
             seen = [switch for j, switch in switches if j < k or switch.step is None and seg.step is None]
-            yield words, path, lambda at, step=seg.step, seen=seen: branches(at, step, seen)
+            yield words, path, SwitchesBefore(seg.step, seen)
 
 
 def git_words(segs, cwd):
