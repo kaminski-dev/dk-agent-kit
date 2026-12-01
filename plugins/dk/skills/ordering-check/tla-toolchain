@@ -17,7 +17,7 @@
 # ~/.claude/plugins/data/dk-dk-agent-kit/tla-toolchain (under $CLAUDE_CONFIG_DIR when set): a Bash call does not
 # get the hooks' CLAUDE_PLUGIN_DATA, so the path is fixed, as dk-gate's is.
 #
-# It runs on macOS and Linux, on arm64 and x64, and needs curl, git, tar and a JavaScript runtime statechart
+# It runs on macOS and Linux, on arm64 and x64, and needs curl, git, perl, tar and a JavaScript runtime statechart
 # accepts on PATH; it fetches no runtime. On another platform, without such a runtime, or when a download fails its
 # check, it exits 1, prints no lines and says on stderr what it needs. It writes nothing outside the cache.
 set -euo pipefail
@@ -51,7 +51,7 @@ if ! { [[ $node -ge 23006000 ]] || [[ $node -ge 22018000 && $node -lt 23000000 ]
   die "statechart needs Node 22.18 to 22.x, Node 23.6 or later, Bun 1.1.5 or later, or Deno 2.0 or later on PATH;" \
     "install one, this script fetches none"
 fi
-for tool in curl git tar; do
+for tool in curl git perl tar; do
   command -v "$tool" >/dev/null || die "needs $tool on PATH"
 done
 
@@ -66,20 +66,29 @@ sha256() {
 fetch() {
   curl -fsSL --retry 2 -o "$2" "$1" || die "could not download $1"
 }
-# A checked download enters the cache by one rename; a concurrent run that got there first wins.
+# publish <checked download> <install> <file the install holds>: the download enters the cache by one rename, under
+# a lock on publish.lock that the kernel lets go of when its holder exits, crashed or not (perl's flock: stock macOS
+# has no flock command). An install that holds its file stays, a concurrent run's too; one that does not is moved
+# into the stage first, which the EXIT trap removes.
 publish() {
-  [[ -e $2 ]] || mv "$1" "$2"
+  perl -MFcntl=:flock -e '
+    my ($from, $to, $file, $lock, $aside) = @ARGV;
+    my $held;
+    open($held, ">", $lock) && flock($held, LOCK_EX) or die "cannot lock $lock: $!\n";
+    exit 0 if -e "$to/$file";
+    !-e $to or rename($to, $aside) or die "cannot move the incomplete $to aside: $!\n";
+    rename($from, $to) or die "cannot publish $to: $!\n";
+  ' "$1" "$2" "$3" "$cache/publish.lock" "$stage/aside-${2##*/}" || die "could not enter $2 into the cache"
 }
 
 jar_dir="$cache/tla2tools-$TLA2TOOLS_VERSION" jar_url="https://github.com/tlaplus/tlaplus/releases/download/v$TLA2TOOLS_VERSION/tla2tools.jar"
 if [[ ! -f $jar_dir/tla2tools.jar ]]; then
-  rm -rf "$jar_dir"
   mkdir "$stage/jar"
   fetch "$jar_url" "$stage/jar/tla2tools.jar"
   got=$(sha256 "$stage/jar/tla2tools.jar")
   [[ $got == "$TLA2TOOLS_SHA256" ]] ||
     die "tla2tools.jar from $jar_url has SHA-256 $got, not the pinned $TLA2TOOLS_SHA256; nothing was cached"
-  publish "$stage/jar" "$jar_dir"
+  publish "$stage/jar" "$jar_dir" tla2tools.jar
 fi
 
 archive="OpenJDK21U-jdk_${arch}_${os}_hotspot_$TEMURIN_VERSION.tar.gz"
@@ -87,7 +96,6 @@ jdk_url="https://github.com/adoptium/temurin21-binaries/releases/download/${TEMU
 jdk_dir="$cache/temurin-$TEMURIN_VERSION-$os-$arch"
 if [[ $os == mac ]]; then java_bin=Contents/Home/bin/java; else java_bin=bin/java; fi
 if [[ ! -x $jdk_dir/$java_bin ]]; then
-  rm -rf "$jdk_dir"
   fetch "$jdk_url" "$stage/$archive"
   fetch "$jdk_url.sha256.txt" "$stage/$archive.sha256.txt"
   want=$(cut -d' ' -f1 <"$stage/$archive.sha256.txt")
@@ -98,13 +106,12 @@ if [[ ! -x $jdk_dir/$java_bin ]]; then
   mkdir "$stage/jdk"
   tar -xzf "$stage/$archive" -C "$stage/jdk"
   [[ -x $stage/jdk/$TEMURIN_TAG/$java_bin ]] || die "$archive holds no $TEMURIN_TAG/$java_bin; nothing was cached"
-  publish "$stage/jdk/$TEMURIN_TAG" "$jdk_dir"
+  publish "$stage/jdk/$TEMURIN_TAG" "$jdk_dir" "$java_bin"
 fi
 
 pstack_dir="$cache/pstack-$PSTACK_COMMIT"
 statechart="$STATECHART_DIR/scripts/statechart"
 if [[ ! -x $pstack_dir/$statechart ]]; then
-  rm -rf "$pstack_dir"
   repo="$stage/pstack"
   git init -q "$repo"
   git -C "$repo" remote add origin "$PSTACK_REPO"
@@ -116,7 +123,7 @@ if [[ ! -x $pstack_dir/$statechart ]]; then
   got=$(git -C "$repo" rev-parse HEAD)
   [[ $got == "$PSTACK_COMMIT" ]] || die "pstack's fetch landed on $got, not the pinned $PSTACK_COMMIT; nothing was cached"
   [[ -x $repo/$statechart ]] || die "pstack at $PSTACK_COMMIT has no $statechart; nothing was cached"
-  publish "$repo" "$pstack_dir"
+  publish "$repo" "$pstack_dir" "$statechart"
 fi
 
 echo "TLA2TOOLS=$jar_dir/tla2tools.jar"
