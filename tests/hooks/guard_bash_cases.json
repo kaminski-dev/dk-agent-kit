@@ -264,6 +264,7 @@
   {"cmd": "git checkout @{-1} && git push", "repo": "feature", "expect": "ask"},
   {"cmd": "gh pr checkout 5 && git push", "repo": "feature", "expect": "ask"},
   {"cmd": "git symbolic-ref HEAD refs/heads/main && git push", "repo": "feature", "expect": "ask"},
+  {"cmd": "git symbolic-ref -m why HEAD refs/heads/main && git push", "repo": "feature", "expect": "ask"},
   {"why": "#162: a checkout of paths changes no branch", "cmd": "git checkout -- README.md && git push", "repo": "feature", "expect": "allow"},
   {"cmd": "git checkout main -- README.md && git push", "repo": "feature", "expect": "allow"},
   {"cmd": "git checkout HEAD~1 a.txt b.txt && git push", "repo": "feature", "expect": "allow"},

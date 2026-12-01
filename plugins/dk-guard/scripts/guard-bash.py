@@ -967,7 +967,7 @@ def switch_target(args):
     checkout of paths does."""
     sub, rest = args[0], args[1:]
     if sub == "symbolic-ref":
-        operands = [w for w in rest if not w.startswith("-")]
+        operands = [w for k, w in enumerate(rest) if not w.startswith("-") and rest[k - 1:k] != ["-m"]]
         sets = operands[:1] == ["HEAD"] and (len(operands) > 1 or bool({"-d", "--delete"} & set(rest)))
         return (None, False) if sets else None
     if sub not in NEW_BRANCH:
