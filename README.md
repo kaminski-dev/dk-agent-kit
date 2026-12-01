@@ -129,7 +129,7 @@ sessions turns each repeated mistake into a check, and `/dk:verify-doc-check`
 runs the repo's `docs/agents/verify.md` in a fresh worktree and fixes or files
 every step that no longer works. Each run leaves a run record that `dk-runs`
 prints, the last run per repo. They come due on their own: `/dk:setup` offers
-a weekly T3 Code task per run that starts it once its last run is 28 days old
+a weekly T3 Code task per run that starts it once its last run is 28 calendar days old
 (a scheduled retro files its report as one `needs-triage` issue and changes
 nothing; a scheduled doc check ends in its PR, its issues or `blocked`, and
 records `clean` when nothing drifted), and on any host the session baseline

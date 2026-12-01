@@ -81,9 +81,11 @@ with tempfile.TemporaryDirectory() as tmp:
     check("list: a later run replaces the earlier one", f"acme/app" in out and "reported" in out and "filed" not in out,
           out)
 
-    # Calendar days: a weekly task at 07:00 runs four weeks after a run that finished later in the day.
-    day = 86400
-    midnight = time.time() // day * day
+    # Local calendar days: a weekly task at 07:00 local runs four weeks after a run that finished later in the day, in
+    # UTC+8 as well, where that run's UTC date can be the day before.
+    env["TZ"] = "Etc/GMT-8"
+    day, east = 86400, 8 * 3600
+    midnight = (time.time() + east) // day * day - east
     edge = repo(tmp, "edge")
     for name, at, want in (("28 days back, just before midnight", midnight - 27 * day - 1, (0, "28 days ago; due")),
                            ("27 days back, at midnight", midnight - 27 * day, (1, "27 days ago; not due"))):
@@ -91,7 +93,8 @@ with tempfile.TemporaryDirectory() as tmp:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "repo": edge,
                                 "skill": "retro", "outcome": "clean"}) + "\n")
         code, out, _ = dk_runs(edge, "due", "retro")
-        check(f"due: a run {name} (UTC)", code == want[0] and out.endswith(want[1] + "\n"), (code, out))
+        check(f"due: a run {name} (UTC+8)", code == want[0] and out.endswith(want[1] + "\n"), (code, out))
+    del env["TZ"]
 
     for args, why in ((("record", "retro"), "no outcome"), (("record", "lint", "clean"), "an unknown skill"),
                       (("record", "retro", "Clean!"), "an outcome that is not one word"),

@@ -4,11 +4,11 @@
   dk-runs                                      the last run of each skill in every repo recorded
   dk-runs record <skill> <outcome> [--ref <url>]   record a run of <skill> in this checkout's repo, now
   dk-runs due <skill>                          exit 0 when this repo's last run of <skill> was 28 or more
-                                               calendar days ago (UTC), or none is recorded; 1 when it ran since
+                                               calendar days ago, or none is recorded; 1 when it ran since
 
 <skill> is retro or verify-doc-check; <outcome> one lowercase word (clean, changed, blocked, filed, reported);
-<url> the issue or PR the run left. Calendar days, so a weekly task at a fixed hour runs on the
-fourth week whatever hour the last run finished. The repo is origin's <owner>/<repo>, or the primary checkout's path without an
+<url> the issue or PR the run left. Calendar days in the machine's timezone, the scheduler's,
+so a weekly task at a fixed hour runs on the fourth week whatever hour the last run finished. The repo is origin's <owner>/<repo>, or the primary checkout's path without an
 origin. The record is one JSON line per run in ~/.claude/plugins/data/dk-guard-dk-agent-kit/runs.jsonl (under
 $CLAUDE_CONFIG_DIR when set; $DK_RUNS_FILE overrides it), which the session baseline reads for its line on runs
 more than 35 days old. Exit 2 on a usage error or outside a git checkout.
@@ -80,9 +80,9 @@ def last_runs():
 
 
 def age_days(run):
-    """Calendar days in UTC from the run's date to today."""
-    ran = datetime.datetime.strptime(run["at"], "%Y-%m-%dT%H:%M:%SZ").date()
-    return (datetime.datetime.now(datetime.timezone.utc).date() - ran).days
+    """Local calendar days from the run's date to today."""
+    at = datetime.datetime.strptime(run["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    return (datetime.date.today() - at.astimezone().date()).days
 
 
 def show(run):
