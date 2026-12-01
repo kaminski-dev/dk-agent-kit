@@ -10,7 +10,11 @@ asks GitHub about every branch and takes longer than the hook may). It also name
 the open `awaiting-verification` issues whose post-deploy check is overdue: the
 last `Due: <UTC timestamp>` line in an issue's comments has passed and no
 `## Post-deploy check:` verdict came at or after it (the form dk:post-deploy-check
-reads with its `due` script). The list of changed files shrinks to keep the
+reads with its `due` script), and the monthly runs more than 35 days old, or
+never recorded, in a repo that has what they read: dk:retro with dk set up
+(`docs/agents/workflow.md`) and sessions under the Claude config's `projects/`,
+dk:verify-doc-check with a `docs/agents/verify.md` (from the run record that
+`dk-runs` writes and prints). The list of changed files shrinks to keep the
 whole baseline inside its 15 lines. Claude Code
 adds the output to the session's context. Outside a git repo it prints
 nothing. gh and docker are asked with a short timeout and left out when they
@@ -22,7 +26,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 MAX_LINES = 15
 MAX_FILES = 5
@@ -35,6 +39,10 @@ DEFAULT_TIMEOUT = 5.0
 DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: ", re.M)
 MAX_OVERDUE = 8
+# dk-runs writes the run record and names a repo the same way.
+REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
+MONTHLY_DAYS = 35
+DAY = timedelta(days=1)
 
 
 def timeout():
@@ -76,10 +84,10 @@ def baseline(cwd):
     status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(6) as pool:
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
                  pool.submit(issue_labels, top, issue), pool.submit(databases, top, primary, issue),
-                 pool.submit(overdue_checks, top)]
+                 pool.submit(overdue_checks, top), pool.submit(monthly_runs, top, primary)]
         rest = [line for part in parts for line in part.result()]
     lines = changes(status, MAX_LINES - 1 - len(rest)) + rest
     # The head keeps its paths whole; titles, labels and file names are cut.
@@ -194,6 +202,55 @@ def overdue_checks(top):
         return []
     names = ", ".join(f"#{n}" for n in late[:MAX_OVERDUE]) + (", …" if len(late) > MAX_OVERDUE else "")
     return [f"post-deploy checks overdue: {len(late)} ({names}); dk:post-deploy-check runs them"]
+
+
+def claude_config():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def monthly_runs(top, primary):
+    """The monthly runs this repo has what they need for and that ran over 35 days ago or never; fails open."""
+    try:
+        wanted = []
+        if os.path.isfile(os.path.join(top, "docs", "agents", "workflow.md")):
+            # Claude Code files a session's transcript under its launch directory, every other character a dash; a
+            # worktree's directory starts with its primary checkout's.
+            prefix = re.sub(r"[^A-Za-z0-9]", "-", primary)
+            if any(name.startswith(prefix) for name in os.listdir(os.path.join(claude_config(), "projects"))):
+                wanted.append("retro")
+        if os.path.isfile(os.path.join(top, "docs", "agents", "verify.md")):
+            wanted.append("verify-doc-check")
+        if not wanted:
+            return []
+        url = REPO_URL.search((git(top, "config", "--get", "remote.origin.url") or "").strip())
+        repo = url.group(1) if url else primary
+        path = os.environ.get("DK_RUNS_FILE") or os.path.join(claude_config(), "plugins", "data",
+                                                               "dk-guard-dk-agent-kit", "runs.jsonl")
+        last = {}
+        try:
+            with open(path) as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+        for line in lines:
+            try:
+                run = json.loads(line)
+                at = datetime.strptime(run["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                if run["repo"] == repo and run["skill"] in wanted and at > last.get(run["skill"], at - DAY):
+                    last[run["skill"]] = at
+            except (ValueError, TypeError, KeyError):
+                continue
+        now = datetime.now(timezone.utc)
+        due = []
+        for skill in wanted:
+            at = last.get(skill)
+            if at is None:
+                due.append(f"/dk:{skill} (none recorded)")
+            elif now - at > MONTHLY_DAYS * DAY:
+                due.append(f"/dk:{skill} (last {at:%Y-%m-%d}, {(now - at).days} days ago)")
+    except Exception:
+        return []
+    return [f"monthly runs due: {', '.join(due)}; dk-runs lists the last runs"] if due else []
 
 
 def main():
