@@ -51,6 +51,8 @@ CHECKS = [
     # Its process cases run the command hooks.json names.
     Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", "tests/hooks/guard_bash_cases.json",
                                              HOOKS_JSON], fast=True),
+    # It starts the guard as the hook does and counts what the start costs (#197).
+    Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py"], fast=True),
     Check("tests/hooks/test_hook_start.py", [HOOKS_JSON, HOOKS + "find-python.sh", HOOKS + "guard-bash-cached.py"]),
     # It loads the guard, and runs dk-gate.
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
