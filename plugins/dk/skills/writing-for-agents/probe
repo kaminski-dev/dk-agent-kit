@@ -7,31 +7,38 @@ Run it in the checkout that holds the edit. The edit side is its working tree (t
 uncommitted changes included), the base side the tree at --base. Each side's plugin (--plugin, default plugins/dk)
 runs under `claude plugin eval --ablation none`, which starts each session in a temp HOME, inside the eval's
 sandbox, with the plugin loaded and the user's own plugins and settings left out. Its own ablation arm drops the
-plugin altogether, a weaker control than the base, so the probe runs no ablation arm and runs the base as a plugin. The session's workspace is a git
-repo of its side's tree, so an AGENTS.md or docs edit reaches it too, unless --scaffold builds another; either way
-`gh` in it is a stand-in that fails, so no session reaches GitHub.
+plugin altogether, a weaker control than the base, so the probe runs no ablation arm and runs the base as a plugin.
+The session's workspace is a git repo of its side's tree, so an AGENTS.md or docs edit reaches it too, unless
+--scaffold builds another; either way `gh` in it is a stand-in that fails, so no session reaches GitHub.
 
 PROMPTS is a file of prompts separated by lines of `---`; the first --count (default 3) are used, each run --runs
 times per side (default 2). The observable is read from the session's record, never from its final message:
-  TOOL:REGEX       a TOOL call whose input, as compact JSON ({"command":"git commit -m ..."}), REGEX finds;
-                   REGEX is a JavaScript regex, so no inline flags such as (?i)
+  TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it, or an mcp__ tool) whose input,
+                   as compact JSON ({"command":"git commit -m ..."}), REGEX finds; REGEX is a JavaScript
+                   regex, so no inline flags such as (?i)
   file:PATH:REGEX  a file the session left at PATH in its workspace, REGEX finding a line in it
 --scaffold SCRIPT runs bash SCRIPT in each session's empty workspace in place of the default, with PROBE_TREE set
 to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`).
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
-session (1200 s with the defaults); give the call that runs it a timeout above the bound. Both sides run at once,
-each --concurrency sessions at a time (default 3). Sessions make paid model calls.
+session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
+background when the bound passes 1800 s. Both sides run at once, each --concurrency sessions at a time (default 3,
+at most 8). Sessions make paid model calls. A base holding commits the working tree lacks measures them too, and
+the run says so: probe against `git merge-base HEAD <base>` to measure the edit alone.
 
 Prints a Markdown table (per prompt, the sessions on each side that showed the behaviour, and the row's verdict)
 and ends on `verdict: <keep | no-op | not followed | no result>`:
-  not followed  fewer than half the completed sessions with the edit showed it
-  no-op         the base showed it at least as often as the edit side
-  keep          otherwise: the edit side showed it, and more often than the base
+  no-op         the base showed it in more than half its completed sessions
+  not followed  otherwise, fewer than half the completed sessions with the edit showed it
+  no-op         otherwise, the base showed it as often as the edit side
+  keep          otherwise: at least half the sessions with the edit showed it, more often than the base
+  no result     every session on a side ended in an error: rerun with --keep and read the traces
 A session that ended in an error counts for neither side. --keep keeps the run's files and each session's trace
-(the eval's --keep-temp) and prints where they are, to see what a session did. Exit 0 after a run, 2 on bad input or a failed eval.
+(the eval's --keep-temp) and prints where they are, to see what a session did. Exit 0 after a run, 2 on bad input
+or a failed eval.
 """
 import argparse
+import collections
 import json
 import math
 import pathlib
@@ -41,10 +48,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "TodoWrite", "Bash", "Write", "Edit"]
 GRANTED = ["Bash", "Write", "Edit"]
 CASES = "probe-cases"
+MAX_CONCURRENCY = 8  # the eval's own limit
+
+Tally = collections.namedtuple("Tally", "shown done errored")
 
 SCAFFOLD = """#!/usr/bin/env bash
 # Written by the probe: builds one session's workspace, the eval's $HOME/cwd.
@@ -78,7 +89,6 @@ def fail(message):
 
 
 def observable_grader(spec):
-    """The eval grader that reads the observable from the session's record."""
     m = re.fullmatch(r"file:([^:]+):(.+)", spec, re.S) or re.fullmatch(r"([A-Za-z][\w-]*):(.+)", spec, re.S)
     if not m:
         fail(f"observable {spec!r}: give TOOL:REGEX or file:PATH:REGEX")
@@ -92,6 +102,8 @@ def observable_grader(spec):
     if spec.startswith("file:"):
         return {"name": "observable", "type": "regex", "target": {"source": "file", "path": m.group(1)},
                 "pattern": regex, "flags": "m"}
+    if m.group(1) not in TOOLS and not m.group(1).startswith("mcp__"):
+        fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)} and mcp__ tools")
     return {"name": "observable", "type": "tool_used", "tool": m.group(1), "input_match": regex, "min": 1}
 
 
@@ -100,7 +112,6 @@ def git(*args, **kw):
 
 
 def snapshot_worktree(root, dest):
-    """Copy the working tree's tracked and untracked (not ignored) files to dest."""
     out = git("-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     if out.returncode:
         fail(out.stderr.decode().strip())
@@ -112,15 +123,16 @@ def snapshot_worktree(root, dest):
         shutil.copy2(src, dest / name, follow_symlinks=False)
 
 
-def snapshot_ref(ref, dest):
-    archive = git("archive", "--format=tar", ref)
+def snapshot_ref(root, ref, dest):
+    archive = git("-C", str(root), "archive", "--format=tar", ref)
     if archive.returncode:
         fail(f"--base {ref}: {archive.stderr.decode().strip()}")
     subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout, check=True)
 
 
 def build_side(name, tree, args, prompts, grader, work):
-    """Lay out one side: its tree, its plugin copy holding the generated cases. Returns the eval's argv."""
+    """Lay out one side: its tree, its plugin copy holding the generated cases. Returns the eval's argv and the path
+    its --json result lands at."""
     plugin = work / name / "plugin"
     source = tree / args.plugin  # an absolute --plugin replaces the tree
     if not (source / ".claude-plugin").is_dir():
@@ -151,31 +163,32 @@ def build_side(name, tree, args, prompts, grader, work):
     return argv, out
 
 
-def tally(result, count):
-    """Per prompt: (sessions that showed it, completed sessions, errored sessions)."""
+def sessions(result, count):
+    """Each prompt's sessions in the eval's result, in prompt order."""
     by_name = {c["name"]: c for c in result.get("cases", [])}
-    rows = []
-    for i in range(1, count + 1):
-        runs = by_name.get(f"p{i}", {}).get("arms", {}).get("with", [])
-        done = [r for r in runs if not r.get("error")]
-        shown = sum(1 for r in done if any(g["name"] == "observable" and g["passed"] for g in r.get("graders", [])))
-        rows.append((shown, len(done), len(runs) - len(done)))
-    return rows
+    return [by_name.get(f"p{i}", {}).get("arms", {}).get("with", []) for i in range(1, count + 1)]
+
+
+def tally(runs):
+    done = [r for r in runs if not r.get("error")]
+    shown = sum(1 for r in done if any(g["name"] == "observable" and g["passed"] for g in r.get("graders", [])))
+    return Tally(shown, len(done), len(runs) - len(done))
 
 
 def verdict(edit, base):
-    (e, en, _), (b, bn, _) = edit, base
-    if en == 0 or bn == 0:
+    if edit.done == 0 or base.done == 0:
         return "no result"
-    if 2 * e < en:
+    if 2 * base.shown > base.done:
+        return "no-op"
+    if 2 * edit.shown < edit.done:
         return "not followed"
-    if b * en >= e * bn:
+    if base.shown * edit.done >= edit.shown * base.done:
         return "no-op"
     return "keep"
 
 
-def cell(shown, done, errored):
-    return f"{shown}/{done}" + (f", {errored} errored" if errored else "")
+def cell(t):
+    return f"{t.shown}/{t.done}" + (f", {t.errored} errored" if t.errored else "")
 
 
 def one_line(text, width=60):
@@ -205,6 +218,8 @@ def main(argv):
     grader = observable_grader(args.observable)
     if min(args.count, args.runs, args.timeout, args.concurrency, args.max_turns) < 1:
         fail("--count, --runs, --timeout, --concurrency and --max-turns take a positive number")
+    if args.concurrency > MAX_CONCURRENCY:
+        fail(f"--concurrency takes at most {MAX_CONCURRENCY}, the eval's limit")
     if args.scaffold and not args.scaffold.is_file():
         fail(f"--scaffold {args.scaffold}: no such file")
     try:
@@ -219,61 +234,74 @@ def main(argv):
     top = git("rev-parse", "--show-toplevel")
     if top.returncode:
         fail("run it inside the git checkout that holds the edit")
-    base_sha = git("rev-parse", "--verify", "--quiet", args.base + "^{commit}")
+    root = pathlib.Path(top.stdout.decode().strip())
+    base_sha = git("-C", str(root), "rev-parse", "--verify", "--quiet", args.base + "^{commit}")
     if base_sha.returncode:
         fail(f"--base {args.base}: no such commit")
     base_sha = base_sha.stdout.decode().strip()[:7]
-    head = git("rev-parse", "--short", "HEAD").stdout.decode().strip() or "no commit"
-    dirty = " with uncommitted changes" if git("status", "--porcelain").stdout.strip() else ""
+    head = git("-C", str(root), "rev-parse", "--short", "HEAD").stdout.decode().strip() or "no commit"
+    dirty = " with uncommitted changes" if git("-C", str(root), "status", "--porcelain").stdout.strip() else ""
+    ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_sha}").stdout.decode().strip()
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
     try:
         trees = {"edit": work / "edit" / "tree", "base": work / "base" / "tree"}
         for t in trees.values():
             t.mkdir(parents=True)
-        root = pathlib.Path(top.stdout.decode().strip())
-        snapshot_ref(args.base, trees["base"])
+        snapshot_ref(root, args.base, trees["base"])
         snapshot_worktree(root, trees["edit"])
 
         sides = {name: build_side(name, tree, args, prompts, grader, work) for name, tree in trees.items()}
         waves = math.ceil(len(prompts) * args.runs / args.concurrency)
+        bound = waves * args.timeout
         print(f"probe: {args.base} ({base_sha}) against the working tree at {head}{dirty}")
+        if ahead not in ("", "0"):
+            print(f"note: {args.base} holds {ahead} commits the working tree lacks, and the probe measures them too; "
+                  f"--base $(git merge-base HEAD {args.base}) measures the edit alone")
         print(f"observable: {args.observable}, read from the session record")
         print(f"{len(prompts)} prompts, {args.runs} sessions per prompt per side; timeout {args.timeout} s per session, "
-              f"at most {waves * args.timeout} s in all", flush=True)
+              f"at most {bound} s in all" + (", past one Bash call's 1800 s: run it in the background"
+                                             if bound > 1800 else ""), flush=True)
 
-        procs = {name: subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                 for name, (argv, _) in sides.items()}
-        results = {}
+        procs = {}
+        for name, (argv, _) in sides.items():
+            with open(work / name / "eval.log", "w") as log:
+                procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+        runs = {}
         try:
-            for name, proc in procs.items():
-                log, _ = proc.communicate()
-                out = sides[name][1]
-                if proc.returncode not in (0, 1) or not out.is_file():
-                    fail(f"{name} side: claude plugin eval exited {proc.returncode}\n{log[-3000:]}")
-                results[name] = tally(json.loads(out.read_text()), len(prompts))
+            while len(runs) < len(procs):  # a failed side fails the run at once, whichever side it is
+                for name, proc in procs.items():
+                    if name in runs or proc.poll() is None:
+                        continue
+                    out = sides[name][1]
+                    if proc.returncode not in (0, 1) or not out.is_file():
+                        log = (work / name / "eval.log").read_text(errors="replace")
+                        fail(f"{name} side: claude plugin eval exited {proc.returncode}\n{log[-3000:]}")
+                    runs[name] = sessions(json.loads(out.read_text()), len(prompts))
+                time.sleep(0.2)
         finally:
             for proc in procs.values():  # a failed side stops the other, whose sessions would spend for nothing
                 if proc.poll() is None:
                     proc.terminate()
                     proc.wait()
 
+        results = {name: [tally(r) for r in per_prompt] for name, per_prompt in runs.items()}
         print()
         print("| # | Prompt | With the edit | Base | Verdict |")
         print("|---|---|---|---|---|")
         for i, prompt in enumerate(prompts):
             e, b = results["edit"][i], results["base"][i]
-            print(f"| {i + 1} | {one_line(prompt)} | {cell(*e)} | {cell(*b)} | {verdict(e, b)} |")
-        total = {name: tuple(map(sum, zip(*rows))) for name, rows in results.items()}
+            print(f"| {i + 1} | {one_line(prompt)} | {cell(e)} | {cell(b)} | {verdict(e, b)} |")
+        total = {name: Tally(*map(sum, zip(*rows))) for name, rows in results.items()}
         final = verdict(total["edit"], total["base"])
-        print(f"| All | | {cell(*total['edit'])} | {cell(*total['base'])} | {final} |")
+        print(f"| All | | {cell(total['edit'])} | {cell(total['base'])} | {final} |")
         print()
         if args.keep:
             print(f"kept: {work}")
-            for name, (_, out) in sides.items():
-                for case in json.loads(out.read_text()).get("cases", []):
-                    for run in case.get("arms", {}).get("with", []):
-                        print(f"trace: {name} {case['name']} {run.get('tracePath')}")
+            for name, per_prompt in runs.items():
+                for i, case_runs in enumerate(per_prompt, 1):
+                    for run in case_runs:
+                        print(f"trace: {name} p{i} {run.get('tracePath')}")
         print(f"verdict: {final}")
     finally:
         if not args.keep:

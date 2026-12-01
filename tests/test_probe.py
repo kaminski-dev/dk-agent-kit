@@ -4,8 +4,8 @@
 The stand-in answers `claude plugin eval` the way the probe reads it: it logs its argv, runs each case's scaffold
 in a temp HOME's cwd as the eval does, and writes the --json result. A session shows the behaviour when the
 trigger text reaches it, from the plugin under test or the workspace the scaffold built, unless its prompt says
-IGNORE; a prompt saying ANYWAY shows it regardless, one saying CRASH ends each session in an error, and one saying
-EVALFAIL makes the eval itself fail.
+IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first k runs only), BASEONLY only where
+the trigger does not reach, CRASH ends each session in an error, and EVALFAIL makes the eval itself fail.
 """
 import json
 import os
@@ -29,12 +29,11 @@ def check(name, ok, detail=""):
 
 
 STANDIN = r'''#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys, tempfile
+import json, os, pathlib, re, subprocess, sys, tempfile
 argv = sys.argv[1:]
 def opt(name):
     return argv[argv.index(name) + 1] if name in argv else None
 target = pathlib.Path(argv[2])
-import re
 if not re.fullmatch(r"[A-Za-z0-9][\w.@+-]*", opt("--eval-dir")):  # the real eval's rule
     sys.exit("Error: --eval-dir must use plain directory names")
 eval_dir = target / opt("--eval-dir")
@@ -63,10 +62,14 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
     gh = subprocess.run(["bash", "-c", '. "$HOME/.bashrc"; command -v gh; gh issue list'], cwd=ws, env=env,
                         capture_output=True, text=True)
     commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ws, capture_output=True, text=True)
-    shown = "ANYWAY" in prompt or ((seen(target, eval_dir) or seen(ws)) and "IGNORE" not in prompt)
+    reached = seen(target, eval_dir) or seen(ws)
+    anyway = re.search(r"ANYWAY(\d*)", prompt)
     error = "timed out" if "CRASH" in prompt else None
     runs = []
-    for _ in range(spec["runs"]):
+    for n in range(spec["runs"]):
+        shown = ((anyway and (not anyway.group(1) or n < int(anyway.group(1)))) or
+                 (reached and "IGNORE" not in prompt and "BASEONLY" not in prompt) or
+                 ("BASEONLY" in prompt and not reached))
         log.write(json.dumps({"case": spec, "target": str(target), "scaffold_rc": sc.returncode,
                               "scaffold_err": sc.stderr, "files": sorted(os.listdir(ws)), "gh": gh.stdout,
                               "gh_rc": gh.returncode, "commits": commits.stdout.strip()}) + "\n")
@@ -100,7 +103,7 @@ def repo(base_files, edits=None):
     return root
 
 
-def probe(root, *args, prompts=None):
+def probe(root, *args, prompts=None, cwd="."):
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "claude").write_text(STANDIN.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
@@ -112,7 +115,7 @@ def probe(root, *args, prompts=None):
     if prompts is not None:
         (root / "prompts.md").write_text(prompts)
     r = subprocess.run([sys.executable, "-I", str(PROBE), "--base", "main", "--prompts", str(root / "prompts.md"),
-                        *args], cwd=root / "repo", env=env, capture_output=True, text=True, timeout=300)
+                        *args], cwd=root / "repo" / cwd, env=env, capture_output=True, text=True, timeout=300)
     entries = [json.loads(line) for line in log.read_text().splitlines()]
     return r, [e for e in entries if "argv" in e], [e for e in entries if "case" in e]
 
@@ -130,7 +133,6 @@ def rows(out):
 OBS = r"Bash:git commit.*\(#\d+\)"
 EDIT = {"plugins/dk/skills/x/SKILL.md": f"---\nname: x\n---\nBase text. {TRIGGER}\n"}
 
-# A skill edit the sessions follow and the base does not show: keep.
 root = repo({}, EDIT)
 r, calls, sessions = probe(root, "--observable", OBS)
 t = rows(r.stdout)
@@ -168,7 +170,6 @@ check("without --keep, the eval keeps no temp dirs", calls and not any("--keep-t
 check("the probe ran and removed its temp trees", calls and not list(root.glob("dk-probe-*")), list(root.glob("dk-probe-*")))
 shutil.rmtree(root, ignore_errors=True)
 
-# --keep keeps the run and each session's trace.
 root = repo({}, EDIT)
 r, calls, _ = probe(root, "--observable", OBS, "--keep")
 kept = [line.split(": ", 1)[1] for line in r.stdout.splitlines() if line.startswith("kept: ")]
@@ -178,7 +179,6 @@ check("--keep: the eval keeps its temp dirs, the run's files stay, and each sess
       and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
-# Raised counts reach the cases.
 root = repo({}, EDIT)
 r, calls, sessions = probe(root, "--observable", OBS, "--count", "4", "--runs", "3", "--timeout", "900")
 t = rows(r.stdout)
@@ -188,7 +188,6 @@ check("--count, --runs and --timeout raise the defaults",
       "timeout 900 s per session" in r.stdout, (r.returncode, r.stdout, r.stderr, len(sessions)))
 shutil.rmtree(root, ignore_errors=True)
 
-# Sessions with the edit that do not show the behaviour: not followed.
 root = repo({}, EDIT)
 r, _, _ = probe(root, "--observable", OBS, prompts="IGNORE one\n---\nIGNORE two\n---\nIGNORE three\n")
 check("an edit the sessions skip: not followed",
@@ -196,7 +195,21 @@ check("an edit the sessions skip: not followed",
       rows(r.stdout).get("All", [])[2:] == ["0/6", "0/6", "not followed"], (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
-# The base already shows the behaviour: no-op.
+root = repo({}, EDIT)
+r, _, _ = probe(root, "--observable", OBS, prompts="ANYWAY1 one\n---\nANYWAY1 two\n---\nANYWAY1 three\n")
+check("the base shows it in half its sessions, the edit in all: keep",
+      r.stdout.rstrip().endswith("verdict: keep") and rows(r.stdout).get("All", [])[2:] == ["6/6", "3/6", "keep"],
+      (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, "--runs", "3", prompts="ANYWAY2 one\n---\nANYWAY2 two\n---\nANYWAY2 three\n")
+check("the base shows it in more than half its sessions, though fewer than the edit: no-op",
+      r.stdout.rstrip().endswith("verdict: no-op") and rows(r.stdout).get("All", [])[2:] == ["9/9", "6/9", "no-op"],
+      (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, prompts="BASEONLY one\n---\nBASEONLY two\n---\nBASEONLY three\n")
+check("the base shows it and the edit side does not: no-op, not not followed",
+      r.stdout.rstrip().endswith("verdict: no-op") and rows(r.stdout).get("All", [])[2:] == ["0/6", "6/6", "no-op"],
+      (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
 root = repo({}, None)
 r, _, _ = probe(root, "--observable", OBS, prompts="ANYWAY one\n---\nANYWAY two\n---\nANYWAY three\n")
 check("behaviour the base already shows: no-op",
@@ -204,14 +217,12 @@ check("behaviour the base already shows: no-op",
       rows(r.stdout).get("All", [])[2:] == ["6/6", "6/6", "no-op"], (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
-# An AGENTS.md edit reaches the session through its workspace.
 root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
 r, _, _ = probe(root, "--observable", OBS)
 check("an AGENTS.md edit: the sessions' workspaces carry it, keep",
       r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
-# An absolute --plugin loads that plugin on both sides: only the docs differ.
 root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
 kit = root / "kit"
 (kit / ".claude-plugin").mkdir(parents=True)
@@ -222,7 +233,6 @@ check("an absolute --plugin: both sides load it, and the AGENTS.md edit still de
       len({s["target"] for s in sessions}) == 2, (r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
-# Errored sessions count for neither side.
 root = repo({}, EDIT)
 r, _, _ = probe(root, "--observable", OBS, prompts="CRASH one\n---\ntwo\n---\nthree\n")
 t = rows(r.stdout)
@@ -238,7 +248,6 @@ check("an eval that fails: exit 2, naming the side and the eval's output, and no
       "verdict:" not in r.stdout and not list(root.glob("dk-probe-*")), (r.returncode, r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
-# A file observable, and the user's scaffold.
 root = repo({}, EDIT)
 (root / "scaffold.sh").write_text('echo "$PROBE_TREE" > from-user-scaffold.txt\n')
 r, _, sessions = probe(root, "--observable", r"file:notes/out.md:^done$", "--scaffold", str(root / "scaffold.sh"))
@@ -251,13 +260,37 @@ check("--scaffold replaces the default workspace and runs in it",
                                 s["gh_rc"] != 0 for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
 shutil.rmtree(root, ignore_errors=True)
 
-# Bad input stops before any session.
+root = repo({}, EDIT)
+r, calls, _ = probe(root, "--observable", OBS, cwd="plugins")
+check("run from a subdirectory: both sides hold the whole repo, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep") and len(calls) == 2, (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, "--count", "4", "--runs", "3", "--timeout", "900", "--concurrency", "1")
+check("a bound past one Bash call's 1800 s says to run in the background",
+      "at most 10800 s in all, past one Bash call's 1800 s: run it in the background" in r.stdout, r.stdout)
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, None)
+env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
+for cmd in (["checkout", "-q", "-b", "later"], ["commit", "-q", "--allow-empty", "-m", "later"],
+            ["checkout", "-q", "main"]):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *cmd], cwd=root / "repo",
+                   env=env, check=True)
+r, _, _ = probe(root, "--observable", OBS, "--base", "later")
+check("a base with commits the working tree lacks: the run says so and names the merge-base",
+      "note: later holds 1 commits the working tree lacks" in r.stdout and "git merge-base HEAD later" in r.stdout,
+      r.stdout)
+r, _, _ = probe(root, "--observable", OBS)
+check("a base the working tree contains: no note", r.returncode == 0 and "note:" not in r.stdout, r.stdout)
+shutil.rmtree(root, ignore_errors=True)
+
 root = repo({}, EDIT)
 for args, prompts, what in [(["--observable", "Bash:(?i)git commit"], None, "an inline regex flag, which the eval's JS regex rejects"),
                             (["--observable", "git commit"], None, "an observable with no tool or file"),
                             (["--observable", "Bash:(unclosed"], None, "a regex that does not compile"),
                             (["--observable", OBS], "one\n---\ntwo\n", "fewer prompts than --count"),
-                            (["--observable", OBS, "--base", "no-such-ref"], None, "a base ref that does not resolve")]:
+                            (["--observable", OBS, "--base", "no-such-ref"], None, "a base ref that does not resolve"),
+                            (["--observable", "bash:git commit"], None, "a tool name the sessions do not have"),
+                            (["--observable", OBS, "--concurrency", "9"], None, "--concurrency past the eval's 8")]:
     r, calls, _ = probe(root, *args, prompts=prompts)
     check(f"{what}: exit 2, the probe names the problem, no eval run",
           r.returncode == 2 and not calls and r.stderr.startswith("probe: "),
