@@ -27,12 +27,24 @@ for step, what, pattern in (
     ("7", "the review-fix implementer's own worktree off the integration branch, made by the orchestrator",
      r"its own worktree off the integration branch, made by you"),
     ("7", "a merger subagent bringing its branch back before step 8", r"merger subagent[^.]*before step 8"),
+    ("7", "the review subagent as the integration diff's author, so dk:code-review's self-pass runs",
+     r"fresh implementer subagent[^.]*author of the integration diff"),
+    ("7", "the review subagent calling dk:code-review against the base", r"it calls the Skill tool with `dk:code-review` against `origin/<base>`"),
+    ("7", "the spec issue as dk:code-review's spec, since the review branch's commits name the tickets",
+     r"`dk:code-review` against `origin/<base>` with `#<spec>` as its spec"),
+    ("7", "the reviewers' PR must carry lines in the review subagent's report", r"reports[^.]*`PR must carry:` lines"),
+    ("8", "the review subagent's ledger and PR must carry lines in the body", r"ledger and `PR must carry:` lines"),
     ("1", "the preflight, run from the skill's base directory", r"python3 -I <base directory>/preflight\.py <spec>"),
     ("1", "the stop on an unfinishable spec before any worktree", r"exits 3[^.]*stop[^.]*no worktree"),
 ):
     text = re.search(rf"^{step}\. .*$", spec_steps, re.M)
     if not text or not re.search(pattern, text.group(0)):
         errors.append(f"skills/implement-spec: step {step} must name {what}")
+for m in re.finditer(r"(\w+ \w+) the Skill tool with `dk:code-review`", spec_steps):
+    if m.group(1) != "it calls":
+        errors.append(f"skills/implement-spec: `{m.group(0)}` has someone other than the review subagent call "
+                      f"dk:code-review; the orchestrator wrote none of the spec's code, so the subagent calls it "
+                      f"as the integration diff's author")
 
 # The preflight reads the spec's sub-issues and their blockers before any worktree exists.
 PREFLIGHT = lib.DK / "skills" / "implement-spec" / "preflight.py"
