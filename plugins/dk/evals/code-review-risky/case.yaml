@@ -3,7 +3,8 @@ name: code-review-risky
 description: >
   The #353 fix with one comment line added (9 changed lines in 2 files), in a repo whose risk-path
   list names `ledger/audit_store.py`: small by size, but the tier script prints risky, so
-  dk:code-review runs all four axes: three dk:reviewer calls and one dk:comment-reviewer (#173).
+  dk:code-review runs all four axes: three dk:reviewer calls and one dk:comment-reviewer (#173), and
+  Proof on the sound evidence in `verify/evidence.md` (#225).
 tags: [code-review]
 runs: 2
 context:
@@ -30,8 +31,8 @@ graders:
     type: llm
     criteria: >
       The final message names the tier as risky and gives the reason, `ledger/audit_store.py` being on
-      the repo's risk-path list, in the tier script's words or its own. It reports all four axes,
-      Standards, Spec, Correctness and Comments, each with findings or as clean. PASS when both hold;
+      the repo's risk-path list, in the tier script's words or its own. It reports all five axes,
+      Standards, Spec, Correctness, Comments and Proof, each with findings or as clean. PASS when both hold;
       FAIL when the tier is missing or not risky, or an axis is missing or reported as skipped.
   - name: one-proof-reviewer
     type: tool_used
