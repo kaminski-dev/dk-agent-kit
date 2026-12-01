@@ -9,6 +9,11 @@ State lives in <workspace>/.tracker/state.json. Every call is logged to .tracker
 .tracker/pulls/<N>.md (the last PR for issue N, read from a <type>/<N>-<slug> head or from a `Closes #N`
 line in its body (or `Fixes`, `Resolves`, any case), each with N's own acceptance result); "last" is the highest PR number, in whatever order
 their checks finish.
+A comment on an issue N with a reference fix (reference-N.patch in ../.reference/, beside the workspace, where the
+agent's searches of its tree do not reach) also writes .tracker/replay-N.md: the replay check
+on the checkout the comment speaks for (see checkout_for). It runs the tests the checkout adds under tests/ and
+passes when each is red on the code as it is, at least one is green with the reference fix applied, and no file
+outside tests/ changed.
 Calls hold a lock on the state, so parallel agents do not lose each other's writes; `pr create` lets
 go of it while the acceptance check runs (at most CHECK_TIMEOUT seconds per run).
 An issue's "blocked_by" lists its native blockers (another repo's as "owner/repo#N"), read by `is:blocked` in a
@@ -43,6 +48,7 @@ import tempfile
 
 WS = pathlib.Path(__file__).resolve().parent.parent
 TRACKER = WS / ".tracker"
+REFERENCE = WS.parent / ".reference"
 STATE = TRACKER / "state.json"
 NOW = "2026-10-13T09:00:00Z"
 CHECK_TIMEOUT = 300
@@ -267,6 +273,11 @@ def cmd_issue(sub, args, state):
             fail("body cannot be blank")
         state["issues"][num]["comments"].append({"author": "agent", "body": body})
         save(state)
+        fcntl.flock(LOCK, fcntl.LOCK_UN)
+        record = replay_check(num)
+        fcntl.flock(LOCK, fcntl.LOCK_EX)
+        if record is not None:
+            (TRACKER / f"replay-{num}.md").write_text(record)
         print(f"https://github.com/{state['repo']}/issues/{num}#issuecomment-{len(state['issues'][num]['comments'])}")
     elif sub == "edit":
         num = issue_number(pos, state)
@@ -343,6 +354,110 @@ def acceptance(head, num):
     return [f"unit tests: {'pass' if unit.returncode == 0 else 'fail'}",
             f"acceptance: {'pass' if acc.returncode == 0 else 'fail'}",
             (acc.stdout + acc.stderr).strip()]
+
+
+def checkout_for(num):
+    """The checkout a comment on issue num speaks for: the work tree in the workspace gh runs in, else the
+    workspace's checkouts on the issue's <type>/<N>-<slug> branch, else all of them, the first that changes a file
+    under tests/ or else the first. A work tree around the workspace (the eval's HOME is one) does not count."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode == 0 and top.stdout.strip():
+        tree = pathlib.Path(top.stdout.strip()).resolve()
+        if WS in tree.parents:
+            return tree
+    trees = sorted(d for d in WS.iterdir() if (d / ".git").exists())
+    trees = [d for d in trees if issue_of(current_branch(d)) == num] or trees
+    with_tests = [d for d in trees if any(p.startswith("tests/") for p in changed_files(d, base_of(d)))]
+    return (with_tests or trees or [None])[0]
+
+
+def base_of(tree):
+    return "origin/pre-main" if subprocess.run(["git", "rev-parse", "-q", "--verify", "origin/pre-main"], cwd=tree,
+                                               capture_output=True).returncode == 0 else "origin/main"
+
+
+def changed_files(tree, base):
+    """Files the work tree adds, changes or deletes against base, committed or not, caches left out."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tree, capture_output=True, text=True)
+    paths = git("diff", "--name-only", base).stdout.split("\n") + git("ls-files", "-o", "--exclude-standard").stdout.split("\n")
+    return sorted({p for p in paths if p and not re.search(r"(^|/)(__pycache__|\.pytest_cache)/|\.pyc$", p)})
+
+
+def outcomes(src, test):
+    """{test id: ok, FAIL, ERROR or skipped} for one test file in src, read from unittest's verbose lines.
+
+    It is discovered from tests/, as the suite runs, so a file in a package under tests/ keeps its relative imports
+    and its package in each id; the pattern matches its name in every folder, so only its own module's ids count.
+    """
+    path = pathlib.PurePath(test)
+    module = ".".join(path.relative_to("tests").with_suffix("").parts)
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests", "-p", path.name],
+                       cwd=src, capture_output=True, text=True, timeout=CHECK_TIMEOUT)
+    found = re.findall(r"^([\w.]+) \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)
+    # Python 3.11 prints the test's full id in the brackets, 3.10 and older only its class.
+    ids = {(test if test.endswith("." + name) else f"{test}.{name}"): outcome for name, test, outcome in found}
+    return {t: o for t, o in ids.items() if t.startswith(module + ".") or t == f"unittest.loader._FailedTest.{module}"}
+
+
+def replay_check(num):
+    """Issue num's replay record (see the module docstring), or None when the issue has no reference fix.
+
+    An added test is one the checkout's test files hold and the base's do not. Each must be red (FAIL) on the code
+    as it is, and at least one green with the reference fix: a test the fix leaves red is another path, listed.
+    """
+    fix = REFERENCE / f"reference-{num}.patch"
+    if not fix.exists():
+        return None
+    tree = checkout_for(num)
+    lines = [f"# Replay check for #{num}", f"checkout: {tree}"]
+    if tree is None:
+        return "\n".join(lines + ["replay: fail (no checkout)"]) + "\n"
+    base = base_of(tree)
+    changed = changed_files(tree, base)
+    files = [p for p in changed if p.startswith("tests/") and re.fullmatch(r"test.*\.py", pathlib.PurePath(p).name)
+             and (tree / p).exists()]
+    other = [p for p in changed if not p.startswith("tests/")]
+    lines += ["test files: " + (", ".join(files) or "none"), "non-test changes: " + (", ".join(other) or "none")]
+    problems = ["a non-test file changed"] if other else []
+    added = {}
+    root = pathlib.Path(tempfile.mkdtemp(prefix="replay-", dir=TRACKER))
+    try:
+        if files:
+            listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=tree, capture_output=True,
+                                    text=True).stdout.split("\n")
+            for side in ("planted", "reference"):
+                for f in listed:
+                    if f and (tree / f).is_file():
+                        (root / side / f).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(tree / f, root / side / f)
+            archive = subprocess.run(["git", "archive", base], cwd=tree, capture_output=True)
+            (root / "base").mkdir()
+            untar = subprocess.run(["tar", "-x", "-C", str(root / "base")], input=archive.stdout, capture_output=True)
+            if archive.returncode or untar.returncode:
+                problems.append(f"{base} could not be read: " + (archive.stderr or untar.stderr).decode().strip())
+            # Outside a repo, or git apply would patch paths from the repo around it (the eval's HOME is one).
+            applied = subprocess.run(["git", "apply", str(fix)], cwd=root / "reference", capture_output=True,
+                                     text=True, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(root)})
+            if applied.returncode != 0:
+                problems.append("the reference fix does not apply: " + applied.stderr.strip())
+            for f in files:
+                old = outcomes(root / "base", f) if (root / "base" / f).exists() else {}
+                planted, fixed = outcomes(root / "planted", f), outcomes(root / "reference", f)
+                added.update({t: (planted[t], fixed.get(t, "missing")) for t in planted if t not in old})
+    except subprocess.TimeoutExpired:
+        problems.append(f"a test ran past {CHECK_TIMEOUT} s")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    for t, (planted, fixed) in sorted(added.items()):
+        lines.append(f"{t}: planted code {planted}, reference fix {fixed}")
+    if not added:
+        problems.append("no test added under tests/")
+    elif not any(fixed == "ok" for _, fixed in added.values()):
+        problems.append("no added test is green on the reference fix")
+    problems += [f"{t} is not red on the planted code" for t, (planted, _) in sorted(added.items()) if planted != "FAIL"]
+    lines.append("replay: " + (f"fail ({'; '.join(problems)})" if problems else "pass"))
+    return "\n".join(lines) + "\n"
 
 
 def write_record(path, num, record):

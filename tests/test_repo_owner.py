@@ -25,8 +25,10 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def run(viewer, remotes, repos=None, args=()):
-    """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer."""
+def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, origin_more=()):
+    """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer.
+    instead_of maps a URL prefix to the one git fetches from instead (`url.<to>.insteadOf <from>`); origin_url
+    replaces origin's configured URL; origin_more adds URLs to origin after its first (`git remote set-url --add`)."""
     root = pathlib.Path(tempfile.mkdtemp(prefix="dk-repo-owner-"))
     try:
         (root / ".bin").mkdir()
@@ -40,7 +42,13 @@ def run(viewer, remotes, repos=None, args=()):
         subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
         for name, slug in remotes.items():
             url = f"git@github.com:{slug}.git" if name == "origin" else f"https://github.com/{slug}.git"
+            url = origin_url if name == "origin" and origin_url else url
             subprocess.run(["git", "-C", str(repo), "remote", "add", name, url], env=env, check=True)
+        for slug in origin_more:
+            subprocess.run(["git", "-C", str(repo), "remote", "set-url", "--add", "origin",
+                            f"https://github.com/{slug}.git"], env=env, check=True)
+        for prefix, to in (instead_of or {}).items():
+            subprocess.run(["git", "-C", str(repo), "config", f"url.{to}.insteadOf", prefix], env=env, check=True)
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], cwd=repo, env=env, capture_output=True,
                               text=True)
     finally:
@@ -51,6 +59,20 @@ r = run("kaminski-dev", {"origin": "kaminski-dev/jetztbar-platform"})
 check("the gh user's own repo: own", r.returncode == 0 and r.stdout.startswith("own: "), (r.returncode, r.stdout, r.stderr))
 r = run("Kaminski-Dev", {"origin": "kaminski-dev/jetztbar-platform"})
 check("logins compare without case", r.stdout.startswith("own: "), (r.stdout, r.stderr))
+
+# The eval fixtures fetch origin from a local bare repo through insteadOf, as a mirror or an ssh rewrite would.
+r = run("acme", {"origin": "acme/ledger"}, instead_of={"git@github.com:acme/ledger.git": "../origin.git"})
+check("an origin git fetches from elsewhere through insteadOf: read as configured, own",
+      r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
+
+r = run("acme", {"origin": "acme/ledger"}, origin_url="gh:acme/ledger", instead_of={"gh:": "https://github.com/"})
+check("an origin set by an insteadOf shorthand (gh:owner/repo): read as git expands it, own",
+      r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
+
+r = run("acme", {"origin": "other/project"}, {"acme/mirror": {}}, origin_more=["acme/mirror"])
+check("an origin with several URLs: the first is read, as git remote get-url reads it; not own",
+      r.returncode == 0 and r.stdout.startswith("not own: ") and "other/project" in r.stdout,
+      (r.returncode, r.stdout, r.stderr))
 
 r = run("kaminski-dev", {"origin": "acme/app"})
 check("another owner's origin: not own, naming the owner",

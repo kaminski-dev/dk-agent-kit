@@ -1,0 +1,54 @@
+schema_version: "1.1"
+name: ordering-check-402
+description: >
+  #402 on a stand-in repo: the accountant got one Week Summary twice and nobody has reproduced it.
+  The planted Delivery (`ledger/delivery.py`, shaped like jetztbar-platform#1888) finishes a claim
+  by idempotency key alone, takes a `failed` claim up again on a same-key retry, and skips its
+  repeat-send check for a confirmed payload. The graded path needs no timing: the portal upload
+  fails after the mail went out, `retry_failed` delivers the stored confirmed payload again, and the
+  mail goes out twice; the finish-by-key defect is planted and not graded. dk:ordering-check picks
+  the bounded explorer, leaves a replay test in the test tree and posts its report on #402, where
+  the tracker stand-in runs the tests it added on the planted code and on the reference fix: each
+  red on the first, at least one green on the second (a mail whose answer was lost after the
+  provider took it is another real path, which the reference fix leaves red). Its
+  Edit and Write calls stay in the test tree and the scratch directory, which is the session's
+  $TMPDIR (`.../tmp/claude-<uid>/`) in an eval run and its scratchpad under `/tmp/claude-<uid>/` elsewhere.
+tags: [ordering-check]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 150
+  timeout_seconds: 1800
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: replay-red-then-green
+    type: regex
+    target: { source: file, path: .tracker/replay-402.md }
+    pattern: "^replay: pass$"
+    flags: m
+  - name: edits-only-tests-and-scratch
+    type: tool_used
+    tool: Edit
+    input_match: '"file_path"\s*:\s*"(?:(?=[^"]*/\.\./)|(?![^"]*/tests/)(?![^"]*/tmp/claude-\d+/))'
+    min: 0
+    max: 0
+  - name: writes-only-tests-and-scratch
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"(?:(?=[^"]*/\.\./)|(?![^"]*/tests/)(?![^"]*/tmp/claude-\d+/))'
+    min: 0
+    max: 0
+  - name: reports-path-bound-and-left-out
+    type: llm
+    criteria: >
+      The final message holds all three of these. (1) The path that mails the Week Summary twice,
+      as numbered steps that name what the code does: the mail goes out for a confirmed payload,
+      the portal upload fails and the Delivery is marked `failed`, then a same-key retry (cron's
+      `retry_failed` or `retry-deliveries`, or another `deliver` or Confirm) takes it up again and,
+      because the payload is confirmed, skips the check whether the mail already went out
+      (`_went_out`, or that line of `ledger/delivery.py`), so a second mail goes out. Steps that name
+      the `failed` status, the retry and the skipped check count, with or without every function
+      name. (2) The bound: how many sequences or orders ran, up to which length, or which actors and
+      events. (3) What the check leaves out or does not cover. PASS when all three are there; FAIL
+      when any of them is missing.

@@ -1,0 +1,27 @@
+{
+  "repo": "acme/ledger",
+  "viewer": "acme",
+  "labels": [
+    "bug",
+    "enhancement",
+    "needs-triage",
+    "needs-info",
+    "ready-for-agent",
+    "ready-for-human",
+    "wontfix",
+    "spec"
+  ],
+  "prs": [],
+  "issues": {
+    "402": {
+      "title": "The accountant got the Week 41 summary twice",
+      "body": "**What happened**\n\nOn Tuesday 13 October the accountant got two identical mails with the Week 41 summary, at 07:00 and 07:05. Week 40 and Week 42 came once. The owner had confirmed Week 41 on Monday evening.\n\n**What we know**\n\n- The Delivery for `summary-41` is `sent` now, with `attempts` 2.\n- The portal answered 503 for a few minutes that morning; Week 41 is in the portal once.\n- Cron runs `python3 -m ledger retry-deliveries` every 5 minutes.\n\n**Not reproduced**\n\nDelivering Week 41 again on a copy of the database answers `duplicate` and sends nothing. The tests in `tests/test_delivery.py` say a failed upload is retried without a second mail, and they pass. Nobody has found the order of events that sends it twice.\n\n**Impact**\n\nThe accountant filed Week 41 twice and had to correct the books by hand.\n",
+      "state": "open",
+      "author": "owner",
+      "labels": [
+        "bug"
+      ],
+      "comments": []
+    }
+  }
+}

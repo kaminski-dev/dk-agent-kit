@@ -25,6 +25,13 @@ else:
         if not re.search(pattern, done):
             errors.append(f"skills/triage: step 3's Done when line does not name {what}")
 
+    # #211: an ordering bug the reporter's steps do not reproduce goes to dk:ordering-check, and the
+    # verification quotes its failing replay test.
+    if not re.search(r"ordering bug[^\n]*reporter's steps do not reproduce[^\n]*Skill tool with `dk:ordering-check`"
+                     r"[^\n]*quotes? (its|the) failing replay test", verify.group(0)):
+        errors.append("skills/triage: step 3 does not hand an ordering bug the reporter's steps do not reproduce to "
+                      "dk:ordering-check, quoting its failing replay test")
+
 triage = skills["triage"].read_text()
 
 # Code is read at the fetched remote base, in the detached worktree the ready listing hands out (#178).
