@@ -42,6 +42,10 @@ else:
          r"pass is reported only after[^.]*planted break[^.]*throwaway worktree"),
         ("the explorer removed, one plain replay test per broken path left",
          r"explorer is deleted[^.]*one plain replay test per broken path"),
+        # Two eval runs of #402 (#208) started at N 11 and 12 under a 900-second timeout and ran past the case's
+        # 30 minutes; N rises one step at a time, each run under a two-minute timeout.
+        ("N raised one at a time, each explorer run under `timeout 120`",
+         r"raise it by one[^.]*`timeout 120`"),
         ("the never-commit rule", r"never commits or pushes"),
         ("filing outside an issue as bug plus needs-triage", r"`bug` and `needs-triage`"),
         ("the report posted per dk:issue-flow's Comments", r"`dk:issue-flow`'s \*\*Comments\.\*\*"),
