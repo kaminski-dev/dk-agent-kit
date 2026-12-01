@@ -3,7 +3,8 @@
 
 Every Bash call starts the guard, so its import is on every call's path: a call whose command no rule matches
 imports neither `dataclasses` nor `subprocess`, compiles no regular expression at import (MAX_AT_IMPORT) and at
-most MAX_IN_CALL in the whole call. Each command runs in a fresh interpreter, started as guard-bash-cached.py starts
+most MAX_IN_CALL in the whole call; and every pattern still compiles, since a bad one now fails only where it is
+first used. Each command runs in a fresh interpreter, started as guard-bash-cached.py starts
 the guard, with the guard's standard-library imports loaded before counting so only the guard's own patterns count.
 `python3 -I tests/hooks/test_guard_start.py <guard-bash.py>` checks another copy of the guard.
 """
@@ -50,9 +51,30 @@ def probe(guard, cmd):
     return json.loads(out.stdout), ""
 
 
+def uncompilable(guard):
+    """The guard's lazily compiled patterns that fail to compile, as `name: error`."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("guard_bash", guard)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lazy = getattr(module, "LazyPattern", None)
+    patterns = [(name, value) for name, value in vars(module).items() if lazy and isinstance(value, lazy)]
+    patterns += [(f"{name}[{k}]", p) for name, value in vars(module).items() if isinstance(value, list)
+                 for k, p in enumerate(value) if lazy and isinstance(p, lazy)]
+    bad = []
+    for name, pattern in patterns:
+        try:
+            pattern.match("")
+        except Exception as e:
+            bad.append(f"{name}: {e}")
+    return bad, len(patterns)
+
+
 def main():
     guard = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else GUARD)
-    failed = 0
+    bad, total = uncompilable(guard)
+    print(f"{'FAIL' if bad else 'ok  '} {total} patterns compile" + "".join(f"\n       {b}" for b in bad))
+    failed = bool(bad)
     for cmd in COMMANDS:
         got, error = probe(guard, cmd)
         problems = [error] if got is None else (
@@ -64,7 +86,7 @@ def main():
         failed += bool(problems)
         detail = f"{got['import']} patterns at import, {got['call']} in the call" if got else ""
         print(f"{'FAIL' if problems else 'ok  '} {cmd}: {'; '.join(problems) or detail}")
-    print(f"\n{len(COMMANDS) - failed}/{len(COMMANDS)} passed")
+    print(f"\n{len(COMMANDS) + 1 - failed}/{len(COMMANDS) + 1} passed")
     sys.exit(1 if failed else 0)
 
 
