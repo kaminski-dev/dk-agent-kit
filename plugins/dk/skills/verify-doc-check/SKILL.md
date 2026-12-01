@@ -4,7 +4,7 @@ description: "Monthly check that this repo's docs/agents/verify.md still starts 
 disable-model-invocation: true
 ---
 
-<!-- Adapted from cursor/plugins pstack@ae5650f skills/maintain-verification-skill, MIT (© 2026 Lauren Tan). Changed for dk-agent-kit: the target is docs/agents/verify.md run under the dk:verify protocol, readers per doc section, drift fixed in a PR into pre-main or filed as a needs-triage issue. -->
+<!-- Adapted from cursor/plugins pstack@ae5650f skills/maintain-verification-skill, MIT (© 2026 Lauren Tan). Changed for dk-agent-kit: the target is docs/agents/verify.md run under the dk:verify protocol, readers per doc section, drift fixed in a PR into pre-main or filed as a needs-triage issue; a scheduled run, and a run record per run. -->
 
 # Verify doc check
 
@@ -21,6 +21,12 @@ Name one in the report:
 - **clean**: every section read against the source and every step run; nothing drifted.
 - **changed**: drift found; each instance fixed in the PR or filed as an issue.
 - **blocked**: a step could not run for a reason outside the doc (Docker down, no network, a login only the maintainer holds). Name the step and the reason.
+
+Every run ends by recording its outcome in the repo's checkout: `dk-runs record verify-doc-check <clean|changed|blocked>`, with `--ref <PR or issue URL>` when it left one. The session baseline reads that record to name a check more than 35 days old.
+
+## Scheduled run
+
+The monthly task starts the check with the prompt `/dk:verify-doc-check scheduled` (`dk:setup` offers it). It first runs `dk-runs due verify-doc-check` in the repo's checkout; exit 1 means a run in the last 28 days, so it stops there. Otherwise it runs every step below and ends as any run does: its PR, its issues, or `blocked` with the step and the reason, then the record. Nobody answers it, so a step that needs the maintainer is `blocked`.
 
 ## Edit scope
 
@@ -78,4 +84,4 @@ Done when every step has a line in the run log.
 
 Done when every failed line in the run log names the PR that fixes it or the issue (new or commented) that records it.
 
-Report the outcome, the run-log path, and the PR and issues.
+Report the outcome, the run-log path, and the PR and issues, then record the run (**Outcome**).
