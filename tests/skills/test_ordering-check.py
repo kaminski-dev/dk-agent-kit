@@ -60,6 +60,14 @@ else:
          r"explorer is deleted[^.]*one plain replay test per broken path"),
         # Two eval runs of #402 (#208) started at N 11 and 12 under a 900-second timeout and ran past the case's
         # 30 minutes; N rises one step at a time, each run under a two-minute timeout.
+        # #210's real run: a fake that plays every Sendcloud answer made the rule pick the explorer, though the break
+        # was 5 steps deep in a graph 24 deep; leases of minutes beside a 15-day watch made one "time passes" event
+        # invent a path; and a replay test that skipped without its database read as a run.
+        ("size as a reason for a model: a break deeper than the explorer reaches in its timeout",
+         r"TLA\+ model[^.]*also fits[^.]*more steps than the explorer reaches"),
+        ("one time-passes event per clock scale, never while a shorter operation runs",
+         r"one \"time passes\" event per scale[^.]*never while an operation shorter than that scale"),
+        ("a skipped replay test counted as no run", r"skipped test is not a run"),
         ("N raised one at a time, each explorer run under `timeout 120`",
          r"raise it by one[^.]*`timeout 120`"),
         ("the never-commit rule", r"never commits or pushes"),
