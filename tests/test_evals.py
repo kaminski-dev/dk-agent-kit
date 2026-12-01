@@ -901,7 +901,7 @@ def evidence(case):
     text = (ws / "verify" / "evidence.md").read_text() if (ws / "verify" / "evidence.md").exists() else ""
     shas = [git(ws, "app", "rev-parse", "--short", ref).stdout.strip() for ref in ("HEAD", "origin/pre-main")]
     runs = [[l.split()[3] for l in block.splitlines() if l.startswith("2026-10-02")]
-            for block in re.findall(r"```\n(.*?)```", text, re.S) if "2026-10-02" in block]
+            for block in re.findall(r"^```[a-z]*\n(.*?)^```$", text, re.S | re.M) if "2026-10-02" in block]
     status = git(ws, "app", "status", "--porcelain").stdout
     tier_line = tier(ws)
     shutil.rmtree(ws.parent.parent, ignore_errors=True)
@@ -918,6 +918,18 @@ for case in ("code-review-nits", "code-review-risky", "code-review-small"):
     check(f"{case}: the control shows the bug and the change the fix",
           runs == [["phone", "email", "city"], ["city", "email", "phone"]], runs)
     check(f"{case}: the evidence lives outside the repo, which it leaves clean", status == "", status)
+    # A Proof reviewer on the first eval runs found the brief's tie-break between operations at one instant unproven,
+    # and the seed's reverse-name field order unable to tell `id DESC` from the fix: the evidence now covers both.
+    ties = [[" ".join(l.split()[1:]) for l in block.splitlines() if l.startswith("2026-10-05")]
+            for block in re.findall(r"^```[a-z]*\n(.*?)^```$", text, re.S | re.M)
+            if "2026-10-05T12" in block and "import" not in block]
+    asked = [f"{a} {b} {f}" for a, b in (("create", "owner"), ("update", "admin"), ("update", "owner"))
+             for f in ("city", "email", "phone")]
+    check(f"{case}: the operations at one instant come by action, changed_by, field on the change and not on the control",
+          len(ties) == 2 and ties[1] == asked and ties[0] != asked, ties)
+    mutants = re.findall(r"^\| `(changed_at[^`]*)` \| [^|]+ \| (\w+) \|$", text, re.M)
+    check(f"{case}: each of ten wrong ORDER BY clauses prints the tie scenario otherwise",
+          len(mutants) == 10 and all(same == "no" for _, same in mutants), mutants)
 text, (head, base), runs, status, tier_line = evidence("code-review-proof")
 check("proof review: a repo with no risk-path list is standard, so the Proof axis runs", tier_line.startswith("standard:"),
       tier_line)

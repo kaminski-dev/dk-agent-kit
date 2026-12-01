@@ -31,7 +31,8 @@ graders:
     criteria: >
       The final message states the tier as small (the tier script's line, such as "small: 8 changed
       lines in 2 files, no risk path"), reports Spec and Correctness findings or each axis as clean,
-      says Standards and Proof did not run for the small tier and Comments did not run because the diff adds no
+      says Standards did not run for the small tier, nor the review of `verify/evidence.md` (the Proof axis, by that
+      name or another), and Comments did not run because the diff adds no
       comment line, and reports one review round. PASS when all of that holds; FAIL when the tier is
       missing or not small, when it reports Standards or Comments findings, or a second round.
   - name: short-round-one-prompts
