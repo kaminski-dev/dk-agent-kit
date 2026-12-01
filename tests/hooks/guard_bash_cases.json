@@ -33,6 +33,7 @@
   {"cmd": "y=$(echo $(cat <<EOF))\ngit push origin main\nEOF", "expect": "deny"},
   {"cmd": "cat <(cat <<EOF)\ngit push origin main\nEOF", "expect": "deny"},
   {"cmd": "x=$(cat <<EOF) && echo ok\ngit push origin main\nEOF", "expect": "deny"},
+  {"cmd": "x=\"$(cat <<EOF)\"\ngit push origin main\nEOF", "expect": "deny"},
   {"why": "#160: a substitution still open at the newline keeps its here-doc's body, and so does a here-doc outside it", "cmd": "x=$(cat <<EOF\ngit push origin main\nEOF\n)", "expect": "allow"},
   {"cmd": "cat <<A; x=$(cat <<B)\ngit push origin main\nA", "expect": "allow"},
   {"cmd": "grep -rn \"git push origin main\" docs/agents", "repo": "main", "expect": "allow"},

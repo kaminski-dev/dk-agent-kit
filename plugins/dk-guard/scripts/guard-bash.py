@@ -483,13 +483,13 @@ class Splitter:
         # `3< file` feeds descriptor 3, not stdin, so it keeps its number and counts as no input redirect
         seg.redirects.append((fd + op if op.startswith("<") and fd not in ("", "0") else op, target))
         if op in ("<<", "<<-"):
-            self.heredocs.append((seg, target, op == "<<-", not quoted))
+            self.heredocs.append((seg, target, op == "<<-", not quoted, self.command_subs))
 
     def read_heredocs(self):
         """Consume the bodies of the here-docs opened on the line just ended; split the substitutions of those
         whose delimiter is unquoted, since the shell runs them."""
         pending, self.heredocs = self.heredocs, []
-        for seg, delim, strip_tabs, expands in pending:
+        for seg, delim, strip_tabs, expands, _ in pending:
             lines = []
             while self.i < len(self.s):
                 j = self.s.find("\n", self.i)
@@ -609,6 +609,9 @@ class Splitter:
         self.command_subs += 1
         self.nesting += 1
         self.parse(")", True)
+        # a here-doc it opened and that still waits for its line to end gets no body: the shells end it at the `)`
+        # and run the lines after it
+        self.heredocs = [h for h in self.heredocs if h[-1] < self.command_subs]
         self.nesting -= 1
         self.command_subs -= 1
         return self.out[start:]
