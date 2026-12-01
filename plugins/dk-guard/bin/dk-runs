@@ -104,7 +104,7 @@ def main(argv):
         if len(args) == 4:
             run["ref"] = args[3]
         path = runs_file()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "a") as f:
             f.write(json.dumps(run) + "\n")
         print(f"{run['repo']}  {run['skill']}  {show(run)}")

@@ -101,6 +101,11 @@ with tempfile.TemporaryDirectory() as tmp:
                       (("due", "retro", "--days", "1"), "an extra argument"), (("sweep",), "an unknown command")):
         code, out, err = dk_runs(app, *args)
         check(f"usage: {why} exits 2", code == 2 and out == "" and err, (code, out, err))
+    env["DK_RUNS_FILE"] = "runs.jsonl"
+    code, out, err = dk_runs(web, "record", "retro", "clean")
+    check("record: a bare file name lands in the checkout it ran in",
+          code == 0 and os.path.exists(os.path.join(web, "runs.jsonl")), (code, out, err))
+    env["DK_RUNS_FILE"] = record
     code, _, err = dk_runs(plain, "record", "retro", "clean")
     check("record outside a checkout: exit 2", code == 2 and "not in a git checkout" in err, (code, err))
 
