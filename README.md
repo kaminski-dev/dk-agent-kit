@@ -66,7 +66,12 @@ flowchart LR
 
 A bug whose cause is not known yet goes through `dk:diagnosing-bugs` before
 the fix: a command that reproduces it, ranked hypotheses, then the
-regression test through `dk:tdd`. Each review finding carries an id and a
+regression test through `dk:tdd`. A bug that only some order of events
+triggers (a retry, a second writer, a webhook that overtakes the write it
+follows), which the reporter's steps or a loop do not reproduce, goes from
+`dk:triage` or `dk:diagnosing-bugs` to `dk:ordering-check`: it tries every
+order up to a stated bound and leaves a failing replay test for each order
+that breaks the code's promise. Each review finding carries an id and a
 severity (blocker, should or nit) and gets an outcome in a ledger, kept in
 the PR body: fixed, disagree or declined.
 
@@ -235,6 +240,18 @@ the same command, args and environment plus `--isolated`), keeping the old
 definition in a private `playwright-mcp.json.bak-*` next to the settings file;
 environment values are never printed. Sessions started afterwards pick it up. A server that already has the flag, or a project- or
 local-scope one, is left alone, and bootstrap never adds one that isn't there.
+
+`dk:ordering-check` checks most code with a test it writes in the repo's own
+test style. For actors one test process cannot drive (browser tabs, a third
+party's uncertain answer, an outside clock) it checks a TLA+ model instead,
+which needs Node 22.18 to 22.x, Node 23.6 or later, Bun 1.1.5 or later, or
+Deno 2.0 or later on `PATH`, and network access the first time: its
+`tla-toolchain` script downloads a pinned Temurin 21 JDK (checked against
+the checksum Adoptium publishes beside it), `tla2tools.jar` (against a pinned
+SHA-256) and pstack's `statechart` (at a pinned commit), and keeps them in
+`~/.claude/plugins/data/dk-dk-agent-kit/tla-toolchain`
+(`$CLAUDE_CONFIG_DIR/plugins/data/…` when set). Deleting that folder is safe;
+the next model run downloads them again.
 
 ## Test
 
