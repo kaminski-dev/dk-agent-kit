@@ -215,6 +215,13 @@ mkdir -p "$tmp/c-part/temurin-$JDK_TAG-linux-x64/bin"
 run "$tmp/c-part" Linux x86_64 node22
 lines "an incomplete JDK in the cache"
 
+# A cached java that is not executable: replaced by a checked install, not kept.
+prime "$tmp/c-bad"
+mkdir -p "$tmp/c-bad/temurin-$JDK_TAG-linux-x64/bin" && printf 'not runnable' >"$tmp/c-bad/temurin-$JDK_TAG-linux-x64/bin/java"
+run "$tmp/c-bad" Linux x86_64 node22
+lines "an unusable JDK in the cache"
+[[ -x "$(sed -n 's/^JAVA=//p' <<<"$out")" ]] || fail "the printed JAVA is not executable: $out"
+
 # macOS arm64, Deno 2.0 or Bun 1.1.5 alone: the JDK's java sits under Contents/Home.
 prime "$tmp/c-mac"
 run "$tmp/c-mac" Darwin arm64 deno2
