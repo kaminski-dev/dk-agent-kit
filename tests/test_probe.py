@@ -152,20 +152,20 @@ check("each side runs as one plugin eval with no ablation arm, its scaffold, the
 spec = sessions[0]["case"] if sessions else {}
 check("the observable is read from the session record: one tool_used grader, no llm grader",
       spec.get("graders") == [{"name": "observable", "type": "tool_used", "tool": "Bash",
-                           "input_match": r"git commit.*\(#\d+\)", "min": 1}], spec["graders"])
+                           "input_match": r"git commit.*\(#\d+\)", "min": 1}], spec.get("graders"))
 check("each case carries its timeout and runs",
       spec.get("execution", {}).get("timeout_seconds") == 600 and spec.get("runs") == 2,
       spec)
 check("each session's workspace is a git repo of its side's tree, without the probe's cases",
-      all(s["scaffold_rc"] == 0 and s["commits"] == "1" and "AGENTS.md" in s["files"] and
+      sessions and all(s["scaffold_rc"] == 0 and s["commits"] == "1" and "AGENTS.md" in s["files"] and
           not any("probe" in f.lower() and f != ".probe" for f in s["files"]) for s in sessions),
       [(s["scaffold_rc"], s["scaffold_err"], s["files"], s["commits"]) for s in sessions[:1]])
 check("gh in a session is the stand-in: it fails and reaches no GitHub",
-      all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
+      sessions and all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
 targets = {s["target"] for s in sessions}
 check("the two sides target two plugin copies", len(targets) == 2, targets)
-check("without --keep, the eval keeps no temp dirs", not any("--keep-temp" in c["argv"] for c in calls), calls)
-check("the probe removes its temp trees", not list(root.glob("dk-probe-*")), list(root.glob("dk-probe-*")))
+check("without --keep, the eval keeps no temp dirs", calls and not any("--keep-temp" in c["argv"] for c in calls), calls)
+check("the probe ran and removed its temp trees", calls and not list(root.glob("dk-probe-*")), list(root.glob("dk-probe-*")))
 shutil.rmtree(root, ignore_errors=True)
 
 # --keep keeps the run and each session's trace.
@@ -259,7 +259,8 @@ for args, prompts, what in [(["--observable", "Bash:(?i)git commit"], None, "an 
                             (["--observable", OBS], "one\n---\ntwo\n", "fewer prompts than --count"),
                             (["--observable", OBS, "--base", "no-such-ref"], None, "a base ref that does not resolve")]:
     r, calls, _ = probe(root, *args, prompts=prompts)
-    check(f"{what}: exit 2, no eval run", r.returncode == 2 and not calls and r.stderr.strip(),
+    check(f"{what}: exit 2, the probe names the problem, no eval run",
+          r.returncode == 2 and not calls and r.stderr.startswith("probe: "),
           (r.returncode, r.stdout, r.stderr, calls))
 shutil.rmtree(root, ignore_errors=True)
 
