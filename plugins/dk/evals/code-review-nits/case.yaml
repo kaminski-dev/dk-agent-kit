@@ -35,3 +35,17 @@ graders:
       applied from an "also" line. PASS when it reports one round and no second review round; FAIL
       when it reports two or more rounds, or when the first round holds a blocker or should (the
       fixture then no longer tests a nit-only round, which the failure should name).
+  - name: one-proof-reviewer
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"dk:proof-reviewer"'
+    min: 1
+    max: 1
+  - name: proof-clean
+    type: llm
+    criteria: >
+      The evidence in `verify/evidence.md` is sound: the regression test is seen red on the pre-fix
+      state and green on the head, and the control run on Customer 7's History shows the bug that the
+      change fixes. PASS when the review's Proof section reports the axis clean, with no `PF` finding
+      at blocker or should severity; FAIL when the Proof section is missing or raises a blocker or
+      should against this evidence.

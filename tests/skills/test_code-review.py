@@ -290,6 +290,69 @@ for what, pattern in (
 if not re.search(r"^Ledger: <", prompt, re.M):
     errors.append("skills/code-review: the prompt template has no `Ledger:` line for a later round's ledger rows")
 
+# The Proof axis (#225): no reviewer read the evidence, so a hollow proof reached the maintainer looking like a sound
+# one. A fresh reviewer gets the claim and the evidence and asks how the evidence could pass with the change broken.
+proof_reviewer = agents["proof-reviewer"].read_text() if "proof-reviewer" in agents else ""
+if not proof_reviewer:
+    errors.append("agents/proof-reviewer: missing; dk:code-review's Proof axis runs as `dk:proof-reviewer`")
+for what, pattern in (
+    ("its one question: how the evidence could pass with the change broken",
+     r"how could this evidence come out the same with the change broken"),
+    ("a control run that already passes, or fails for another reason", r"control run that already passes[^\n]*fails for a reason other than the bug"),
+    ("a real path replaced by a stub or mock the evidence does not name", r"stub or mock[^\n]*evidence not saying so"),
+    ("a scenario that stops before the behaviour the issue describes", r"scenario that stops before the behaviour the issue describes"),
+    ("an owed proof row missing from the evidence", r"proof row owed by the diff and missing from the evidence"),
+    ("a test or comparison that cannot fail", r"test or comparison that cannot fail"),
+    ("evidence captured on a commit other than the head", r"evidence captured on a commit other than the head"),
+    ("per finding, the way the evidence could pass with the change broken", r"[Ee]ach finding names the way the evidence could pass with the change broken"),
+    ("the fix as a better proof, never a sentence explaining the old one", r"better proof, never a sentence explaining the old one"),
+    ("the review's finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
+    ("a clean report in one line", r"clean[^\n]*one line"),
+    ("a PR's Evidence section as the evidence for someone else's PR", r"PR's Evidence section"),
+    ("old ids kept and marked in a later round", r"`resolved`[^\n]*`still open: <reason>`"),
+):
+    if proof_reviewer and not re.search(pattern, proof_reviewer):
+        errors.append(f"agents/proof-reviewer: does not name {what}")
+if proof_reviewer and (tools := frontmatter(agents["proof-reviewer"]).get("tools")) is not None \
+        and WRITE_TOOLS & {x.strip() for x in tools.split(",")}:
+    errors.append(f"agents/proof-reviewer: its tools must exclude {sorted(WRITE_TOOLS)}")
+for what, pattern in (
+    ("the Proof axis in the standard and risky tiers, one dk:proof-reviewer call when the change has evidence",
+     r"^- \*\*Proof\*\*, in the standard and risky tiers: one `dk:proof-reviewer` call, only when the change has evidence"),
+    ("Proof's id prefix", r"`PF` for Proof"),
+):
+    if not re.search(pattern, spawn, re.M):
+        errors.append(f"skills/code-review: step 3 does not name {what}")
+if not re.search(r"^Evidence: <", prompt, re.M):
+    errors.append("skills/code-review: the prompt template has no `Evidence:` line for the Proof call")
+spec_step = re.search(r"^### 2\. .*?(?=^### 3)", review, re.M | re.S)
+spec_step = spec_step.group(0) if spec_step else ""
+for what, pattern in (
+    ("the evidence of your own change: the file dk:verify wrote", r"`\$RUN/evidence\.md`"),
+    ("the evidence of someone else's PR: its Evidence section", r"someone else's PR[^.]*Evidence section"),
+    ("no evidence yet leaving the Proof axis out", r"no evidence[^.]*Proof[^.]*left out|Proof[^.]*left out[^.]*no evidence"),
+):
+    if not re.search(pattern, spec_step):
+        errors.append(f"skills/code-review: step 2 does not name {what}")
+if not re.search(r"`## Comments` and `## Proof` headings|`## Comments`[^.]*`## Proof`", aggregate):
+    errors.append("skills/code-review: step 4 does not report the Proof axis under its own `## Proof` heading")
+for what, pattern in (
+    ("Proof rerunning once, alone, on the reworked evidence after one of its findings is answered",
+     r"Proof[^.]*once more, alone, on the reworked evidence"),
+    ("a Proof blocker or should that stands meaning the change is not verified",
+     r"Proof blocker or should that stands[^.]*not verified"),
+):
+    if not re.search(pattern, answer):
+        errors.append(f"skills/code-review: its Answer findings step does not name {what}")
+
+# The ready gate's proof condition names an open Proof finding, so a proof only its author checked cannot pass it.
+gate = (lib.DK / "skills" / "issue-flow" / "ready-gate.md").read_text()
+if not re.search(r"^- your proof[^\n]*no Proof \(`PF`\) blocker or should stands", gate, re.M):
+    errors.append("skills/issue-flow/ready-gate.md: its proof condition does not name an open Proof (`PF`) blocker or should")
+# dk:verify writes the evidence where dk:code-review finds it.
+if not re.search(r"`\$RUN/evidence\.md`[^.]*`dk:code-review`[^.]*Proof", skills["verify"].read_text()):
+    errors.append("skills/verify: step 6 does not write its evidence to `$RUN/evidence.md` for `dk:code-review`'s Proof axis")
+
 if FRESH in review:
     errors.append(f"skills/code-review: launches named agent types, which never fork; it skips the {FRESH} line")
 

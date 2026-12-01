@@ -4,7 +4,7 @@ For the session that hands a PR over to the maintainer, before its handoff (`dk:
 
 The PR goes to the maintainer once it passes this gate on the latest commit. Read the live PR with `gh pr view <PR> --json headRefOid,state,isDraft,reviewDecision,mergeable,mergeStateStatus`: it is open, not a draft, and on its `headRefOid`:
 
-- your proof (step 5) covers every change in the diff, the review fixes included;
+- your proof (step 5) covers every change in the diff, the review fixes included, and no Proof (`PF`) blocker or should stands in `dk:code-review`'s ledger;
 - required checks are green;
 - every bot finding is fixed or answered on its thread, a body finding in its PR comment;
 - no human review requests changes: `gh pr view <PR> --json latestReviews --jq '.latestReviews[] | select(.state == "CHANGES_REQUESTED") | .author.login'` prints nothing;

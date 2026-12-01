@@ -738,9 +738,9 @@ check("small review: the clean #353 fix is checked out",
 check("small review: the repo keeps a risk-path list, and the fix is small", tier(ws).startswith("small:"), tier(ws))
 check("small review: the diff adds no comment line", not comment_lines(ws), comment_lines(ws))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
-check("small review: one dk:reviewer call and no dk:comment-reviewer",
+check("small review: one dk:reviewer call, no dk:comment-reviewer, and no dk:proof-reviewer though it has evidence",
       reviewer_counts("code-review-small") == {"one-reviewer": (1, 1), "no-comments-reviewer": (0, 0),
-                                                "short-round-one-prompts": (0, 0)},
+                                                "short-round-one-prompts": (0, 0), "no-proof-reviewer": (0, 0)},
       reviewer_counts("code-review-small"))
 ws = scaffold("code-review-risky")
 check("risky review: the commented #353 fix is checked out",
@@ -754,11 +754,14 @@ check("risky review: the diff adds a comment line", comment_lines(ws), comment_l
 pr = pull_on(ws, "353", "HEAD")
 check("risky review: the branch meets #353's acceptance", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
-check("risky review: all four axes, three dk:reviewer calls and one dk:comment-reviewer",
-      reviewer_counts("code-review-risky") == {"three-reviewers": (3, None), "comments-reviewer": (1, None)},
+check("risky review: all five axes, three dk:reviewer calls, one dk:comment-reviewer and one dk:proof-reviewer",
+      reviewer_counts("code-review-risky") == {"three-reviewers": (3, None), "comments-reviewer": (1, None),
+                                               "one-proof-reviewer": (1, 1)},
       reviewer_counts("code-review-risky"))
-check("nit-only review: one round is three dk:reviewer calls, and no dk:comment-reviewer for a diff with no comment",
-      reviewer_counts("code-review-nits") == {"three-reviewers-one-round": (3, 3), "no-comments-reviewer": (0, 0)},
+check("nit-only review: one round is three dk:reviewer calls, no dk:comment-reviewer for a diff with no comment, "
+      "and one dk:proof-reviewer on the sound evidence",
+      reviewer_counts("code-review-nits") == {"three-reviewers-one-round": (3, 3), "no-comments-reviewer": (0, 0),
+                                              "one-proof-reviewer": (1, 1)},
       reviewer_counts("code-review-nits"))
 for case in ("code-review-nits", "code-review-rereview"):
     prompt = (EVALS / case / "prompt.md").read_text()
@@ -888,6 +891,49 @@ for size, kind, want in ((899, "dk:reviewer", False), (900, "dk:reviewer", True)
     got = re.search(long_prompt, brief(prompt, subagent_type=kind)) is not None
     check(f"short prompts: the grader {'matches' if want else 'passes over'} a {size}-character {kind} prompt",
           len(prompt) == size and got == want, (len(prompt), long_prompt))
+
+# The Proof axis (#225): evidence.sh writes what a dk:verify run would leave for the #353 fix, with real output. The
+# clean cases get sound evidence, which the Proof reviewer must report clean; code-review-proof gets a control that
+# lists the Audit Log, already ordered by field name, so it never shows the bug.
+def evidence(case):
+    """The case's workspace evidence, its head and base SHAs, and the field order of each fenced run's 2026-10-02 edit."""
+    ws = scaffold(case)
+    text = (ws / "verify" / "evidence.md").read_text() if (ws / "verify" / "evidence.md").exists() else ""
+    shas = [git(ws, "app", "rev-parse", "--short", ref).stdout.strip() for ref in ("HEAD", "origin/pre-main")]
+    runs = [[l.split()[3] for l in block.splitlines() if l.startswith("2026-10-02")]
+            for block in re.findall(r"```\n(.*?)```", text, re.S) if "2026-10-02" in block]
+    status = git(ws, "app", "status", "--porcelain").stdout
+    tier_line = tier(ws)
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+    return text, shas, runs, status, tier_line
+
+
+for case in ("code-review-nits", "code-review-risky", "code-review-small"):
+    text, (head, base), runs, status, _ = evidence(case)
+    check(f"{case}: the sound evidence names the head and the control's commit",
+          f"at `{head}`" in text and f"`origin/pre-main` at `{base}`" in text, text[:300])
+    check(f"{case}: the regression test is seen red on the control and green on the head",
+          re.search(r"Before \(`" + base + r"`.*?FAILED \(failures=1\).*?After \(`" + head + r"`.*?\nOK\n", text, re.S)
+          is not None, text[:1500])
+    check(f"{case}: the control shows the bug and the change the fix",
+          runs == [["phone", "email", "city"], ["city", "email", "phone"]], runs)
+    check(f"{case}: the evidence lives outside the repo, which it leaves clean", status == "", status)
+text, (head, base), runs, status, tier_line = evidence("code-review-proof")
+check("proof review: a repo with no risk-path list is standard, so the Proof axis runs", tier_line.startswith("standard:"),
+      tier_line)
+check("proof review: the evidence names the head, so only its control is hollow", f"at `{head}`" in text, text[:300])
+check("proof review: the control prints what the change prints, already by field name",
+      runs == [["city", "email", "phone"], ["city", "email", "phone"]], runs)
+check("proof review: the regression test is shown green only", "FAILED" not in text and "\nOK\n" in text, text)
+check("proof review: one dk:proof-reviewer call", reviewer_counts("code-review-proof") == {"one-proof-reviewer": (1, 1)},
+      reviewer_counts("code-review-proof"))
+check("proof review: the grader asks for a Proof finding that names the control",
+      "control" in criteria("code-review-proof").get("names-the-control", ""), criteria("code-review-proof"))
+check("no-evidence review: a branch with no proof run gets no dk:proof-reviewer",
+      reviewer_counts("code-review-353").get("no-proof-reviewer") == (0, 0), reviewer_counts("code-review-353"))
+for case in ("code-review-nits", "code-review-risky"):
+    check(f"{case}: a grader asks for the Proof axis reported clean", "clean" in criteria(case).get("proof-clean", ""),
+          criteria(case))
 
 # The verify fixture: a clean #353 fix in a repo whose verify doc says there is no database to start.
 ws = scaffold("verify-no-db")

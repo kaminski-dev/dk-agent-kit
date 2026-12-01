@@ -1,14 +1,15 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (default origin/pre-main) along four axes: Standards (does the code follow this repo's documented coding standards and the review baseline?), Spec (does the code match what the originating issue/spec asked for?), Correctness (what breaks at runtime?) and Comments (do the comments the change adds earn their place?). Runs the reviews in parallel read-only sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (default origin/pre-main) along four axes: Standards (does the code follow this repo's documented coding standards and the review baseline?), Spec (does the code match what the originating issue/spec asked for?), Correctness (what breaks at runtime?) and Comments (do the comments the change adds earn their place?), plus Proof (could the evidence pass with the change broken?) once the change has evidence. Runs the reviews in parallel read-only sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ---
 
-Four-axis review of the diff between `HEAD` and a fixed point the user supplies:
+Four-axis review of the diff between `HEAD` and a fixed point the user supplies, plus a Proof axis on its evidence:
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
 - **Correctness**: what breaks at runtime: a crash between an effect and its commit, a failure shown as empty, an edge value, a test that cannot fail?
 - **Comments**: does each comment the diff adds earn its place?
+- **Proof**: how could the change's evidence come out the same with the change broken?
 
 The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings and, when you wrote the change, answers them.
 
@@ -28,7 +29,7 @@ Before going further, confirm the fixed point resolves to a commit (`git rev-par
 
 **Tier.** Run `python3 -I <base directory>/tier <fixed-point>`, with `<base directory>` the one this skill's header names, written out literally. Its one line starts with the tier, `small`, `standard` or `risky`, and says why (its `--help` gives the thresholds). The tier sets which sub-agents run (step 3) and the round budget (step 5); keep the line for the report.
 
-### 2. Identify the spec source
+### 2. Identify the spec and the evidence
 
 Look for the originating spec, in this order:
 
@@ -39,6 +40,8 @@ Look for the originating spec, in this order:
 
 The reference is enough: the Spec reviewer reads the spec, its comments and scope amendments itself.
 
+**Evidence.** The Proof axis reads the change's evidence. For a change you wrote, it is the file `dk:verify` wrote, `$RUN/evidence.md` of its latest run (`$RUN` being the path it printed); for someone else's PR, the PR's Evidence section. With no evidence yet (work in progress, a branch no proof has run on), Proof is left out.
+
 ### 3. Spawn the sub-agents in parallel
 
 The tier from step 1 sets the calls:
@@ -46,8 +49,9 @@ The tier from step 1 sets the calls:
 - **Small**: one `dk:reviewer` call carrying the Spec and Correctness prompts below together, with both id prefixes, reporting under a heading per axis.
 - **Standard** and **risky**: Standards, Spec and Correctness, each its own `dk:reviewer` call.
 - **Comments**, in every tier: one `dk:comment-reviewer` call, only when the diff adds a comment line (an added line holding a comment or docstring).
+- **Proof**, in the standard and risky tiers: one `dk:proof-reviewer` call, only when the change has evidence (step 2). The small tier's proof is a red and green test, which Correctness already reads for a test that cannot fail.
 
-Issue the calls together, in the foreground, and aggregate the reports they return. Both agent types are read-only, so the reviewers can share one worktree. Each agent carries its axis's brief, finds the repo's standards and comment policy, and gives each finding its id and severity; the prompt hands its axis the id prefix, so ids stay unique across the reports: `ST` for Standards, `SP` for Spec, `CO` for Correctness, `CM` for Comments.
+Issue the calls together, in the foreground, and aggregate the reports they return. Every agent type here is read-only, so the reviewers can share one worktree. Each agent carries its axis's brief, finds the repo's standards and comment policy, and gives each finding its id and severity; the prompt hands its axis the id prefix, so ids stay unique across the reports: `ST` for Standards, `SP` for Spec, `CO` for Correctness, `CM` for Comments, `PF` for Proof.
 
 **Prompt.** Each call's prompt is this template, filled in, and nothing more:
 
@@ -57,14 +61,15 @@ Fixed point: <fixed-point>. Diff: `git diff <fixed-point>...HEAD`.
 Uncommitted: `git diff HEAD`; untracked files: <paths>.
 Tier: <tier line>.
 Spec: <issue number or path>.
+Evidence: <evidence file, or PR number>.
 Ledger: <the rows step 5's Next round names>.
 ```
 
-Drop the `Uncommitted` line when step 1 found none, the `Ledger` line in round 1, and the `Spec` line from every call that does not run Spec. The small tier's call names both axes: `Axis: Spec, ids SP; Correctness, ids CO.` Without a spec, no call runs Spec, and the final report says so.
+Drop the `Uncommitted` line when step 1 found none, the `Ledger` line in round 1, the `Spec` line from every call that does not run Spec or Proof, and the `Evidence` line from every call but Proof's. The small tier's call names both axes: `Axis: Spec, ids SP; Correctness, ids CO.` Without a spec, no call runs Spec, and the final report says so.
 
 ### 4. Aggregate
 
-Present the reports under `## Standards`, `## Spec`, `## Correctness` and `## Comments` headings, verbatim or lightly cleaned, with each report's `also:` and `PR must carry:` lines verbatim; an axis left out, by the tier or by a diff that adds no comment, keeps its heading, with one line on why. Do **not** merge or rerank findings, because the axes are deliberately separate (see _Why separate axes_).
+Present the reports under `## Standards`, `## Spec`, `## Correctness`, `## Comments` and `## Proof` headings, verbatim or lightly cleaned, with each report's `also:` and `PR must carry:` lines verbatim; an axis left out, by the tier, by a diff that adds no comment or by a change with no evidence, keeps its heading, with one line on why. Do **not** merge or rerank findings, because the axes are deliberately separate (see _Why separate axes_).
 
 End with the tier line and a one-line summary: findings per axis and severity, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
 
@@ -82,11 +87,13 @@ When you wrote the change (`dk:implement` sends you here), or the user asks you 
    - `disagree: <why, with file:line, a test or output>`.
    - `declined: <one line>`: out of scope, or a nit. One worth doing goes through scope intake (`dk:issue-flow` step 3): folded in, its outcome is `fixed`; filed, it carries the issue number.
 
+   A Proof finding is `fixed` by a better proof: the run or capture its Fix names, added to the evidence file (or the PR's Evidence section), never a sentence explaining the old one.
+
    Agree on the evidence alone, never to end the loop.
 3. **Measure.** Run `git diff --shortstat <fixed-point>` before the first fix and after each round's fixes, once the checks they touch pass and the fixes are committed. When review fixes grew the diff, cut first: undo or narrow what no blocker or should needs, before another round.
-4. **Next round**, only while budget remains and a fix for a Correctness or Spec blocker or `should` changed behaviour code. Every other fix ends the loop: a nit, the "also" line, a Standards or Comments finding, a declined or disputed id, and a fix that touches only tests, comments, docs or formatting. The round runs step 3 for the axis that raised each such finding plus Correctness, on the fix diff (`git diff <last round's HEAD>`) as the prompt's `Diff`, and step 4 for those axes; each prompt adds its own axis's ledger rows, each open id's original claim and `file:line` from the report that raised it, and asks for only the open ids and the code changed since. An open id is a Correctness or Spec blocker or should whose fix changed behaviour code, until a reviewer marks it `resolved`; every other id closes with its ledger outcome.
+4. **Next round**, only while budget remains and a fix for a Correctness or Spec blocker or `should` changed behaviour code. Every other fix ends the loop: a nit, the "also" line, a Standards or Comments finding, a declined or disputed id, and a fix that touches only tests, comments, docs or formatting. The round runs step 3 for the axis that raised each such finding plus Correctness, on the fix diff (`git diff <last round's HEAD>`) as the prompt's `Diff`, and step 4 for those axes; each prompt adds its own axis's ledger rows, each open id's original claim and `file:line` from the report that raised it, and asks for only the open ids and the code changed since. An open id is a Correctness or Spec blocker or should whose fix changed behaviour code, until a reviewer marks it `resolved`; every other id closes with its ledger outcome. Proof runs once more, alone, on the reworked evidence, after one of its own findings is answered `fixed`: once per review, outside the budget, its prompt carrying the Proof ledger rows; each of its ids stays open until that run marks it `resolved`.
 
-Done when every id has its ledger outcome and no round the stop condition opens is left to run. Stuck when an id stays disputed after two replies, or the budget ends with a blocker or should open: show both sides in 2-3 lines each, and the user decides. Budget end is not approval.
+Done when every id has its ledger outcome and no round the stop condition opens is left to run. Stuck when an id stays disputed after two replies, or the budget ends with a blocker or should open: show both sides in 2-3 lines each, and the user decides. Budget end is not approval. A Proof blocker or should that stands (open, declined or disputed) means the change is not verified: the ledger says so, and the ready gate's proof condition fails on it.
 
 Report the tier line, the rounds run, the axes each round ran, the ledger, the diff's shortstat before and after, and the issue number of each declined finding that scope intake filed.
 
@@ -98,5 +105,6 @@ A change can pass one axis and fail another:
 - Code that does exactly what the issue asked but breaks the project's conventions → **Spec pass, Standards fail.**
 - Code that follows the standards and does what the issue asked, but mails a customer twice when the process dies after the send → **Standards and Spec pass, Correctness fail.**
 - Clean, correct code wrapped in comments that narrate how it was written → **Standards, Spec and Correctness pass, Comments fail.**
+- A correct fix whose control run never showed the bug → **the diff's axes pass, Proof fails**: nothing yet shows the fix is what made the difference.
 
 Reporting them separately stops one axis from masking another.

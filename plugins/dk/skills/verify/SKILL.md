@@ -60,7 +60,7 @@ A change that owes a screenshot or the UI row reads [browser.md](browser.md) bef
 
 ## 6. Evidence
 
-Each proof owed in step 1 appears in the PR's Evidence section (`dk:pr`) as a before and after: control and change output, test runs, screenshots. The screenshots in `$RUN/shots/` go on `verify-assets/<N>` as `dk:issue-flow` step 5 describes. A proof that runs only in CI waits for it as `dk:issue-flow` step 6 says.
+Each proof owed in step 1 appears in the PR's Evidence section (`dk:pr`) as a before and after: control and change output, test runs, screenshots. Write it first to `$RUN/evidence.md`, with the rows owed and the commit each side ran on: `dk:code-review` hands that file to its Proof axis. The screenshots in `$RUN/shots/` go on `verify-assets/<N>` as `dk:issue-flow` step 5 describes. A proof that runs only in CI waits for it as `dk:issue-flow` step 6 says.
 
 ## 7. Tear down
 
