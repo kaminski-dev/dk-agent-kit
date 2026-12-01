@@ -1,0 +1,11 @@
+diff --git a/ledger/customers.py b/ledger/customers.py
+index 5fcc056..aca3e21 100644
+--- a/ledger/customers.py
++++ b/ledger/customers.py
+@@ -26,6 +26,5 @@ class CustomerStore:
+         if old == name:
+             return False
+         self.conn.execute("UPDATE customers SET name = ? WHERE id = ?", (name, customer_id))
+-        self.conn.commit()
+         self.audit.record("customer", customer_id, "update", changed_by, changed_at, {"name": (old, name)})
+         return True

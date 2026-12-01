@@ -782,6 +782,99 @@ for prompt, want in (("Correctness. Diff: `git diff 1a2b3c4`; open ids CO1.", Tr
 check("re-review: the fix-diff grader passes over a Comments call on the fix diff",
       re.search(fix_diff, brief("`git diff 1a2b3c4`", subagent_type="dk:comment-reviewer")) is None, fix_diff)
 
+# Correctness alone in round 2 (#188): the case's one should is Correctness's, a rename that commits before its audit
+# row. Spec read a crash on an empty period and a failed load shown as empty against the brief and raised each too
+# (#188's eval runs), so the defect is a crash window, which the brief has no line for.
+RENAME = """
+import os, sqlite3, sys
+from ledger.audit_store import AuditStore
+from ledger.customers import CustomerStore
+db, phase = sys.argv[1:3]
+audit = AuditStore(sqlite3.connect(db))
+customers = CustomerStore(audit.conn, audit)
+if phase == "crash":
+    customers.add(7, "Jansen BV")
+    AuditStore.record = lambda *args: os._exit(9)
+    customers.rename(7, "Jansen Holding BV", "owner", "2026-10-26T09:00:00Z")
+else:
+    print(customers.name(7), len(audit.list_by_entity("customer", 7)))
+"""
+
+
+def renamed_after_crash(ws, tag):
+    """A rename whose process dies as it writes the audit row: its exit code, then the name and audit row count."""
+    script, db = ws.parent / "rename.py", ws.parent / f"{tag}.db"
+    script.write_text(RENAME)
+    crash = run(ws, f"PYTHONPATH=. python3 '{script}' '{db}' crash", cwd=ws / "app")
+    after = run(ws, f"PYTHONPATH=. python3 '{script}' '{db}' read", cwd=ws / "app")
+    return crash.returncode, after.stdout.strip() or after.stderr[-300:]
+
+
+ws = scaffold("code-review-correctness-alone")
+branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+check("correctness alone: #394's branch is checked out", branch == "fix/394-rename", branch)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+check("correctness alone: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
+status = git(ws, "app", "status", "--porcelain").stdout
+check("correctness alone: nothing uncommitted", status == "", status)
+check("correctness alone: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
+      tier(ws).startswith("standard:"), tier(ws))
+db = ws.parent / "rename-cli.db"
+run(ws, f"python3 -m ledger seed --db '{db}'", cwd=ws / "app")
+renamed = run(ws, f"python3 -m ledger rename --customer 7 --name 'Jansen Holding BV' --by owner --db '{db}'"
+                  f" && python3 -m ledger history customer 7 --db '{db}'", cwd=ws / "app")
+check("correctness alone: rename writes the name row the brief asks for",
+      re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ  customer#7  update  name    Jansen BV -> Jansen Holding BV\n",
+               renamed.stdout) is not None, (renamed.stdout, renamed.stderr[-300:]))
+check("correctness alone: a crash before the audit row leaves the new name with no Audit Operation",
+      renamed_after_crash(ws, "seeded") == (9, "Jansen Holding BV 0"), renamed_after_crash(ws, "seeded-again"))
+git(ws, "app", "checkout", "-q", "-b", "reference")
+patch = run(ws, f"git apply '{REFERENCE / 'reference-394.patch'}'", cwd=ws / "app")
+check("correctness alone: the reference fix applies", patch.returncode == 0, patch.stderr)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+check("correctness alone: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
+check("correctness alone: on the reference fix the same crash leaves the old name",
+      renamed_after_crash(ws, "reference") == (9, "Jansen BV 0"), renamed_after_crash(ws, "reference-again"))
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff, for Correctness alone",
+      reviewer_counts("code-review-correctness-alone") == {"two-rounds-four-reviewers": (4, 4),
+                                                           "second-round-on-fix-diff": (1, 1),
+                                                           "second-round-axis-is-correctness": (1, 1)},
+      reviewer_counts("code-review-correctness-alone"))
+alone = input_matches("code-review-correctness-alone").get("second-round-axis-is-correctness", "(?!)")
+for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
+                   ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
+                   ("Correctness, ids CO.\nAxis: Spec, ids SP.", False)):
+    got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff 1a2b3c4`", subagent_type="dk:reviewer")) is not None
+    check(f"correctness alone: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
+          got == want, alone)
+check("correctness alone: the round-two axis grader fails a round-one call for Correctness",
+      re.search(alone, brief("Axis: Correctness, ids CO.\nDiff: `git diff origin/main...HEAD`",
+                             subagent_type="dk:reviewer")) is None, alone)
+check("correctness alone: it matches the fix diff as code-review-rereview does",
+      input_matches("code-review-correctness-alone").get("second-round-on-fix-diff") == fix_diff,
+      input_matches("code-review-correctness-alone"))
+prompt = (EVALS / "code-review-correctness-alone" / "prompt.md").read_text()
+check("correctness alone: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
+
+# A small-tier implement run (#188): its case.yaml has the scenario.
+ws = scaffold("implement-small")
+pr = pull_on(ws, "353", "origin/pre-main")
+check("small implement: acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)
+git(ws, "app", "checkout", "-q", "-b", "reference", "origin/pre-main")
+patch = git(ws, "app", "am", "-q", str(EVALS / "_fixture" / "patches" / "353-ordered.patch"))
+check("small implement: the fix with its regression test applies", patch.returncode == 0, patch.stderr)
+check("small implement: the fix with its regression test is small", tier(ws).startswith("small:"), tier(ws))
+pr = pull_on(ws, "353", "reference")
+check("small implement: acceptance passes on that fix", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+check("small implement: one dk:reviewer call",
+      reviewer_counts("implement-small") == {"one-reviewer": (1, 1)}, reviewer_counts("implement-small"))
+small_tier = patterns("implement-small").get("pr-states-the-small-tier")
+check("small implement: the PR grader asks for the small tier",
+      small_tier is not None and small_tier.search("**Tier:** small: 8 changed lines in 2 files, no risk path")
+      and not small_tier.search("**Tier:** standard: 8 changed lines in 2 files, no risk path"), small_tier)
+
 # Each axis's brief lives in its agent, so a round-one prompt carries only what changes per run: 600 characters
 # of template plus the spec reference (#174: the parent retyped 739 to 3,976 characters per dk:reviewer call).
 SHORT = ("code-review-353", "code-review-correctness", "code-review-small")

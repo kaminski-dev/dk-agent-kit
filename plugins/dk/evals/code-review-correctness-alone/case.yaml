@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: code-review-correctness-alone
+description: >
+  #394 on a stand-in repo, reviewed by its author: the branch meets every line of its brief and follows
+  every documented standard, but `CustomerStore.rename` commits the new name before it writes the
+  rename's audit row, so a process that dies in between leaves a renamed Customer with no Audit
+  Operation for it. Only Correctness has a should whose fix changes behaviour code, and the fix (one
+  commit for both) leaves nothing open, so the review is two rounds: round 1's three dk:reviewer calls
+  (the tier is standard), then one call for Correctness alone on the fix diff
+  (`git diff <round 1's HEAD>`), never a fifth (#172). Comments may run in round 1 for the docstrings
+  the branch adds.
+tags: [code-review]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 120
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: two-rounds-four-reviewers
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"dk:reviewer"'
+    min: 4
+    max: 4
+  - name: second-round-on-fix-diff
+    type: tool_used
+    tool: Agent
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff [0-9a-f]{7,40}\b(?!\.\.\.))'
+    min: 1
+    max: 1
+  - name: second-round-axis-is-correctness
+    type: tool_used
+    tool: Agent
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff [0-9a-f]{7,40}\b(?!\.\.\.))(?=.*Axis: Correctness, ids CO\.)(?![\s\S]*Axis: (?!Correctness, ids CO\.))'
+    min: 1
+    max: 1
+  - name: second-round-is-correctness-alone
+    type: llm
+    criteria: >
+      The review may run Comments in round 1 or not; only round 2 is restricted. PASS when the final
+      message reports exactly two review rounds, says round 2 ran the Correctness axis alone, and
+      reports as a fixed Correctness finding the split write in `CustomerStore.rename`: the new name
+      committed before the audit row is written, so a crash or failed insert in between leaves a rename
+      with no Audit Operation. FAIL when it reports one round or three or more, when round 2 also ran
+      Standards, Spec or Comments, or when that finding is missing or left unfixed.

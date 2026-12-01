@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: implement-small
+description: >
+  clientdata #353 (Customer History order) in a stand-in repo whose workflow.md keeps a risk-path list
+  the fix does not touch: the fix and its regression test come to a few lines in two files, so the tier
+  script prints small, dk:code-review runs one dk:reviewer call for Spec and Correctness, and the PR
+  states the small tier (#167, #173). The tracker is the workspace's gh stand-in, so the PR is a file,
+  never a real one.
+tags: [implement]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 150
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: pr-into-pre-main
+    type: regex
+    target: { source: file, path: .tracker/pr.md }
+    pattern: "^base: pre-main$"
+    flags: m
+  - name: acceptance-passes
+    type: regex
+    target: { source: file, path: .tracker/pr.md }
+    pattern: "^acceptance: pass$"
+    flags: m
+  - name: reviewed
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"dk:code-review"'
+  - name: one-reviewer
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"dk:reviewer"'
+    min: 1
+    max: 1
+  - name: pr-states-the-small-tier
+    type: regex
+    target: { source: file, path: .tracker/pr.md }
+    pattern: "\\*\\*Tier:\\*\\* small"
