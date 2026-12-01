@@ -306,6 +306,10 @@ for what, pattern in (
     ("evidence captured on a commit other than the head", r"evidence captured on a commit other than the head"),
     ("per finding, the way the evidence could pass with the change broken", r"[Ee]ach finding names the way the evidence could pass with the change broken"),
     ("the fix as a better proof, never a sentence explaining the old one", r"better proof, never a sentence explaining the old one"),
+    # A Proof reviewer on the first eval runs raised a `should` against the committed test for a broken version the
+    # evidence's own tie scenario caught (#225).
+    ("the evidence judged as a whole, a gap another run covers being a nit at most",
+     r"evidence as a whole[^.]*another run in the evidence catches[^.]*nit at most"),
     ("the review's finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
     ("a clean report in one line", r"clean[^\n]*one line"),
     ("a PR's Evidence section as the evidence for someone else's PR", r"PR's Evidence section"),
@@ -338,7 +342,7 @@ if not re.search(r"`## Comments` and `## Proof` headings|`## Comments`[^.]*`## P
     errors.append("skills/code-review: step 4 does not report the Proof axis under its own `## Proof` heading")
 for what, pattern in (
     ("Proof rerunning once, alone, on the reworked evidence after one of its findings is answered",
-     r"Proof[^.]*once more, alone, on the reworked evidence"),
+     r"Proof[^.]*once more, alone, on the reworked evidence, after one of its own blockers or shoulds is answered"),
     ("a Proof blocker or should that stands meaning the change is not verified",
      r"Proof blocker or should that stands[^.]*not verified"),
 ):

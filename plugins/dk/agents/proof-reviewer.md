@@ -35,4 +35,6 @@ The report stays under 300 words, one line per finding:
 - **should**: one owed row or acceptance criterion is unproven, though the rest of the evidence holds.
 - **nit**: everything else, such as a missing commit SHA beside a run that is otherwise sound.
 
+Judge the evidence as a whole: a broken version that one run misses and another run in the evidence catches leaves the proof standing, a nit at most. Whether the committed tests would catch it on their own is the Correctness axis's question.
+
 An id is the prefix the prompt gives plus a number from 1 (`PF1`, `PF2`). When the prompt hands over a ledger from an earlier round, read only the reworked evidence for its open ids: give each old id one line, `resolved` or `still open: <reason>`, and number new findings on from the highest id. When no way is found, the axis is clean: say so in one line.
