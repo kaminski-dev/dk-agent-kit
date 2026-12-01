@@ -855,8 +855,7 @@ check("361 triage: the Audit Log list it names already defines its order",
       '" ORDER BY changed_at DESC, entity_type, entity_id, action, changed_by, field_name"' in store, store[-900:])
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
-# Triage posts carry no disclaimer (#213): a brief opens as dk:issue-flow's agent-comment rule says, with the
-# agent marker or with nothing, and a brief that opens with the old disclaimer fails the shape grader.
+# Triage posts carry no disclaimer (#213).
 BRIEF = ("# #{n} t\nstate: open\nlabels: bug, ready-for-agent\n\n--- comment by agent\n{opening}## Agent Brief\n\n"
          "**Category:** bug\n**Summary:** s\n\n**Current behavior:**\nc\n\n**Desired behavior:**\nd\n\n"
          "**Acceptance criteria:**\n- [ ] a\n\n**Out of scope:**\n- o\n")
