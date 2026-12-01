@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
 DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-check", "due")
 with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
-    AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too; #11, #15, #16 and #17 are overdue
+    AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
 OVERDUE = "post-deploy checks overdue: 4 (#11, #15, #16, #17); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 
@@ -312,7 +312,10 @@ def case_baseline_and_due_agree_on_what_is_overdue(root):
                          env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"]})
     assert due.returncode == 0, due
     listed = {line.split()[0] for line in due.stdout.splitlines() if line.endswith(" overdue")}
-    assert listed == {"#11", "#15", "#16", "#17"}, due.stdout
+    _, out, _ = run(repo, stubs)
+    line = next((line for line in out.splitlines() if line.startswith("post-deploy checks overdue: ")), "")
+    named = set(re.findall(r"#\d+", line.partition("(")[2].partition(")")[0]))
+    assert listed and listed == named, (due.stdout, out)
 
 
 def dk_repo(root, name, docs=("workflow.md", "verify.md"), sessions=True):

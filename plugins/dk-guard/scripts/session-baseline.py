@@ -167,35 +167,34 @@ def databases(top, primary, issue):
     return lines
 
 
-def due_status(comments, now):
-    """(due, state) for one issue's comments: the last fixed-form due date, and whether it is overdue, settled by a
-    verdict posted at or after it, or not yet due. (None, None) without a due line."""
+def overdue(comments, now):
+    """Whether one issue's last fixed-form due date has passed with no verdict posted at or after it."""
     due = None
     for comment in comments:
         found = DUE_LINE.findall(str(comment.get("body") or ""))
         if found:
             due = found[-1]
     if due is None:
-        return None, None
+        return False
     at = datetime.strptime(due, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
     if at > now:
-        return due, "not yet due"
+        return False
     for comment in comments:
         posted = datetime.strptime(str(comment.get("createdAt")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         if posted >= at and VERDICT.search(str(comment.get("body") or "")):
-            return due, "verdict posted"
-    return due, "overdue"
+            return False
+    return True
 
 
 def overdue_checks(top):
     """The open awaiting-verification issues whose post-deploy check is overdue; nothing when none is or gh fails."""
     try:
         issues = gh_json(top, "issue", "list", "--state", "open", "--label", "awaiting-verification",
-                         "--json", "number,comments", "--limit", "50")
+                         "--json", "number,comments", "--limit", "100")
         if not isinstance(issues, list):
             return []
         now = datetime.now(timezone.utc)
-        late = sorted(int(i["number"]) for i in issues if due_status(i["comments"], now)[1] == "overdue")
+        late = sorted(int(i["number"]) for i in issues if overdue(i["comments"], now))
     except Exception:
         return []  # fail open: an issue gh answered in another shape drops the line, not the baseline
     if not late:

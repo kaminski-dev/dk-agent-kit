@@ -40,6 +40,9 @@ for what, needle in (("T3 Code's scheduled tasks as qualifying", r"\*\*Qualifies
         errors.append(f"skills/post-deploy-check: **Due date and schedule** does not name {what}")
 if not re.search(r"\*\*Shipped but not exercised\*\*[^\n]*scheduled again", text):
     errors.append("skills/post-deploy-check: a Shipped-but-not-exercised verdict's new due date is not scheduled again")
+if not re.search(r"Every other verdict that keeps the label \(\*\*Shipped but not exercised\*\*, \*\*Broken check\*\*, "
+                 r"\*\*Waiting on the maintainer\*\*\) also sets a new due date, in its fixed form and scheduled again", text):
+    errors.append("skills/post-deploy-check: a Broken check or Waiting verdict settles its date and sets no new one")
 if not re.search(r"\*\*Scheduled run\.\*\*[^\n]*`verdict posted` or `not yet due`, it stops with nothing posted", text):
     errors.append("skills/post-deploy-check: a scheduled run does not stop when a verdict already settled its date")
 after_merge = (DK / "skills/issue-flow/after-merge.md").read_text()

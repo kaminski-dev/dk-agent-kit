@@ -11,7 +11,7 @@ An `awaiting-verification` issue is merged and deployed; one time-boxed check on
 
 `gh issue view N --json number,title,body,labels,comments,state`. From the comments take the exact query, its source, the deploy time, the due date and any pass rule. A later comment that moves the due date or corrects the query wins.
 
-The due date comes from `python3 -I <base directory>/due N`, run in the checkout, with `<base directory>` the one this skill's header names, written out literally. It reads the date's fixed form (**Due date and schedule** below) and prints one of `overdue`, `verdict posted`, `not yet due` or `no due line`; `no due line` means an older comment wrote the date in prose, so read it there. Without an issue number, `due` with no argument lists every open `awaiting-verification` issue: run each one it prints as `overdue`.
+The due date comes from `python3 -I <base directory>/due N`, run in the checkout, with `<base directory>` the one this skill's header names, written out literally. It reads the date's fixed form (**Due date and schedule** below) and prints one of `overdue`, `verdict posted`, `not yet due` or `no due line`; `no due line` means an older comment wrote the date in prose, so read it there. Without an issue number, `due` with no argument lists every open `awaiting-verification` issue: run each one it prints as `overdue`, and each `no due line` issue whose prose date has passed.
 
 **Scheduled run.** A run the host's scheduler started (its prompt says so) has nobody to answer it. When `due N` prints `verdict posted` or `not yet due`, it stops with nothing posted: a verdict already settled this date, or a later comment moved it and its own run is scheduled. Every question it would ask goes into its comment instead.
 
@@ -47,7 +47,7 @@ Run the query from the deploy time to the due date (to now, when that is later).
 | **Broken check** | every control empty, even after fixing the selector | comment what returned nothing and the corrected query; the label stays and the issue stays open |
 | **Waiting on the maintainer** | a part only the maintainer can run (step 2) | comment the parts already run and the exact command for theirs; the label stays and the issue stays open |
 
-Only **Pass** closes. Post one comment per run:
+Only **Pass** closes. Every other verdict that keeps the label (**Shipped but not exercised**, **Broken check**, **Waiting on the maintainer**) also sets a new due date, in its fixed form and scheduled again (**Due date and schedule**): a verdict settles the date it was posted for, so without a new one the issue drops out of every reminder. Post one comment per run:
 
 ```md
 ## Post-deploy check: <verdict>
@@ -72,7 +72,7 @@ For the comment that sets a due date (`dk:issue-flow`'s after-merge step, which 
 Due: 2026-10-21T15:40Z
 ```
 
-The last such line across the issue's comments is the due date, so a later comment that moves it wins. `due` reads this form, and so does the session baseline, which lists the open `awaiting-verification` issues past their date with no verdict since.
+The last such line across the issue's comments is the due date. `due` reads this form, and so does the session baseline, which lists the open `awaiting-verification` issues past their date with no verdict since.
 
 **Schedule.** The check has to run where the repo's observability access lives, so it needs a scheduler that outlives the session and starts the run on the maintainer's machine:
 
