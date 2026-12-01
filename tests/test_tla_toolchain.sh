@@ -4,7 +4,8 @@
 # names the platform, and node, bun and deno print a version. Covers the
 # refusals (another platform, no JavaScript runtime statechart accepts, a jar or
 # JDK checksum that does not match), a first run into a cache holding only the
-# jar, the three printed lines, and a second run that downloads nothing. HOME
+# jar, the three printed lines, a second run that downloads nothing, and an install
+# a concurrent run publishes mid-run, which stays in place. HOME
 # and TMPDIR point into the temp dir and stay empty: nothing lands outside the
 # cache.
 set -euo pipefail
@@ -41,6 +42,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 echo "curl $url" >>"$STUB_LOG"
+"$STUB_RACE"
 name=$(printf '%s' "${url##*/}" | sed 's/%2B/+/g')
 [ -f "$STUB_SERVE/$name" ] || { echo "curl: (22) 404 $url" >&2; exit 22; }
 cp "$STUB_SERVE/$name" "$out"
@@ -64,6 +66,22 @@ case $cmd in
 esac
 exit 0
 EOF
+# rm: the system's, after the racer below when it removes the racer's install.
+cat >"$tmp/stubs/rm" <<'EOF'
+#!/bin/sh
+for a; do [ "$a" = "$STUB_RACE_DIR" ] && "$STUB_RACE"; done
+exec "$STUB_SYS/rm" "$@"
+EOF
+# A concurrent run that publishes a complete Linux x64 JDK, once, to $STUB_RACE_DIR when that is set: the stubs
+# call it at the first rm or curl after this run found no JDK, the moment its own publish is furthest away.
+cat >"$tmp/stubs/race" <<'EOF'
+#!/bin/sh
+[ -n "$STUB_RACE_DIR" ] && [ ! -e "$STUB_RACE_DIR.raced" ] || exit 0
+: >"$STUB_RACE_DIR.raced"
+"$STUB_SYS/mkdir" -p "$STUB_RACE_DIR.racer/bin"
+printf '#!/bin/sh\necho racer\n' >"$STUB_RACE_DIR.racer/bin/java" && "$STUB_SYS/chmod" +x "$STUB_RACE_DIR.racer/bin/java"
+"$STUB_SYS/mv" "$STUB_RACE_DIR.racer" "$STUB_RACE_DIR"
+EOF
 chmod +x "$tmp/stubs/"*
 
 # One folder per runtime answer: a version line as each runtime's --version prints it.
@@ -82,6 +100,7 @@ run() {
   rc=0
   out=$(env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$tmp/stubs:$tmp/rt/$4:$tmp/sys" DK_TLA_CACHE="$1" \
     STUB_OS="$2" STUB_ARCH="$3" STUB_LOG="$log" STUB_SERVE="$tmp/serve" STUB_FETCHED="${STUB_FETCHED:-}" \
+    STUB_SYS="$tmp/sys" STUB_RACE="$tmp/stubs/race" STUB_RACE_DIR="${STUB_RACE_DIR:-}" \
     "$setup" 2>"$tmp/stderr") || rc=$?
   err=$(cat "$tmp/stderr")
 }
@@ -180,6 +199,21 @@ run "$tmp/c-linux" Linux x86_64 node22
 lines "linux second run"
 [[ "$out" == "$first" ]] || fail "second run printed other lines: $out"
 [[ ! -s "$log" ]] || fail "second run downloaded: $(cat "$log")"
+
+# A concurrent run publishes its JDK after this run found none: this run keeps that install and prints it.
+race="$tmp/c-race/temurin-$JDK_TAG-linux-x64"
+prime "$tmp/c-race"
+STUB_RACE_DIR="$race" run "$tmp/c-race" Linux x86_64 node22
+lines "a concurrent publish"
+[[ -e "$race.raced" ]] || fail "the concurrent run never published"
+[[ "$("$race/bin/java")" == racer ]] || fail "the concurrent run's JDK was removed or replaced: $(ls -R "$tmp/c-race")"
+rm "$race.raced"
+
+# A JDK folder without its java, as a crash outside this script can leave one: replaced by a checked install.
+prime "$tmp/c-part"
+mkdir -p "$tmp/c-part/temurin-$JDK_TAG-linux-x64/bin"
+run "$tmp/c-part" Linux x86_64 node22
+lines "an incomplete JDK in the cache"
 
 # macOS arm64, Deno 2.0 or Bun 1.1.5 alone: the JDK's java sits under Contents/Home.
 prime "$tmp/c-mac"
