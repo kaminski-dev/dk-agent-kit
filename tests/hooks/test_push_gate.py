@@ -183,6 +183,16 @@ def case_push_the_guard_denies_runs_no_gate(root):
     assert not gate_ran(wt)
 
 
+def case_push_after_a_switch_in_the_same_call_is_gated_by_the_new_branch(root):
+    """#162: the guard judges such a push by the branch the switch names, so the gate does too."""
+    main, wt = make_checkout(root, "switched", FAIL)
+    write_gate(main, FAIL)
+    assert denial(run(main, "git checkout -b feat/new && git push -u origin HEAD")[1]), "a new branch from main"
+    assert gate_ran(main)
+    assert run(main, f"cd {wt} && git switch -c verify-assets/50 && git push -u origin HEAD") == (0, None, "")
+    assert not gate_ran(wt), "a push to verify-assets/* runs no gate"
+
+
 def case_worktree_without_a_gate_does_nothing(root):
     main, wt = make_checkout(root, "no-gate")
     assert run(main, f"cd {wt} && git push") == (0, None, "")
