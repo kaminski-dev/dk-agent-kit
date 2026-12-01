@@ -193,6 +193,22 @@ def case_push_after_a_switch_in_the_same_call_is_gated_by_the_new_branch(root):
     assert not gate_ran(wt), "a push to verify-assets/* runs no gate"
 
 
+def case_push_after_a_switch_to_another_tree_runs_no_gate_and_says_so(root):
+    """PR #220 review: the gate runs before the call, on the tree the checkout holds then, so a push after a switch
+    to an existing branch would pass on a tree it does not push."""
+    main, wt = make_checkout(root, "switch-away", PASS)
+    git(main, "branch", "feat/broken")
+    for cwd, cmd in ((main, "git switch feat/broken && git push origin HEAD"),
+                     (main, f"cd {wt} && git checkout feat/broken && git push"),
+                     (main, f"cd {wt} && git switch -c feat/other main && git push -u origin HEAD")):
+        code, out, err = run(cwd, cmd)
+        context = ((out or {}).get("hookSpecificOutput") or {}).get("additionalContext", "")
+        assert code == 0 and not denial(out) and "did not run" in context, (cmd, code, out, err)
+        assert not gate_ran(main) and not gate_ran(wt), cmd
+    assert run(main, f"cd {wt} && git switch feat/switch-away && git push") == (0, None, "")
+    assert gate_ran(wt), "a switch to the branch the checkout is on keeps its tree, so the gate runs"
+
+
 def case_worktree_without_a_gate_does_nothing(root):
     main, wt = make_checkout(root, "no-gate")
     assert run(main, f"cd {wt} && git push") == (0, None, "")
