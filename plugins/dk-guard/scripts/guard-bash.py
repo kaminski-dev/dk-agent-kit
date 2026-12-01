@@ -909,15 +909,109 @@ def commands(segs, cwd):
         yield seg, walk.fill_git_dirs(words, seg), walk.path(seg)
 
 
-def current_branch(path):
+def git_read(path, *args):
+    """What `git -C path <args>` prints, or None when it fails or `path` is unknown."""
     if path is None:
         return None
     try:
-        out = subprocess.run(["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"],
-                             capture_output=True, text=True, timeout=5)
+        out = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=5)
     except Exception:
         return None
     return out.stdout.strip() if out.returncode == 0 else None
+
+
+def current_branch(path):
+    return git_read(path, "rev-parse", "--abbrev-ref", "HEAD")
+
+
+# A switch of a checkout's branch in the call: the directory it runs in, the branch it leaves (None when the guard
+# cannot read it), its step (None when its success does not decide whether the commands after it run), and whether
+# its word may name paths or a commit instead (`git checkout <word>`), so it switches only to a branch that exists.
+Switch = collections.namedtuple("Switch", "path branch step ambiguous")
+NEW_BRANCH = {"checkout": ("b", "B", "--orphan"), "switch": ("c", "C", "--create", "--force-create", "--orphan")}
+PATH_MODES = {"--patch", "--ours", "--theirs", "--pathspec-from-file"}
+
+
+def branch_name(word):
+    """The branch a checkout or switch names, or None when it is no name the guard can read (`-`, `@{-1}`, a
+    variable, a revision such as `HEAD~1`)."""
+    return None if not word or word in ("-", "HEAD") or re.search(r"[$`~^:@\\]", word) else word
+
+
+def switch_target(args):
+    """(whether git's `args`, from the subcommand on, may switch the checkout's branch, the branch it is left on, and
+    whether that word may name paths or a commit instead): None as the branch when the guard cannot read it. A
+    checkout of paths switches nothing."""
+    sub, rest = args[0], args[1:]
+    if sub == "symbolic-ref":
+        operands = [w for w in rest if not w.startswith("-")]
+        return len(operands) > 1 or bool({"-d", "--delete"} & set(rest)), None, False
+    if sub not in NEW_BRANCH:
+        return False, None, False
+    new, positional, unread, paths, it = None, [], False, False, iter(rest)
+    for w in it:
+        if w == "--":
+            paths = True
+            break
+        if w.startswith("--"):
+            name, eq, value = w.partition("=")
+            if name in NEW_BRANCH[sub]:
+                new = value if eq else next(it, "")
+            unread = unread or name in ("--detach", "--track")
+            paths = paths or name in PATH_MODES
+        elif w.startswith("-") and len(w) > 1:
+            for j, c in enumerate(w[1:], 2):
+                if c in NEW_BRANCH[sub]:
+                    new = w[j:] or next(it, "")
+                    break
+                unread = unread or c == "t" or c == "d" and sub == "switch"
+                paths = paths or c == "p" and sub == "checkout"
+        else:
+            positional.append(w)
+    if new is not None:
+        return True, branch_name(new), False
+    if paths or len(positional) > 1 and sub == "checkout" or not (positional or unread):
+        return False, None, False
+    branch = None if unread else branch_name(positional[0])
+    return True, branch, sub == "checkout" and branch is not None
+
+
+def switch_of(seg, words, path):
+    """The Switch a segment makes, run in `path`, or None."""
+    program = os.path.basename(words[0]) if words else ""
+    if program == "git":
+        args, path = git_subcommand(words, path)
+        switches, branch, ambiguous = switch_target(args) if args else (False, None, False)
+    else:
+        switches, branch, ambiguous = program == "gh" and (gh_args(words) or [])[:2] == ["pr", "checkout"], None, False
+    return Switch(path, branch, None if seg is None or seg.piped_out else seg.step, ambiguous) if switches else None
+
+
+def same_checkout(a, b):
+    """Whether directories `a` and `b` are in one checkout: None when the guard cannot tell."""
+    if a is None or b is None:
+        return None
+    if os.path.realpath(a) == os.path.realpath(b):
+        return True
+    tops = [git_read(d, "rev-parse", "--show-toplevel") for d in (a, b)]
+    return None if None in tops else tops[0] == tops[1]
+
+
+def branches(path, step, switches):
+    """The branches the checkout at `path` may be on when the command at `step` runs, after `switches`, those of the
+    call that may run before it in order: None for one the guard cannot read. A switch replaces the branch when the
+    command runs only if the switch succeeded (an `&&` between them) and surely names a branch, and otherwise adds
+    its own."""
+    found = {current_branch(path)}
+    for switch in switches if path is not None else ():
+        same = same_checkout(switch.path, path)
+        if same and switch.step and step and switch.step.list == step.list and step.conditional and not (
+                switch.ambiguous and git_read(switch.path, "rev-parse", "--verify", "--quiet",
+                                              "refs/heads/" + switch.branch) is None):
+            found = {switch.branch}
+        elif same is not False:
+            found.add(switch.branch)
+    return found
 
 
 RAW_PUSH_CD = re.compile(r"(?:^|[;&|\n(]|\b(?:then|do|else)\s)\s*cd\s+(\S+)")
@@ -934,12 +1028,17 @@ def raw_walk(cwd, moves):
     return walk, Segment("zsh", False)
 
 
-def raw_git(cmd, cwd):
-    """(words, the directory it runs in) for each `git` invocation in the raw text."""
-    for offset, words in segments(cmd, "git"):
+def raw_invocations(cmd, cwd, program):
+    """(offset, words, the directory it runs in) for each invocation of `program` (a regex) in the raw text."""
+    for offset, words in segments(cmd, program):
         walk, seg = raw_walk(cwd, [(m.start(), ["cd", m.group(1).strip("'\"")])
                                    for m in RAW_PUSH_CD.finditer(cmd[:offset])])
-        yield words, walk.path(seg)
+        yield offset, words, walk.path(seg)
+
+
+def raw_git(cmd, cwd):
+    """(words, the directory it runs in) for each `git` invocation in the raw text."""
+    return ((words, path) for _, words, path in raw_invocations(cmd, cwd, "git"))
 
 
 def short_ref(ref):
@@ -947,9 +1046,13 @@ def short_ref(ref):
 
 
 def check_git(cmd, cwd):
-    findings = []
-    for tokens, path in raw_git(cmd, cwd):
-        findings += git_findings(tokens, path)
+    """The raw text does not tell what ran, so each switch before a push adds its branch to the push's."""
+    findings, switches = [], []
+    rows = sorted([*raw_invocations(cmd, cwd, "git"), *raw_invocations(cmd, cwd, "gh")], key=lambda row: row[0])
+    for _, tokens, path in rows:
+        if os.path.basename(tokens[0]) == "git":
+            findings += git_findings(tokens, path, lambda at, seen=list(switches): branches(at, None, seen))
+        switches += filter(None, [switch_of(None, tokens, path)])
     return findings
 
 
@@ -966,15 +1069,16 @@ def git_subcommand(tokens, path):
     return args, path
 
 
-def git_findings(tokens, path):
-    """Findings for one `git` invocation (`tokens[0]` is git), run in `path` (None when unknown)."""
+def git_findings(tokens, path, branches_at=None):
+    """Findings for one `git` invocation (`tokens[0]` is git), run in `path` (None when unknown); `branches_at` gives
+    the branches a checkout may be on, its current one by default."""
     args, path = git_subcommand(tokens, path)
     findings = []
     if not args:
         return findings
     sub, rest = args[0], args[1:]
     if sub == "push":
-        findings += check_push(rest, path)
+        findings += check_push(rest, path, branches_at)
     elif sub == "clean":
         flags = "".join(a.lstrip("-") for a in rest if re.match(r"^-[a-zA-Z]+$", a))
         if re.search("[xX]", flags) and "n" not in flags and "--dry-run" not in rest:
@@ -985,10 +1089,14 @@ def git_findings(tokens, path):
 
 
 def git_words(segs, cwd):
+    rows = list(commands(segs, cwd))
+    switches = [(k, switch) for k, (seg, words, path) in enumerate(rows) if (switch := switch_of(seg, words, path))]
     findings = []
-    for _, words, path in commands(segs, cwd):
+    for k, (seg, words, path) in enumerate(rows):
         if words and os.path.basename(words[0]) == "git":
-            findings += git_findings(words, path)
+            # a later switch may run first when both repeat, in a loop the guard does not follow (no step)
+            seen = [switch for j, switch in switches if j < k or switch.step is None and seg.step is None]
+            findings += git_findings(words, path, lambda at, seg=seg, seen=seen: branches(at, seg.step, seen))
     return findings
 
 
@@ -1003,7 +1111,7 @@ def destination(spec):
     return dst if colon else src
 
 
-def check_push(rest, path):
+def check_push(rest, path, branches_at=None):
     force = delete = False
     lease = False
     positional = []
@@ -1023,12 +1131,18 @@ def check_push(rest, path):
             positional.append(a)
 
     refspecs = positional[1:]
-    branch = current_branch(path)
     # no refspec, or HEAD as the destination, pushes to the current branch
-    if branch is None and (not refspecs or "HEAD" in map(destination, refspecs)):
+    if refspecs and "HEAD" not in map(destination, refspecs):
+        return push_findings(refspecs, None, force, delete, lease)
+    found = branches_at(path) if branches_at else {current_branch(path)}
+    if None in found:
         return [UNKNOWN_BRANCH]
-    if not refspecs:
-        refspecs = [branch] if branch != "HEAD" else []
+    return [f for branch in sorted(found)
+            for f in push_findings(refspecs or ([branch] if branch != "HEAD" else []), branch, force, delete, lease)]
+
+
+def push_findings(refspecs, branch, force, delete, lease):
+    """Findings for a push of `refspecs` from `branch`, the current one."""
     findings = []
     for spec in refspecs:
         plus = spec.startswith("+")
