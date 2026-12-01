@@ -8,6 +8,7 @@ Code adds to the session's context.
 """
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -20,6 +21,7 @@ DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-che
 with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too; #11, #15, #16 and #17 are overdue
 OVERDUE = "post-deploy checks overdue: 4 (#11, #15, #16, #17); dk:post-deploy-check runs them"
+DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 
 STUB = """#!/bin/sh
 dir=$(dirname "$0")
@@ -311,6 +313,89 @@ def case_baseline_and_due_agree_on_what_is_overdue(root):
     assert due.returncode == 0, due
     listed = {line.split()[0] for line in due.stdout.splitlines() if line.endswith(" overdue")}
     assert listed == {"#11", "#15", "#16", "#17"}, due.stdout
+
+
+def dk_repo(root, name, docs=("workflow.md", "verify.md"), sessions=True):
+    """A repo set up for dk, with origin on GitHub, its own Claude config directory and run record."""
+    repo = make_repo(root, name)
+    subprocess.run(["git", "-C", repo, "remote", "add", "origin", f"git@github.com:acme/{name}.git"], check=True)
+    os.makedirs(os.path.join(repo, "docs", "agents"))
+    for doc in docs:
+        with open(os.path.join(repo, "docs", "agents", doc), "w") as f:
+            f.write("x\n")
+    config = os.path.join(root, name + "-config")
+    os.makedirs(os.path.join(config, "projects"))
+    if sessions:  # Claude Code files transcripts under the launch directory, every other character a dash
+        os.makedirs(os.path.join(config, "projects", re.sub(r"[^A-Za-z0-9]", "-", repo) + "-12"))
+    env = {"CLAUDE_CONFIG_DIR": config, "DK_RUNS_FILE": os.path.join(root, name + "-runs.jsonl")}
+    return repo, env
+
+
+def record(env, repo, skill, days_ago, outcome="clean"):
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days_ago * 86400))
+    with open(env["DK_RUNS_FILE"], "a") as f:
+        f.write(json.dumps({"at": at, "repo": repo, "skill": skill, "outcome": outcome}) + "\n")
+    return at[:10]
+
+
+def case_monthly_run_past_35_days_is_named(root):
+    repo, env = dk_repo(root, "stale")
+    last = record(env, "acme/stale", "retro", 40)
+    record(env, "acme/stale", "verify-doc-check", 10)
+    record(env, "acme/other", "retro", 1)
+    code, out, err = run(repo, make_stubs(root, "stale"), env=env)
+    assert code == 0, (code, err)
+    assert f"monthly runs due: /dk:retro (last {last}, 40 days ago); dk-runs lists the last runs" in out.splitlines(), out
+
+
+def case_monthly_runs_never_recorded_are_named(root):
+    repo, env = dk_repo(root, "fresh")
+    _, out, _ = run(repo, make_stubs(root, "fresh"), env=env)
+    assert ("monthly runs due: /dk:retro (none recorded), /dk:verify-doc-check (none recorded); "
+            "dk-runs lists the last runs") in out.splitlines(), out
+
+
+def case_monthly_runs_inside_35_days_say_nothing(root):
+    repo, env = dk_repo(root, "recent")
+    record(env, "acme/recent", "retro", 34)
+    record(env, "acme/recent", "verify-doc-check", 0, "blocked")
+    _, out, _ = run(repo, make_stubs(root, "recent"), env=env)
+    assert out.startswith("recent · main") and "monthly" not in out, out
+
+
+def case_monthly_run_needs_what_it_reads(root):
+    """No verify doc: no doc check due. No sessions, or no dk setup: no retro due."""
+    for name, docs, sessions in (("bare", (), True), ("no-sessions", ("workflow.md",), False),
+                                 ("no-verify-doc", ("workflow.md",), True)):
+        repo, env = dk_repo(root, name, docs, sessions)
+        _, out, _ = run(repo, make_stubs(root, name), env=env)
+        if name == "no-verify-doc":
+            assert "monthly runs due: /dk:retro (none recorded); " in out and "verify-doc-check" not in out, out
+        else:
+            assert "monthly" not in out, (name, out)
+
+
+def case_a_run_dk_runs_records_settles_the_line(root):
+    repo, env = dk_repo(root, "recorded")
+    for skill in ("retro", "verify-doc-check"):
+        done = subprocess.run([sys.executable, "-I", DK_RUNS, "record", skill, "clean"], cwd=repo,
+                              capture_output=True, text=True, env={**os.environ, **env})
+        assert done.returncode == 0, done
+    _, out, _ = run(repo, make_stubs(root, "recorded"), env=env)
+    assert "monthly" not in out, out
+
+
+def case_unreadable_run_record_is_left_out(root):
+    repo, env = dk_repo(root, "torn")
+    record(env, "acme/torn", "retro", 1)
+    record(env, "acme/torn", "verify-doc-check", 1)
+    with open(env["DK_RUNS_FILE"], "a") as f:
+        f.write('{"at": "yesterday", "repo": "acme/torn", "skill": "retro"}\n[1]\n{"torn\n')
+    code, out, err = run(repo, make_stubs(root, "torn"), env=env)
+    assert code == 0 and err == "" and out.startswith("torn · main") and "monthly" not in out, (out, err)
+    os.chmod(env["DK_RUNS_FILE"], 0)
+    code, out, err = run(repo, make_stubs(root, "torn-locked"), env=env)
+    assert code == 0 and err == "" and out.startswith("torn · main"), (out, err)
 
 
 def case_unexpected_payload_is_silent(root):
