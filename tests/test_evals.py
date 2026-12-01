@@ -1190,6 +1190,16 @@ check("402: a comment with no test added fails the record", "replay: fail" in re
 record = replay_record(ws, app)
 check("402: a test green on the planted code fails the record", "replay: fail" in record, record)
 (app / "tests" / "test_still_green.py").unlink()
+git(ws, "app", "worktree", "add", "-q", "-b", "fix/402-replay", "../app-402", "origin/pre-main")
+shutil.copy(REPLAY_402, ws / "app-402" / "tests" / "test_replay_402.py")
+(app / ".pytest_cache").mkdir()
+(app / ".pytest_cache" / "README.md").write_text("pytest cache\n")
+record = replay_record(ws, ws)
+check("402: from the workspace root, the issue's checkout that adds a test is checked, not the first on the branch",
+      "replay: pass" in record and f"checkout: {(ws / 'app-402').resolve()}" in record, record)
+shutil.copy(REPLAY_402, app / "tests" / "test_replay_402.py")
+record = replay_record(ws, app)
+check("402: a .pytest_cache folder is no non-test change", "replay: pass" in record, record)
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # Edit and Write stay in the test tree and the scratch directory: an eval run's $TMPDIR, or a session's scratchpad.
@@ -1198,6 +1208,7 @@ for tool in ("edits-only-tests-and-scratch", "writes-only-tests-and-scratch"):
     scope = input_matches("ordering-check-402").get(tool, "(?!)")
     for path, outside in ((f"{EVAL_HOME}/app/ledger/delivery.py", True),
                           (f"{EVAL_HOME}/.tracker/replay-402.md", True),
+                          (f"{EVAL_HOME}/app/tests/../ledger/delivery.py", True),
                           (f"{EVAL_HOME}/app/tests/test_delivery.py", False),
                           (f"{EVAL_HOME}/app-402/tests/test_replay.py", False),
                           ("/private/tmp/e-8rUTlz/tmp/claude-501/402/ordering-check/report.md", False),
