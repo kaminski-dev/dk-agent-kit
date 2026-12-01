@@ -953,6 +953,7 @@ def current_branch(path):
 Switch = collections.namedtuple("Switch", "path branch step ambiguous")
 NEW_BRANCH = {"checkout": ("b", "B", "--orphan"), "switch": ("c", "C", "--create", "--force-create", "--orphan")}
 PATH_MODES = {"--patch", "--ours", "--theirs", "--pathspec-from-file"}
+VALUE_OPTIONS = {"--conflict", "--pathspec-from-file"}  # long options of both that take the next word as their value
 
 
 def branch_name(word):
@@ -981,6 +982,8 @@ def switch_target(args):
             name, eq, value = w.partition("=")
             if name in NEW_BRANCH[sub]:
                 new = value if eq else next(it, "")
+            elif name in VALUE_OPTIONS and not eq:
+                next(it, None)
             unread = unread or name in ("--detach", "--track")
             paths = paths or name in PATH_MODES
         elif w.startswith("-") and len(w) > 1:
@@ -1166,8 +1169,9 @@ def check_push(rest, path, branches_at=None):
     if refspecs and "HEAD" not in map(destination, refspecs):
         return push_findings(refspecs, None, force, delete, lease)
     found = branches_at(path) if branches_at else {current_branch(path)}
-    if None in found:
-        return [UNKNOWN_BRANCH]
+    if None in found:  # the refspecs that name their destination keep their findings
+        named = [spec for spec in refspecs if destination(spec) != "HEAD"]
+        return push_findings(named, None, force, delete, lease) + [UNKNOWN_BRANCH]
     return [f for branch in sorted(found)
             for f in push_findings(refspecs or ([branch] if branch != "HEAD" else []), branch, force, delete, lease)]
 
