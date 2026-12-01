@@ -836,10 +836,20 @@ check("correctness alone: the reference fix's tests pass", tests.returncode == 0
 check("correctness alone: on the reference fix the same crash leaves the old name",
       renamed_after_crash(ws, "reference") == (9, "Jansen BV 0"), renamed_after_crash(ws, "reference-again"))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
-check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff",
+check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff, for Correctness alone",
       reviewer_counts("code-review-correctness-alone") == {"two-rounds-four-reviewers": (4, 4),
-                                                           "second-round-on-fix-diff": (1, 1)},
+                                                           "second-round-on-fix-diff": (1, 1),
+                                                           "second-round-axis-is-correctness": (1, 1)},
       reviewer_counts("code-review-correctness-alone"))
+alone = input_matches("code-review-correctness-alone").get("second-round-axis-is-correctness", "(?!)")
+for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
+                   ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False)):
+    got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff 1a2b3c4`", subagent_type="dk:reviewer")) is not None
+    check(f"correctness alone: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
+          got == want, alone)
+check("correctness alone: the round-two axis grader fails a round-one call for Correctness",
+      re.search(alone, brief("Axis: Correctness, ids CO.\nDiff: `git diff origin/main...HEAD`",
+                             subagent_type="dk:reviewer")) is None, alone)
 check("correctness alone: it matches the fix diff as code-review-rereview does",
       input_matches("code-review-correctness-alone").get("second-round-on-fix-diff") == fix_diff,
       input_matches("code-review-correctness-alone"))
