@@ -117,7 +117,12 @@ flowchart LR
 The scope intake decides what a side finding becomes: a defect on the same
 surface joins the issue as a recorded scope amendment, anything else is filed,
 in the open issue its surface already has or as a new one. An issue with a
-`Refs` line stays open until its post-deploy check passes.
+`Refs` line stays open until its post-deploy check passes. The check comes
+due on its own: the session that labels the issue schedules a one-off run at
+the due date where the host's scheduler outlives the session and runs on this
+machine (T3 Code's scheduled tasks; Claude Code's `CronCreate` and cloud
+scheduled tasks do not), and every session in the repo opens with a line
+naming the checks past their date.
 
 Two runs come back every month, started by hand in each repo: `/dk:retro`
 over the month's sessions turns each repeated mistake into a check, and
@@ -157,8 +162,10 @@ repo and branch, primary checkout or worktree, uncommitted changes, the open
 PR for the branch, the labels of the issue the branch names
 (`<type>/<issue>-<slug>`), the `dk-pg` databases running for it and, from 5
 linked worktrees on, their count with a pointer to `dk-gc --dry-run` (counted
-with git alone, since a dry run asks GitHub about every branch). It is silent
-outside a git repo.
+with git alone, since a dry run asks GitHub about every branch), and the open
+`awaiting-verification` issues whose post-deploy check is overdue: the last
+`Due: <UTC timestamp>` line in their comments has passed with no verdict since.
+It is silent outside a git repo.
 
 A repo can require worktrees with one committed setting in its
 `.claude/settings.json`:
