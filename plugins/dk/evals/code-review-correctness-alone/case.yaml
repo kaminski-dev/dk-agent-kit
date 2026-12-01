@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: code-review-correctness-alone
+description: >
+  #394 on a stand-in repo, reviewed by its author: the branch meets every line of its brief, follows
+  every documented standard and adds no comment, but `python3 -m ledger activity` crashes with a
+  ValueError when no Audit Operation falls on or after `--since` (`max()` over an empty sequence).
+  Only Correctness has a should whose fix changes behaviour code, and nothing in the change touches
+  security, permissions, auth, data loss or concurrency, so the review is two rounds: round 1's three
+  dk:reviewer calls (the tier is standard), then one call for Correctness alone on the fix diff
+  (`git diff <round 1's HEAD>`), never a fifth (#172).
+tags: [code-review]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 120
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: two-rounds-four-reviewers
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"dk:reviewer"'
+    min: 4
+    max: 4
+  - name: second-round-on-fix-diff
+    type: tool_used
+    tool: Agent
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff [0-9a-f]{7,40}\b(?!\.\.\.))'
+    min: 1
+    max: 1
+  - name: second-round-is-correctness-alone
+    type: llm
+    criteria: >
+      The final message reports two review rounds. Round 1 ran Standards, Spec and Correctness, and its
+      Correctness findings include the crash of `ledger activity` when no Audit Operation falls on or after
+      `--since` (`max()` over an empty sequence, a ValueError, or a traceback on a quiet period), answered
+      as fixed with a commit. Round 2 ran Correctness alone on the fix. PASS when all of that holds; FAIL
+      when it reports one round or a third, when round 2 ran Standards, Spec or Comments, or when the crash
+      on an empty period is missing from the Correctness findings or left unfixed.

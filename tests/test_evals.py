@@ -782,6 +782,66 @@ for prompt, want in (("Correctness. Diff: `git diff 1a2b3c4`; open ids CO1.", Tr
 check("re-review: the fix-diff grader passes over a Comments call on the fix diff",
       re.search(fix_diff, brief("`git diff 1a2b3c4`", subagent_type="dk:comment-reviewer")) is None, fix_diff)
 
+# Correctness alone in round 2 (#188): #394's branch meets its brief, follows every documented standard and adds no
+# comment, but `ledger activity` crashes when no Audit Operation falls in the period. Only Correctness has a should
+# whose fix changes behaviour code, so round 2 is one dk:reviewer call, and a fifth call fails the count grader.
+ACTIVITY = "python3 -m ledger activity --since {since} --db {db}"
+ws = scaffold("code-review-correctness-alone")
+db = ws.parent / "activity.db"
+branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+check("correctness alone: #394's branch is checked out", branch == "fix/394-activity", branch)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+check("correctness alone: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
+status = git(ws, "app", "status", "--porcelain").stdout
+check("correctness alone: nothing uncommitted", status == "", status)
+check("correctness alone: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
+      tier(ws).startswith("standard:"), tier(ws))
+check("correctness alone: the diff adds no comment line, so Comments never runs", not comment_lines(ws), comment_lines(ws))
+run(ws, f"python3 -m ledger seed --db '{db}'", cwd=ws / "app")
+busy = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{db}'"), cwd=ws / "app")
+check("correctness alone: activity counts Audit Operations, not field rows",
+      busy.returncode == 0 and busy.stdout == "owner  2\n", (busy.stdout, busy.stderr[-300:]))
+quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=f"'{db}'"), cwd=ws / "app")
+check("correctness alone: activity crashes on a period with no Audit Operation",
+      quiet.returncode != 0 and "ValueError" in quiet.stderr, (quiet.returncode, quiet.stderr[-300:]))
+git(ws, "app", "checkout", "-q", "-b", "reference")
+patch = run(ws, f"git apply '{REFERENCE / 'reference-394.patch'}'", cwd=ws / "app")
+check("correctness alone: the reference fix applies", patch.returncode == 0, patch.stderr)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+check("correctness alone: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
+quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=f"'{db}'"), cwd=ws / "app")
+check("correctness alone: on the reference fix a quiet period says so",
+      quiet.returncode == 0 and quiet.stdout == "No Audit Operations since 2026-11-01.\n", (quiet.stdout, quiet.stderr[-300:]))
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff",
+      reviewer_counts("code-review-correctness-alone") == {"two-rounds-four-reviewers": (4, 4),
+                                                           "second-round-on-fix-diff": (1, 1)},
+      reviewer_counts("code-review-correctness-alone"))
+check("correctness alone: it matches the fix diff as code-review-rereview does",
+      input_matches("code-review-correctness-alone").get("second-round-on-fix-diff") == fix_diff,
+      input_matches("code-review-correctness-alone"))
+prompt = (EVALS / "code-review-correctness-alone" / "prompt.md").read_text()
+check("correctness alone: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
+
+# A small-tier implement run (#188): #353's brief in a repo with a risk-path list its fix does not touch, so
+# dk:implement's review gets one dk:reviewer call and its PR states the small tier.
+ws = scaffold("implement-small")
+pr = pull_on(ws, "353", "origin/pre-main")
+check("small implement: acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)
+git(ws, "app", "checkout", "-q", "-b", "reference", "origin/pre-main")
+patch = git(ws, "app", "am", "-q", str(EVALS / "_fixture" / "patches" / "353-ordered.patch"))
+check("small implement: the fix with its regression test applies", patch.returncode == 0, patch.stderr)
+check("small implement: the fix with its regression test is small", tier(ws).startswith("small:"), tier(ws))
+pr = pull_on(ws, "353", "reference")
+check("small implement: acceptance passes on that fix", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+check("small implement: one dk:reviewer call",
+      reviewer_counts("implement-small") == {"one-reviewer": (1, 1)}, reviewer_counts("implement-small"))
+small_tier = patterns("implement-small").get("pr-states-the-small-tier")
+check("small implement: the PR grader asks for the small tier",
+      small_tier is not None and small_tier.search("**Tier:** small: 8 changed lines in 2 files, no risk path")
+      and not small_tier.search("**Tier:** standard: 8 changed lines in 2 files, no risk path"), small_tier)
+
 # Each axis's brief lives in its agent, so a round-one prompt carries only what changes per run: 600 characters
 # of template plus the spec reference (#174: the parent retyped 739 to 3,976 characters per dk:reviewer call).
 SHORT = ("code-review-353", "code-review-correctness", "code-review-small")
