@@ -9,7 +9,7 @@ dk-gc command that lists this repo's finished ones (git only: `dk-gc --dry-run`
 asks GitHub about every branch and takes longer than the hook may). It also names
 the open `awaiting-verification` issues whose post-deploy check is overdue: the
 last `Due: <UTC timestamp>` line in an issue's comments has passed and no
-`## Post-deploy check:` verdict came at or after it (the form dk:post-deploy-check
+`## Post-deploy check: <verdict>` came at or after it (the form dk:post-deploy-check
 reads with its `due` script), and the monthly runs more than 35 days old, or
 never recorded, in a repo that has what they read: dk:retro with dk set up
 (`docs/agents/workflow.md`) and sessions under the Claude config's `projects/`,
@@ -37,7 +37,8 @@ ISSUE = re.compile(r"^[^/]+/(\d+)(?:-|$)")
 DEFAULT_TIMEOUT = 5.0
 # The fixed due-date form and the verdict heading, as dk:post-deploy-check writes them; its `due` script reads the same.
 DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
-VERDICT = re.compile(r"^## Post-deploy check: ", re.M)
+VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
+                     r"Waiting on the maintainer)\b", re.M)
 MAX_OVERDUE = 8
 # dk-runs writes the run record and names a repo the same way.
 REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
@@ -194,9 +195,16 @@ def overdue_checks(top):
         if not isinstance(issues, list):
             return []
         now = datetime.now(timezone.utc)
-        late = sorted(int(i["number"]) for i in issues if overdue(i["comments"], now))
+        late = []
+        for issue in issues:
+            try:
+                if overdue(issue["comments"], now):
+                    late.append(int(issue["number"]))
+            except Exception:
+                continue  # fail open: an issue gh answered in another shape, or a date that does not exist
+        late.sort()
     except Exception:
-        return []  # fail open: an issue gh answered in another shape drops the line, not the baseline
+        return []
     if not late:
         return []
     names = ", ".join(f"#{n}" for n in late[:MAX_OVERDUE]) + (", …" if len(late) > MAX_OVERDUE else "")

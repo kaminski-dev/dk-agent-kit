@@ -49,14 +49,16 @@ def due(tmp, *args, listing=ISSUES):
 
 with tempfile.TemporaryDirectory() as tmp:
     code, out, err = due(tmp)
-    check("every issue: one line each, the last due line wins and a later verdict settles it", code == 0 and out == (
+    check("every issue: one line each, the last due line wins, a later verdict settles it, a progress report does not", code == 0 and out == (
         "#11 due 2020-01-01T10:00Z overdue\n"
         "#12 due 2099-01-01T00:00Z not yet due\n"
         "#13 due 2020-01-08T10:00Z verdict posted\n"
         "#14 no due line\n"
         "#15 due 2020-01-08T10:00Z overdue\n"
         "#16 due 2020-01-15T10:00Z overdue\n"
-        "#17 due 2020-01-03T00:00Z overdue\n"), (code, out, err))
+        "#17 due 2020-01-03T00:00Z overdue\n"
+        "#18 due 2020-01-08T10:00Z overdue\n"
+        "#19 due 2020-02-30T10:00Z no such date\n"), (code, out, err))
     calls = open(os.path.join(tmp, "bin", "gh.calls")).read()
     check("every issue: asks for the open awaiting-verification ones",
           "issue list --state open --label awaiting-verification" in calls, calls)
@@ -68,6 +70,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check("one issue: a date moved later is not due", (code, out) == (0, "#12 due 2099-01-01T00:00Z not yet due\n"),
           (code, out, err))
 
+    calls = open(os.path.join(tmp, "bin", "gh.calls")).read()
+    check("every issue: asks for more than one page", "--limit 1000" in calls, calls)
     code, out, err = due(tmp, listing="[]")
     check("no awaiting issue: prints nothing", (code, out) == (0, ""), (code, out, err))
     code, out, err = due(tmp, listing="nope")

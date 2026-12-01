@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Static checks on the dk:post-deploy-check skill's prose; the checks across skills are in tests/test_skills.py."""
+import ast
 import importlib.util
 import pathlib
 import re
@@ -15,8 +16,8 @@ baseline = (ROOT / "plugins/dk-guard/scripts/session-baseline.py").read_text()
 
 
 def pattern(source, name):
-    m = re.search(rf'^{name} = re\.compile\(r"(.*?)", re\.M\)$', source, re.M)
-    return m.group(1) if m else None
+    m = re.search(rf"^{name} = re\.compile\((.*?), re\.M\)$", source, re.M | re.S)
+    return ast.literal_eval("(" + m.group(1) + ")") if m else None
 
 
 # The due date's fixed form is read in three places: the skill's example, its `due` script, the session baseline (#227).
@@ -28,6 +29,13 @@ if not form or not re.fullmatch(pattern(due_script, "DUE_LINE") or "^$", form.gr
     errors.append("skills/post-deploy-check: the **Fixed form** example is not a line `due` reads")
 if not re.search(r"^## Post-deploy check: <verdict>$", text, re.M):
     errors.append("skills/post-deploy-check: the verdict comment no longer opens with the heading `due` reads")
+# `due` and the baseline count only the five verdicts, so a progress report settles no date.
+verdicts = re.findall(r"^\| \*\*([^*]+)\*\* \|", text, re.M)
+named = re.search(r"\(\?:(.*?)\)", pattern(due_script, "VERDICT") or "")
+if not named or sorted(named.group(1).split("|")) != sorted(verdicts) or len(verdicts) != 5:
+    errors.append(f"skills/post-deploy-check: `due` reads verdicts {named and named.group(1)}, the table names {verdicts}")
+if "`## Post-deploy check: progress report`, which settles no date" not in text:
+    errors.append("skills/post-deploy-check: a progress report has no heading of its own")
 
 # The schedule names the hosts that qualify and those that do not, and the comment says which path applies (#227).
 schedule = text.partition("## Due date and schedule")[2]

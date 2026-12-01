@@ -5,12 +5,14 @@
   python3 -I due <N>    issue N
 
 Run it in the checkout. The due date is the last line of the form `Due: 2026-10-21T15:40Z` (UTC, on its own line) in
-the issue's comments, so a later comment that moves it wins. A comment opening a line with `## Post-deploy check:` that
-was posted at or after that date is its verdict. Prints one line per issue:
+the issue's comments, so a later comment that moves it wins. A comment opening a line with `## Post-deploy check: `
+and one of the five verdicts, posted at or after that date, is its verdict; a progress report is none. Prints one line
+per issue:
 
   #N due <timestamp> overdue          the date passed with no verdict since: the check is to run
   #N due <timestamp> verdict posted   a verdict settled this date; a scheduled run for it does nothing
   #N due <timestamp> not yet due      the date is ahead (a run now is a progress report)
+  #N due <timestamp> no such date     the line names a day the calendar lacks; a new comment fixes it
   #N no due line                      no comment carries the form; read the date from the comments
 
 and exits 0; 2 when gh fails or answers in another shape. The session baseline (dk-guard) reads the same form for its
@@ -23,7 +25,8 @@ import sys
 from datetime import datetime, timezone
 
 DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
-VERDICT = re.compile(r"^## Post-deploy check: ", re.M)
+VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
+                     r"Waiting on the maintainer)\b", re.M)
 
 
 def die(msg):
@@ -53,7 +56,10 @@ def state(comments, now):
             due = found[-1]
     if due is None:
         return "no due line"
-    at = stamp(due, "%Y-%m-%dT%H:%MZ")
+    try:
+        at = stamp(due, "%Y-%m-%dT%H:%MZ")
+    except ValueError:
+        return f"due {due} no such date"
     if at > now:
         return f"due {due} not yet due"
     for comment in comments:
@@ -69,7 +75,7 @@ def main(argv):
         issues = [gh("issue", "view", argv[0], "--json", "number,comments")]
     else:
         issues = gh("issue", "list", "--state", "open", "--label", "awaiting-verification",
-                    "--json", "number,comments", "--limit", "100")
+                    "--json", "number,comments", "--limit", "1000")
     now = datetime.now(timezone.utc)
     try:
         lines = [f"#{int(i['number'])} {state(i['comments'], now)}" for i in issues]

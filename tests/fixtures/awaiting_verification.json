@@ -88,5 +88,29 @@
     "body": "<!-- dk-agent -->\nMoved up: the next finalize happened.\nDue: 2020-01-03T00:00Z"
    }
   ]
+ },
+ {
+  "number": 18,
+  "title": "Progress report posted after the due date",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2020-01-08T10:00Z"
+   },
+   {
+    "createdAt": "2020-01-08T11:00:00Z",
+    "body": "<!-- dk-agent -->\n## Post-deploy check: progress report\n\nWindow: 2020-01-01 to 2020-01-08 UTC"
+   }
+  ]
+ },
+ {
+  "number": 19,
+  "title": "An impossible due date",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2020-02-30T10:00Z"
+   }
+  ]
  }
 ]
