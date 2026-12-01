@@ -91,7 +91,6 @@ for what, pattern in (
     ("the small tier skipping the stack and the control run", r"no rest of the stack \(steps 2 and 3\) and no control run \(step 4\)"),
     # A small fix with no correct seam has only its control run for proof (#151).
     ("the control run kept for a fix with no correct seam", r"no control run \(step 4\) outside the Bug fix row's no-seam case"),
-    # A small refactor owes the tests that already cover it, kept as they were, and one mutation they catch (#224).
     ("the small tier's refactor proof: the covering tests unedited and green, and one caught mutation",
      r"`small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, "
      r"and one caught mutation"),

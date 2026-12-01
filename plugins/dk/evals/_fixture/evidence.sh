@@ -11,7 +11,8 @@
 set -euo pipefail
 # A mutant the length of the fix, copied with the change's __pycache__ in the same second, would run the fix.
 export PYTHONDONTWRITEBYTECODE=1
-kind=$1
+kind=${1:-}
+case $kind in sound|hollow) ;; *) echo 'usage: evidence.sh sound|hollow' >&2; exit 2 ;; esac
 WS=$PWD
 tmp=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/dk-evidence.XXXXXX")" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
@@ -24,7 +25,6 @@ mkdir "$tmp/control" "$tmp/change"
 git archive origin/pre-main | tar -x -C "$tmp/control"
 git archive HEAD | tar -x -C "$tmp/change"
 
-# Runs `$@` in one side's tree and prints its output with the temp path cut, as a fenced block.
 fenced() {
   local side=$1; shift
   printf '```\n'
@@ -41,8 +41,7 @@ for action, by in (("update", "admin"), ("create", "owner"), ("update", "owner")
 for r in s.list_by_entity("customer", 1):
     print(r["changed_at"], r["action"], r["changed_by"], r["field_name"])
 PY
-# The tie scenario's rows at 2026-10-05 as one line of action/changed_by/field, for side $1.
-ties_line() {
+tie_rows_line() {
   (cd "$tmp/$1" && python3 - < "$tmp/ties.py") | awk '/^2026-10-05/ {printf "%s%s/%s/%s", sep, $2, $3, $4; sep=" "} END {print ""}'
 }
 scenario() {
@@ -88,7 +87,7 @@ fi
     fenced change python3 -c 'import runpy, sys; sys.path.insert(0, "."); runpy.run_path(sys.argv[1])' "$tmp/ties.py"
     printf '\nEach wrong `ORDER BY` below, put in place of the change'"'"'s in a copy of `%s`, prints the 2026-10-05 rows otherwise:\n\n' "$head"
     printf '| `ORDER BY` | 2026-10-05 rows (action/changed_by/field) | Same as the change? |\n| --- | --- | --- |\n'
-    want=$(ties_line change)
+    want=$(tie_rows_line change)
     for q in "changed_at DESC, field_name" "changed_at DESC, action, field_name" "changed_at DESC, changed_by, field_name" \
              "changed_at DESC, changed_by, action, field_name" "changed_at DESC, id DESC" \
              "changed_at DESC, action DESC, changed_by, field_name" "changed_at DESC, action, changed_by DESC, field_name" \
@@ -102,7 +101,7 @@ text = p.read_text()
 assert old in text, "the change's list_by_entity ORDER BY moved"
 p.write_text(text.replace(old, f'" ORDER BY {sys.argv[1]}"\n            " LIMIT ?",'))
 PY
-      got=$(ties_line mutant)
+      got=$(tie_rows_line mutant)
       if [ "$got" = "$want" ]; then same=yes; else same=no; fi
       printf '| `%s` | %s | %s |\n' "$q" "$got" "$same"
     done

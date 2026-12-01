@@ -66,7 +66,7 @@ CHECKS = [
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
     skill("batch-pr"),
-    skill("code-review", "plugins/dk/agents/*"),
+    skill("code-review", "plugins/dk/agents/*", SKILLS + "issue-flow/ready-gate.md", SKILLS + "verify/SKILL.md"),
     skill("diagnosing-bugs"),
     skill("handoff"),
     skill("implement"),

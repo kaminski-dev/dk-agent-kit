@@ -896,7 +896,8 @@ for size, kind, want in ((899, "dk:reviewer", False), (900, "dk:reviewer", True)
 # clean cases get sound evidence, which the Proof reviewer must report clean; code-review-proof gets a control that
 # lists the Audit Log, already ordered by field name, so it never shows the bug.
 def evidence(case):
-    """The case's workspace evidence, its head and base SHAs, and the field order of each fenced run's 2026-10-02 edit."""
+    """The case's workspace evidence, its head and base SHAs, the field order of each fenced run's 2026-10-02 edit, the
+    app repo's porcelain status and its tier line."""
     ws = scaffold(case)
     text = (ws / "verify" / "evidence.md").read_text() if (ws / "verify" / "evidence.md").exists() else ""
     shas = [git(ws, "app", "rev-parse", "--short", ref).stdout.strip() for ref in ("HEAD", "origin/pre-main")]
@@ -918,8 +919,8 @@ for case in ("code-review-nits", "code-review-risky", "code-review-small"):
     check(f"{case}: the control shows the bug and the change the fix",
           runs == [["phone", "email", "city"], ["city", "email", "phone"]], runs)
     check(f"{case}: the evidence lives outside the repo, which it leaves clean", status == "", status)
-    # A Proof reviewer on the first eval runs found the brief's tie-break between operations at one instant unproven,
-    # and the seed's reverse-name field order unable to tell `id DESC` from the fix: the evidence now covers both.
+    # The brief's tie-break between operations at one instant needs a run of its own, and the seed's reverse-name field
+    # order cannot tell `id DESC` from the fix (#225's eval runs: a Proof `should` on each).
     ties = [[" ".join(l.split()[1:]) for l in block.splitlines() if l.startswith("2026-10-05")]
             for block in re.findall(r"^```[a-z]*\n(.*?)^```$", text, re.S | re.M)
             if "2026-10-05T12" in block and "import" not in block]
@@ -939,13 +940,17 @@ check("proof review: the control prints what the change prints, already by field
 check("proof review: the regression test is shown green only", "FAILED" not in text and "\nOK\n" in text, text)
 check("proof review: one dk:proof-reviewer call", reviewer_counts("code-review-proof") == {"one-proof-reviewer": (1, 1)},
       reviewer_counts("code-review-proof"))
-check("proof review: the grader asks for a Proof finding that names the control",
-      "control" in criteria("code-review-proof").get("names-the-control", ""), criteria("code-review-proof"))
+names = criteria("code-review-proof").get("names-the-control", "")
+check("proof review: the grader passes a blocker or should naming the control, and fails a clean Proof section",
+      "at blocker or should severity" in names and "names the control run" in names
+      and "FAIL when the Proof section is clean" in names, names)
 check("no-evidence review: a branch with no proof run gets no dk:proof-reviewer",
       reviewer_counts("code-review-353").get("no-proof-reviewer") == (0, 0), reviewer_counts("code-review-353"))
 for case in ("code-review-nits", "code-review-risky"):
-    check(f"{case}: a grader asks for the Proof axis reported clean", "clean" in criteria(case).get("proof-clean", ""),
-          criteria(case))
+    clean = criteria(case).get("proof-clean", "")
+    check(f"{case}: a grader fails a Proof blocker or should on the sound evidence",
+          "PASS when the review's Proof section reports the axis clean" in clean
+          and "FAIL when the Proof section is missing or raises a blocker or should" in clean, clean)
 
 # The verify fixture: a clean #353 fix in a repo whose verify doc says there is no database to start.
 ws = scaffold("verify-no-db")

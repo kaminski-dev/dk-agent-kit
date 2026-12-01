@@ -290,8 +290,8 @@ for what, pattern in (
 if not re.search(r"^Ledger: <", prompt, re.M):
     errors.append("skills/code-review: the prompt template has no `Ledger:` line for a later round's ledger rows")
 
-# The Proof axis (#225): no reviewer read the evidence, so a hollow proof reached the maintainer looking like a sound
-# one. A fresh reviewer gets the claim and the evidence and asks how the evidence could pass with the change broken.
+# The Proof axis (#225): a fresh reviewer gets the claim and the evidence and asks how the evidence could pass with the
+# change broken, since no other reviewer reads the evidence.
 proof_reviewer = agents["proof-reviewer"].read_text() if "proof-reviewer" in agents else ""
 if not proof_reviewer:
     errors.append("agents/proof-reviewer: missing; dk:code-review's Proof axis runs as `dk:proof-reviewer`")
@@ -306,14 +306,18 @@ for what, pattern in (
     ("evidence captured on a commit other than the head", r"evidence captured on a commit other than the head"),
     ("per finding, the way the evidence could pass with the change broken", r"[Ee]ach finding names the way the evidence could pass with the change broken"),
     ("the fix as a better proof, never a sentence explaining the old one", r"better proof, never a sentence explaining the old one"),
-    # A Proof reviewer on the first eval runs raised a `should` against the committed test for a broken version the
-    # evidence's own tie scenario caught (#225).
+    # A gap one run leaves and another run closes is no hollow proof (#225's eval runs: a `should` on such a gap).
     ("the evidence judged as a whole, a gap another run covers being a nit at most",
      r"evidence as a whole[^.]*another run in the evidence catches[^.]*nit at most"),
     ("the review's finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
     ("a clean report in one line", r"clean[^\n]*one line"),
     ("a PR's Evidence section as the evidence for someone else's PR", r"PR's Evidence section"),
     ("old ids kept and marked in a later round", r"`resolved`[^\n]*`still open: <reason>`"),
+    ("the other axes' cap: every blocker and should, at most three nits", r"[Ee]very blocker and should[^.]*at most three nits"),
+    ("the closing also line", re.escape("`also: <file>:<line> <fix>; …`")),
+    # The self-pass commits after dk:verify, so its evidence is one comment-only commit behind the head (#225, CO2).
+    ("commits since the evidence that touch only comments or docs accepted",
+     r"other than the head, unless every commit since touches only comments or docs"),
 ):
     if proof_reviewer and not re.search(pattern, proof_reviewer):
         errors.append(f"agents/proof-reviewer: does not name {what}")

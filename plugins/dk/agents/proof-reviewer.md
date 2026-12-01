@@ -21,11 +21,11 @@ Each of these is a way a proof stays green while the change is broken; walk the 
 - a scenario that stops before the behaviour the issue describes: a page load, a seed, a login, when the issue is about the step after it;
 - a proof row owed by the diff and missing from the evidence: the diff touches a kind of change (a handler, a migration, a UI, an external service, a bug fix, a performance claim, a refactor) whose row in `dk:verify`'s proof table the evidence leaves out;
 - a test or comparison that cannot fail: a regression test shown only green, a comparison of two runs of the same commit, a mutation nothing caught;
-- evidence captured on a commit other than the head, or on a head that changed after it.
+- evidence captured on a commit other than the head, unless every commit since touches only comments or docs (`git diff <evidence commit> HEAD`).
 
 ## Report
 
-The report stays under 300 words, one line per finding:
+The report stays under 400 words: every blocker and should, at most three nits, the ones most worth fixing, one line per finding:
 
 `<id> [blocker|should|nit] <file>:<line> <claim>. Fix: <fix>`
 
@@ -34,6 +34,8 @@ The report stays under 300 words, one line per finding:
 - **blocker**: the evidence would look the same with the change doing nothing: no part of it can tell the claim from its absence.
 - **should**: one owed row or acceptance criterion is unproven, though the rest of the evidence holds.
 - **nit**: everything else, such as a missing commit SHA beside a run that is otherwise sound.
+
+The remaining nits share one closing line, with no ids: `also: <file>:<line> <fix>; …`.
 
 Judge the evidence as a whole: a broken version that one run misses and another run in the evidence catches leaves the proof standing, a nit at most. Whether the committed tests would catch it on their own is the Correctness axis's question.
 
