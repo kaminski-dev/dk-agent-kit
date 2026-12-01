@@ -198,8 +198,10 @@ def case_push_after_a_switch_to_another_tree_runs_no_gate_and_says_so(root):
     to an existing branch would pass on a tree it does not push."""
     main, wt = make_checkout(root, "switch-away", PASS)
     git(main, "branch", "feat/broken")
+    git(main, "update-ref", "refs/remotes/origin/feat/remote", "HEAD")
     for cwd, cmd in ((main, "git switch feat/broken && git push origin HEAD"),
                      (main, f"cd {wt} && git checkout feat/broken && git push"),
+                     (main, f"cd {wt} && git checkout feat/remote && git push"),
                      (main, f"cd {wt} && git switch -c feat/other main && git push -u origin HEAD")):
         code, out, err = run(cwd, cmd)
         context = ((out or {}).get("hookSpecificOutput") or {}).get("additionalContext", "")
