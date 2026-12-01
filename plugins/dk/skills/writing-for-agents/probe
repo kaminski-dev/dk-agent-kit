@@ -22,7 +22,7 @@ to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/bu
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
-background when the bound passes 1800 s. Both sides run at once, each --concurrency sessions at a time (default 3,
+background when the bound comes within 300 s (the eval's own start and grading) of one Bash call's 1800 s. Both sides run at once, each --concurrency sessions at a time (default 3,
 at most 8). Sessions make paid model calls. A base holding commits the working tree lacks measures them too, and
 the run says so: probe against `git merge-base HEAD <base>` to measure the edit alone.
 
@@ -32,7 +32,7 @@ and ends on `verdict: <keep | no-op | not followed | no result>`:
   not followed  otherwise, fewer than half the completed sessions with the edit showed it
   no-op         otherwise, the base showed it as often as the edit side
   keep          otherwise: at least half the sessions with the edit showed it, more often than the base
-  no result     every session on a side ended in an error: rerun with --keep and read the traces
+  no result     a side has no completed session (each ended in an error): rerun with --keep and read the traces
 A session that ended in an error counts for neither side. --keep keeps the run's files and each session's trace
 (the eval's --keep-temp) and prints where they are, to see what a session did. Exit 0 after a run, 2 on bad input
 or a failed eval.
@@ -54,6 +54,7 @@ TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "TodoWrite", "Bash", "Write",
 GRANTED = ["Bash", "Write", "Edit"]
 CASES = "probe-cases"
 MAX_CONCURRENCY = 8  # the eval's own limit
+BASH_MAX, BASH_MARGIN = 1800, 300  # one Bash call's longest timeout, and the eval's start and grading beyond the bound
 
 Tally = collections.namedtuple("Tally", "shown done errored")
 
@@ -238,10 +239,11 @@ def main(argv):
     base_sha = git("-C", str(root), "rev-parse", "--verify", "--quiet", args.base + "^{commit}")
     if base_sha.returncode:
         fail(f"--base {args.base}: no such commit")
-    base_sha = base_sha.stdout.decode().strip()[:7]
+    base_full = base_sha.stdout.decode().strip()
+    base_sha = base_full[:7]
     head = git("-C", str(root), "rev-parse", "--short", "HEAD").stdout.decode().strip() or "no commit"
     dirty = " with uncommitted changes" if git("-C", str(root), "status", "--porcelain").stdout.strip() else ""
-    ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_sha}").stdout.decode().strip()
+    ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_full}").stdout.decode().strip()
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
     try:
@@ -260,8 +262,8 @@ def main(argv):
                   f"--base $(git merge-base HEAD {args.base}) measures the edit alone")
         print(f"observable: {args.observable}, read from the session record")
         print(f"{len(prompts)} prompts, {args.runs} sessions per prompt per side; timeout {args.timeout} s per session, "
-              f"at most {bound} s in all" + (", past one Bash call's 1800 s: run it in the background"
-                                             if bound > 1800 else ""), flush=True)
+              f"at most {bound} s in all" + (", too close to one Bash call's 1800 s: run it in the background"
+                                             if bound + BASH_MARGIN >= BASH_MAX else ""), flush=True)
 
         procs = {}
         for name, (argv, _) in sides.items():

@@ -5,7 +5,8 @@ The stand-in answers `claude plugin eval` the way the probe reads it: it logs it
 in a temp HOME's cwd as the eval does, and writes the --json result. A session shows the behaviour when the
 trigger text reaches it, from the plugin under test or the workspace the scaffold built, unless its prompt says
 IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first k runs only), BASEONLY only where
-the trigger does not reach, CRASH ends each session in an error, and EVALFAIL makes the eval itself fail.
+the trigger does not reach, CRASH ends each session in an error, EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's
+eval fail while the edit side's runs a minute.
 """
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
@@ -47,6 +49,11 @@ def seen(root, skip=None):
     return False
 if any("EVALFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     sys.exit("plugin eval: could not start")
+if any("BASEFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
+    if "/base/" in str(target):
+        sys.exit("plugin eval: could not start")
+    import time
+    time.sleep(60)
 cases = []
 for case in sorted(eval_dir.glob("*/case.yaml")):
     spec = json.loads(case.read_text())
@@ -249,6 +256,14 @@ check("an eval that fails: exit 2, naming the side and the eval's output, and no
 shutil.rmtree(root, ignore_errors=True)
 
 root = repo({}, EDIT)
+began = time.monotonic()
+r, calls, _ = probe(root, "--observable", OBS, prompts="BASEFAIL one\n---\ntwo\n---\nthree\n")
+check("the base side's eval fails while the edit side's runs: exit 2 at once, the edit side stopped",
+      r.returncode == 2 and "base side: claude plugin eval exited 1" in r.stderr and time.monotonic() - began < 30,
+      (r.returncode, r.stderr, time.monotonic() - began))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
 (root / "scaffold.sh").write_text('echo "$PROBE_TREE" > from-user-scaffold.txt\n')
 r, _, sessions = probe(root, "--observable", r"file:notes/out.md:^done$", "--scaffold", str(root / "scaffold.sh"))
 spec = sessions[0]["case"] if sessions else {}
@@ -264,9 +279,11 @@ root = repo({}, EDIT)
 r, calls, _ = probe(root, "--observable", OBS, cwd="plugins")
 check("run from a subdirectory: both sides hold the whole repo, keep",
       r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep") and len(calls) == 2, (r.stdout, r.stderr))
-r, _, _ = probe(root, "--observable", OBS, "--count", "4", "--runs", "3", "--timeout", "900", "--concurrency", "1")
-check("a bound past one Bash call's 1800 s says to run in the background",
-      "at most 10800 s in all, past one Bash call's 1800 s: run it in the background" in r.stdout, r.stdout)
+r, _, _ = probe(root, "--observable", OBS, "--timeout", "900")
+check("a bound of 1800 s, too close to one Bash call's 1800 s once the eval's own start counts: run in the background",
+      "at most 1800 s in all, too close to one Bash call's 1800 s: run it in the background" in r.stdout, r.stdout)
+r, _, _ = probe(root, "--observable", OBS, "--timeout", "700")
+check("a bound of 1400 s: no background note", "at most 1400 s in all\n" in r.stdout, r.stdout)
 shutil.rmtree(root, ignore_errors=True)
 
 root = repo({}, None)
