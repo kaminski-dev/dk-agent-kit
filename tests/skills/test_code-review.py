@@ -349,7 +349,6 @@ for what, pattern in (
 gate = (lib.DK / "skills" / "issue-flow" / "ready-gate.md").read_text()
 if not re.search(r"^- your proof[^\n]*no Proof \(`PF`\) blocker or should stands", gate, re.M):
     errors.append("skills/issue-flow/ready-gate.md: its proof condition does not name an open Proof (`PF`) blocker or should")
-# dk:verify writes the evidence where dk:code-review finds it.
 if not re.search(r"`\$RUN/evidence\.md`[^.]*`dk:code-review`[^.]*Proof", skills["verify"].read_text()):
     errors.append("skills/verify: step 6 does not write its evidence to `$RUN/evidence.md` for `dk:code-review`'s Proof axis")
 
