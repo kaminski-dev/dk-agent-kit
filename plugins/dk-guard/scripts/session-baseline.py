@@ -6,7 +6,12 @@ checkout, uncommitted changes, the open PR for the branch, the labels of the
 issue the branch names (`<type>/<issue>-<slug>`), the dk-pg databases
 running for that issue, and, from 5 linked worktrees on, their count and the
 dk-gc command that lists this repo's finished ones (git only: `dk-gc --dry-run`
-asks GitHub about every branch and takes longer than the hook may). Claude Code
+asks GitHub about every branch and takes longer than the hook may). It also names
+the open `awaiting-verification` issues whose post-deploy check is overdue: the
+last `Due: <UTC timestamp>` line in an issue's comments has passed and no
+`## Post-deploy check:` verdict came at or after it (the form dk:post-deploy-check
+reads with its `due` script). The list of changed files shrinks to keep the
+whole baseline inside its 15 lines. Claude Code
 adds the output to the session's context. Outside a git repo it prints
 nothing. gh and docker are asked with a short timeout and left out when they
 fail; any other error prints nothing (fails open).
@@ -17,6 +22,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 MAX_LINES = 15
 MAX_FILES = 5
@@ -25,6 +31,10 @@ MAX_CHARS = 200
 MIN_WORKTREES = 5
 ISSUE = re.compile(r"^[^/]+/(\d+)(?:-|$)")
 DEFAULT_TIMEOUT = 5.0
+# The fixed due-date form and the verdict heading, as dk:post-deploy-check writes them; its `due` script reads the same.
+DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
+VERDICT = re.compile(r"^## Post-deploy check: ", re.M)
+MAX_OVERDUE = 8
 
 
 def timeout():
@@ -63,30 +73,34 @@ def baseline(cwd):
     else:
         where = f"worktree {top} (primary: {primary})"
     head = f"{os.path.basename(primary)} · {branch} · {where}"
-    lines = changes(top)
+    status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
-    with ThreadPoolExecutor(4) as pool:
-        worktree_lines = pool.submit(worktrees, top)
-        pr_lines = pool.submit(pull_request, top, branch)
-        issue_lines = pool.submit(issue_labels, top, issue)
-        db_lines = pool.submit(databases, top, primary, issue)
-        lines += worktree_lines.result() + pr_lines.result() + issue_lines.result() + db_lines.result()
+    with ThreadPoolExecutor(5) as pool:
+        parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
+                 pool.submit(issue_labels, top, issue), pool.submit(databases, top, primary, issue),
+                 pool.submit(overdue_checks, top)]
+        rest = [line for part in parts for line in part.result()]
+    lines = changes(status, MAX_LINES - 1 - len(rest)) + rest
     # The head keeps its paths whole; titles, labels and file names are cut.
     return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines]
 
 
-def changes(top):
-    status = git(top, "status", "--porcelain")
+def changes(status, room):
+    """The uncommitted summary and up to MAX_FILES of its files, in at most `room` lines when it has to shrink."""
     if status is None:
         return []
     entries = status.splitlines()
     if not entries:
         return ["uncommitted: none"]
     lines = [f"uncommitted: {len(entries)} file{'s' if len(entries) != 1 else ''}"]
-    lines += ["  " + e for e in entries[:MAX_FILES]]
-    if len(entries) > MAX_FILES:
-        lines.append(f"  … {len(entries) - MAX_FILES} more")
+    room -= 1
+    if len(entries) <= min(MAX_FILES, room):
+        return lines + ["  " + e for e in entries]
+    shown = max(0, min(MAX_FILES, room - 1))
+    lines += ["  " + e for e in entries[:shown]]
+    if room > 0:
+        lines.append(f"  … {len(entries) - shown} more")
     return lines
 
 
@@ -143,6 +157,43 @@ def databases(top, primary, issue):
     if len(rows) > MAX_DBS:
         lines.append(f"dk-pg #{issue}: … {len(rows) - MAX_DBS} more")
     return lines
+
+
+def due_status(comments, now):
+    """(due, state) for one issue's comments: the last fixed-form due date, and whether it is overdue, settled by a
+    verdict posted at or after it, or not yet due. (None, None) without a due line."""
+    due = None
+    for comment in comments:
+        found = DUE_LINE.findall(str(comment.get("body") or ""))
+        if found:
+            due = found[-1]
+    if due is None:
+        return None, None
+    at = datetime.strptime(due, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+    if at > now:
+        return due, "not yet due"
+    for comment in comments:
+        posted = datetime.strptime(str(comment.get("createdAt")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if posted >= at and VERDICT.search(str(comment.get("body") or "")):
+            return due, "verdict posted"
+    return due, "overdue"
+
+
+def overdue_checks(top):
+    """The open awaiting-verification issues whose post-deploy check is overdue; nothing when none is or gh fails."""
+    try:
+        issues = gh_json(top, "issue", "list", "--state", "open", "--label", "awaiting-verification",
+                         "--json", "number,comments", "--limit", "50")
+        if not isinstance(issues, list):
+            return []
+        now = datetime.now(timezone.utc)
+        late = sorted(int(i["number"]) for i in issues if due_status(i["comments"], now)[1] == "overdue")
+    except Exception:
+        return []  # fail open: an issue gh answered in another shape drops the line, not the baseline
+    if not late:
+        return []
+    names = ", ".join(f"#{n}" for n in late[:MAX_OVERDUE]) + (", …" if len(late) > MAX_OVERDUE else "")
+    return [f"post-deploy checks overdue: {len(late)} ({names}); dk:post-deploy-check runs them"]
 
 
 def main():
