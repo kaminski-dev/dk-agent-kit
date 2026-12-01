@@ -82,7 +82,7 @@ else:
         ("each rule written as an INVARIANT", r"[Ee]ach rule an `INVARIANT`"),
         # The jetztbar trial's model left out a 60-second duplicate check (#141): every part points at code.
         ("true to the code: each action names its file:line and is one indivisible step in the code",
-         r"[Tt]rue to the code[^.]*`file:line`[^.]*\. One action is one indivisible step in the code"),
+         r"\*\*True to the code\.\*\*[^.]*`file:line`[^.]*\. One action is one indivisible step in the code"),
         ("a model path that does not reproduce counted as the model's mistake, named in the report",
          r"does not reproduce, the model is wrong until shown otherwise[^.]*report says what was wrong"),
         # The trial's chart had 116 states and 297 arrows (#141): the view's labelling rules, adapted from statechart.
