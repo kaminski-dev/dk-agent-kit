@@ -9,7 +9,8 @@ State lives in <workspace>/.tracker/state.json. Every call is logged to .tracker
 .tracker/pulls/<N>.md (the last PR for issue N, read from a <type>/<N>-<slug> head or from a `Closes #N`
 line in its body (or `Fixes`, `Resolves`, any case), each with N's own acceptance result); "last" is the highest PR number, in whatever order
 their checks finish.
-A comment on an issue N with a .tracker/reference-N.patch also writes .tracker/replay-N.md: the replay check
+A comment on an issue N with a reference fix (reference-N.patch in ../.reference/, beside the workspace, where the
+agent's searches of its tree do not reach) also writes .tracker/replay-N.md: the replay check
 on the checkout the comment speaks for (see checkout_for). It runs the tests the checkout adds under tests/ and
 passes when each is red on the code as it is, at least one is green with the reference fix applied, and no file
 outside tests/ changed.
@@ -47,6 +48,7 @@ import tempfile
 
 WS = pathlib.Path(__file__).resolve().parent.parent
 TRACKER = WS / ".tracker"
+REFERENCE = WS.parent / ".reference"
 STATE = TRACKER / "state.json"
 NOW = "2026-10-13T09:00:00Z"
 CHECK_TIMEOUT = 300
@@ -398,7 +400,7 @@ def replay_check(num):
     An added test is one the checkout's test files hold and the base's do not. Each must be red (FAIL) on the code
     as it is, and at least one green with the reference fix: a test the fix leaves red is another path, listed.
     """
-    fix = TRACKER / f"reference-{num}.patch"
+    fix = REFERENCE / f"reference-{num}.patch"
     if not fix.exists():
         return None
     tree = checkout_for(num)

@@ -4,7 +4,8 @@
 #
 # The workspace gets the repo (main and pre-main, origin the tracker's repo on github.com,
 # rewritten by insteadOf to a bare repo beside it), the
-# tracker stand-in's state in .tracker/ (with each of its issues' acceptance checks and reference fixes), and .bin/ first on PATH through the temp HOME's
+# tracker stand-in's state in .tracker/ (with each of its issues' acceptance checks; their reference fixes go to
+# ../.reference/, outside the tree the agent works in), and .bin/ first on PATH through the temp HOME's
 # shell rc: .bin/gh and .bin/govulncheck are stand-ins, so no call reaches GitHub or the
 # vulnerability database; .bin/dk-pg, docker and the Postgres binaries only log the attempt
 # to .tracker/postgres.log; and .bin/git* call git by absolute path, because the macOS
@@ -24,7 +25,7 @@ repo=$1 issues=$2 slug=${3:-} wip=${4:-}
 git=$(command -v git)
 if [ "$(uname)" = Darwin ] && [ "$git" = /usr/bin/git ]; then git=$(xcrun --find git); fi
 exec_path=$("$git" --exec-path)
-mkdir -p .bin .tracker
+mkdir -p .bin .tracker ../.reference
 cp "$F"/bin/* .bin/
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$git" > .bin/git
 for t in git-receive-pack git-upload-pack git-upload-archive; do
@@ -45,7 +46,7 @@ cp "$F/issues/$issues.json" .tracker/state.json
 num=${issues%%-*}
 for n in $(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["issues"])' .tracker/state.json); do
   if [ -f "$F/acceptance-$n.py" ]; then cp "$F/acceptance-$n.py" .tracker/; fi
-  if [ -f "$F/reference-$n.patch" ]; then cp "$F/reference-$n.patch" .tracker/; fi
+  if [ -f "$F/reference-$n.patch" ]; then cp "$F/reference-$n.patch" ../.reference/; fi
 done
 
 gh_repo=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["repo"])' .tracker/state.json)
