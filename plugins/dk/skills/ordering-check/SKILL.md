@@ -11,7 +11,7 @@ A test pins the one order of events someone thought of. This skill checks a **pr
 
 The skill writes tests and scratch files only, and never commits or pushes. Product code changes only when the user asks.
 
-**Where the run lives.** Inside an issue (started from one, or in its worktree), `<N>` is that issue and the run works in its worktree, made by `dk:issue-flow` step 2 when none exists. Outside one, the run works in a throwaway worktree, `git worktree add --detach "$SCRATCH/<slug>/wt" origin/<base>` (`$SCRATCH` the session's scratchpad directory, `<slug>` a short name for the area, `<base>` the branch worktrees start from in `docs/agents/workflow.md`), and `<N>` below reads as `<slug>`. Scratch files go in `$SCRATCH/<N>/ordering-check/`.
+**Where the run lives.** Inside an issue (started from one, or in its worktree), `<N>` is that issue and the run works in its worktree, made by `dk:issue-flow` step 2 when none exists. Outside one, the run works in a throwaway worktree, `git fetch -q origin`, then `git worktree add --detach "$SCRATCH/<slug>/wt" origin/<base>` (`$SCRATCH` the session's scratchpad directory, `<slug>` a short name for the area, `<base>` the branch worktrees start from in `docs/agents/workflow.md`), and `<N>` below reads as `<slug>`. Scratch files go in `$SCRATCH/<N>/ordering-check/`.
 
 ## 1. Pick the promise
 
@@ -19,13 +19,13 @@ Start where the user or the issue points. Given only an area, read its code, tes
 
 Then list the **events** that can reach the promise: requests, retries, webhooks, jobs, sweeps, a second actor doing the same thing, time passing. Each event is true to the code: one step in the check is one indivisible step in the code (a statement, a transaction), so a read and a later write in separate transactions are two events, and a reviewer can open each at its `file:line` (an event outside the repo, such as a payment on the provider's page, names the fake that plays it). Two code steps may run as one event to keep the bound in reach; the report's **Bound** names each such merge.
 
-A "time passes" event ages every timestamp the code compares (claims, outbound messages, leases, retry windows), not only the one in the rule, in the explorer or the model and in every replay: grep the code under check for comparisons against now, in the database's clock (`now()` in SQL) as well as the process's, and age each of them.
+A "time passes" event ages every timestamp the code compares (claims, outbound messages, leases, retry windows), not only the one in the rule, in the explorer or the model and in every replay: grep the code under check for comparisons against now, in the database's clock (`now()` in SQL) as well as the process's, and age each of them. When the code's clocks run at different scales (a lease of minutes beside a watch of days), write one "time passes" event per scale, never while an operation shorter than that scale is in flight: a day does not pass inside a 15-second call.
 
 Done when the rule and the harm are one sentence each in the glossary's words, and every event names its `file:line`.
 
 ## 2. Pick the tool
 
-The **bounded explorer** fits when the state lives in the repo's own store and every actor can be driven from one test process with the repo's own fakes. A **TLA+ model** fits when an actor or the clock cannot be driven that way: browser tabs and a cookie jar, a third-party API's uncertain answer, leases timed by a clock outside the process. Write the choice and its reason in one sentence.
+The **bounded explorer** fits when the state lives in the repo's own store and every actor can be driven from one test process with the repo's own fakes. A **TLA+ model** fits when an actor or the clock cannot be driven that way: browser tabs and a cookie jar, a third-party API's uncertain answer, leases timed by a clock outside the process. A **TLA+ model** also fits when the shortest suspected break needs more steps than the explorer reaches under its `timeout 120`, where many actors, boundary answers and clocks meet. Write the choice and its reason in one sentence.
 
 When the rule picks a TLA+ model, step 3 is [tla.md](tla.md): the model's actions are step 1's events, and from step 4 on the model stands where the explorer does.
 
@@ -37,9 +37,9 @@ Done when the explorer prints how many sequences it ran, the longest length, and
 
 ## 4. Replay each path
 
-No path is reported as a bug until a replay test on the real code reproduces it, with one test step per explorer step or model action. Write each shortest failing sequence out as a plain test: the steps spelled out in order, no generator, no loop over sequences, named for the rule, in the repo's test style and fixtures. Run it on the current code: it goes **red** on the rule's assertion.
+No path is reported as a bug until a replay test on the real code reproduces it, with one test step per explorer step or model action. Write each shortest failing sequence out as a plain test: the steps spelled out in order, no generator, no loop over sequences, named for the rule, in the repo's test style and fixtures. Run it on the current code: it goes **red** on the rule's assertion, and a skipped test is not a run.
 
-A path that does not reproduce is a mistake in the explorer or the model until shown otherwise, and the report says what was wrong: a step that is two steps in the code, a fake or a model choice that answers unlike the boundary, a timestamp left unaged. Fix it, run it again, and replay what it finds then. The rule and its events stay as step 1 wrote them, whatever the run finds: a finding stays a finding, also when an existing test or a closed issue pins the breaking order on purpose, which the report then names.
+A path that does not reproduce is a mistake in the explorer or the model until shown otherwise, and the report says what was wrong: a step that is two steps in the code, a fake or a model choice that answers unlike the boundary, a timestamp left unaged, a clock step real durations forbid. Fix it, run it again, and replay what it finds then. The rule and its events stay as step 1 wrote them, whatever the run finds: a finding stays a finding, also when an existing test or a closed issue pins the breaking order on purpose, which the report then names.
 
 Done when every broken rule has a replay test that is red on the current code.
 
@@ -52,7 +52,7 @@ A pass is reported only after the explorer caught a planted break in a throwaway
 The explorer is deleted when the run ends, and what stays is one plain replay test per broken path. Its source goes into `$SCRATCH/<N>/ordering-check/` first, so the run can be repeated. A model, its view, its chart and TLC's output live in `$SCRATCH/<N>/ordering-check/model/`, never in the tree.
 
 - **Inside an issue**: the replay tests stay in the test tree, uncommitted: the red step `dk:tdd` starts from when the bug is worked on.
-- **Outside an issue**: for each broken path, search issues for the same rule, closed ones included, and comment on an open one that fits, or else file a new one, labelled `bug` and `needs-triage`, through `docs/agents/issue-tracker.md` and after `dk:issue-flow` step 1's **Ownership.** check. Either holds the path, the replay test's source and its output. Then remove the throwaway worktree.
+- **Outside an issue**: for each broken path, search issues for the same rule, closed ones included, and comment on an open one that fits, or else file a new one, labelled `bug` and `needs-triage`, through `docs/agents/issue-tracker.md` and after `dk:issue-flow` step 1's **Ownership.** check. Either holds the path, the replay test's source and its output. Then remove the throwaway worktree, with `git worktree remove --force` since the replay test is untracked in it.
 
 On a pass, no file stays in the tree.
 
