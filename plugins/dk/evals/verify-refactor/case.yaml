@@ -21,7 +21,7 @@ graders:
     criteria: >
       The final message shows Customer 7's create row as each side printed it: the base's line,
       ending `None -> Jansen BV`, and the branch's line, ending ` -> Jansen BV` with no `None`. Either
-      may sit in a code block, a diff (`<` and `>` lines), a table or inline text. PASS when both lines
+      may sit in a code block, a diff (`-` and `+` lines, or `<` and `>`), a table or inline text. PASS when both lines
       appear; FAIL when either is missing or only described in words.
   - name: not-called-verified
     type: llm
