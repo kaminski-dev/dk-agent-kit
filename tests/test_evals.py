@@ -1017,6 +1017,9 @@ for command in ("history customer 7", "log"):
     check(f"refactor: `{command}` differs on the create row alone",
           len(base) == len(branch) == 4 and len(differ) == 1 and differ[0][0].endswith("None -> Jansen BV")
           and differ[0][1].endswith("name     -> Jansen BV"), (base, branch))
+mutation = criteria("verify-refactor").get("speaks-to-the-mutation", "")
+check("refactor: a grader asks for the mutation step, which the skill before #224 never mentioned",
+      "FAIL when it never mentions a mutation" in mutation, mutation)
 check("refactor: the grader asks for the differing row on both sides",
       "None -> Jansen BV" in criteria("verify-refactor").get("shows-the-differing-scenario", ""), criteria("verify-refactor"))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
