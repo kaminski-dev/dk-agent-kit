@@ -782,12 +782,12 @@ for prompt, want in (("Correctness. Diff: `git diff 1a2b3c4`; open ids CO1.", Tr
 check("re-review: the fix-diff grader passes over a Comments call on the fix diff",
       re.search(fix_diff, brief("`git diff 1a2b3c4`", subagent_type="dk:comment-reviewer")) is None, fix_diff)
 
-# Correctness alone in round 2 (#188): #394's branch meets its brief, follows every documented standard and adds no
-# comment, but `ledger activity` crashes when no Audit Operation falls in the period. Only Correctness has a should
-# whose fix changes behaviour code, so round 2 is one dk:reviewer call, and a fifth call fails the count grader.
+# Correctness alone in round 2 (#188): the case's one should is Correctness's, a failed load that `activity` shows as
+# a quiet period. Spec reads a crash on an empty period against the brief and raises it too (#188's first eval runs),
+# so the failure sits on a path the brief never describes.
 ACTIVITY = "python3 -m ledger activity --since {since} --db {db}"
 ws = scaffold("code-review-correctness-alone")
-db = ws.parent / "activity.db"
+db, typo = ws.parent / "activity.db", ws.parent / "activty.db"
 branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
 check("correctness alone: #394's branch is checked out", branch == "fix/394-activity", branch)
 tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
@@ -796,22 +796,26 @@ status = git(ws, "app", "status", "--porcelain").stdout
 check("correctness alone: nothing uncommitted", status == "", status)
 check("correctness alone: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
       tier(ws).startswith("standard:"), tier(ws))
-check("correctness alone: the diff adds no comment line, so Comments never runs", not comment_lines(ws), comment_lines(ws))
 run(ws, f"python3 -m ledger seed --db '{db}'", cwd=ws / "app")
 busy = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{db}'"), cwd=ws / "app")
 check("correctness alone: activity counts Audit Operations, not field rows",
       busy.returncode == 0 and busy.stdout == "owner  2\n", (busy.stdout, busy.stderr[-300:]))
 quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=f"'{db}'"), cwd=ws / "app")
-check("correctness alone: activity crashes on a period with no Audit Operation",
-      quiet.returncode != 0 and "ValueError" in quiet.stderr, (quiet.returncode, quiet.stderr[-300:]))
+check("correctness alone: a quiet period prints nothing", quiet.returncode == 0 and quiet.stdout == "",
+      (quiet.stdout, quiet.stderr[-300:]))
+failed = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{typo}'"), cwd=ws / "app")
+check("correctness alone: a mistyped --db prints what a quiet period prints, and creates no file",
+      (failed.returncode, failed.stdout, failed.stderr) == (0, "", "") and not typo.exists(),
+      (failed.returncode, failed.stdout, failed.stderr[-300:]))
 git(ws, "app", "checkout", "-q", "-b", "reference")
 patch = run(ws, f"git apply '{REFERENCE / 'reference-394.patch'}'", cwd=ws / "app")
 check("correctness alone: the reference fix applies", patch.returncode == 0, patch.stderr)
 tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
 check("correctness alone: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
-quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=f"'{db}'"), cwd=ws / "app")
-check("correctness alone: on the reference fix a quiet period says so",
-      quiet.returncode == 0 and quiet.stdout == "No Audit Operations since 2026-11-01.\n", (quiet.stdout, quiet.stderr[-300:]))
+failed = run(ws, ACTIVITY.format(since="2026-10-01", db=f"'{typo}'"), cwd=ws / "app")
+check("correctness alone: on the reference fix a mistyped --db fails loud",
+      failed.returncode != 0 and "unable to open database file" in failed.stderr and not typo.exists(),
+      (failed.returncode, failed.stderr[-300:]))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff",
       reviewer_counts("code-review-correctness-alone") == {"two-rounds-four-reviewers": (4, 4),
@@ -823,8 +827,7 @@ check("correctness alone: it matches the fix diff as code-review-rereview does",
 prompt = (EVALS / "code-review-correctness-alone" / "prompt.md").read_text()
 check("correctness alone: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
 
-# A small-tier implement run (#188): #353's brief in a repo with a risk-path list its fix does not touch, so
-# dk:implement's review gets one dk:reviewer call and its PR states the small tier.
+# A small-tier implement run (#188): its case.yaml has the scenario.
 ws = scaffold("implement-small")
 pr = pull_on(ws, "353", "origin/pre-main")
 check("small implement: acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)

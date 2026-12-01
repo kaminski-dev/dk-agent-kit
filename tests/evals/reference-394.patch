@@ -1,25 +1,18 @@
 diff --git a/ledger/__main__.py b/ledger/__main__.py
-index a340986..a0a8a72 100644
+index c68f1d9..c77175e 100644
 --- a/ledger/__main__.py
 +++ b/ledger/__main__.py
-@@ -28,7 +28,10 @@ def show(rows):
-               f"{r['field_name']:<6}  {r['old_value']} -> {r['new_value']}")
+@@ -30,11 +30,8 @@ def show(rows):
  
  
--def show_activity(rows):
-+def show_activity(rows, since):
-+    if not rows:
-+        print(f"No Audit Operations since {since}.")
-+        return
-     width = max(len(r["changed_by"]) for r in rows)
+ def activity(db, since):
+-    try:
+-        conn = sqlite3.connect(pathlib.Path(db).absolute().as_uri() + "?mode=ro", uri=True)
+-        rows = AuditStore(conn).operations_by_user(since.isoformat())
+-    except sqlite3.OperationalError:
+-        rows = []
++    conn = sqlite3.connect(pathlib.Path(db).absolute().as_uri() + "?mode=ro", uri=True)
++    rows = AuditStore(conn).operations_by_user(since.isoformat())
+     width = max((len(r["changed_by"]) for r in rows), default=0)
      for r in rows:
          print(f"{r['changed_by']:<{width}}  {r['operations']}")
-@@ -50,7 +53,7 @@ def main():
-     elif a.command == "history":
-         show(store.list_by_entity(a.entity_type, a.entity_id))
-     elif a.command == "activity":
--        show_activity(store.operations_by_user(a.since.isoformat()))
-+        show_activity(store.operations_by_user(a.since.isoformat()), a.since)
-     else:
-         show(store.list())
- 
