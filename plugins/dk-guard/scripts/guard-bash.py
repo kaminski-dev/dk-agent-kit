@@ -251,6 +251,7 @@ class Segment:
         self.literals = set()  # the words that match LITERAL as written
         self.modifier_names = []  # `$name:x`, x a zsh modifier, unquoted or double-quoted
         self.heredoc_backticks = []  # the backtick substitutions in the body of its unquoted here-docs
+        self.heredoc_bodies = []  # the text of its here-doc bodies, as written
         self.defines = None  # the function name when the segment is `f()`, `f ()` or `function f`
         self.loop_last = None  # for a one-line `for x (a b) cmd` header, the last segment of the sublist it repeats
         self.inside = frozenset()  # the ids of the subshells and compound commands it runs in
@@ -498,6 +499,7 @@ class Splitter:
                 if (line.lstrip("\t") if strip_tabs else line) == delim:
                     break
                 lines.append(line)
+            seg.heredoc_bodies.append("\n".join(lines))
             if expands:
                 body, subs = Splitter("\n".join(lines), self.shell, True, self.depth + 1), []
                 body.double([], subs, None)
@@ -1320,6 +1322,46 @@ def gh_findings(tokens):
     return []
 
 
+# A side-finding issue names the fold-in test it failed (dk:issue-flow step 3), or that the session stopped folding in.
+FOLD_IN_TESTS = ("same surface", "known cause", "same proof", "no decision owed", "near compaction")
+# the agent marker, the visible note before it, or a one-line `> *…*` note, ahead of the body's first paragraph
+LEAD_NOTE = re.compile(r"\s*(?:<!-- dk-agent -->|> \[!NOTE\](?:\n>[^\n]*)*|> \*[^\n]*\*)[ \t]*(?:\n|$)")
+SIDE_FINDING = re.compile(r"\s*Found while working on #\d+", re.I)
+NOT_FOLDED_IN = re.compile(r"^[ \t]*Not folded in:[ \t]*(?:" + "|".join(FOLD_IN_TESTS) + r")\b", re.I | re.M)
+UNNAMED_TEST = ("deny", "This issue opens with `Found while working on #N` but does not say why the finding was not "
+                "folded in. Add a line `Not folded in: <test>: <why>`, where <test> is the fold-in test it failed, "
+                "named as in dk:issue-flow step 3 (`same surface`, `known cause`, `same proof` or `no decision owed`), "
+                "or `near compaction` when the session stopped folding in, and <why> is free text.")
+
+
+def issue_bodies(words):
+    """The bodies a `gh issue create` carries in its --body or -b, or None for another command."""
+    args = gh_args(words) or []
+    if args[:2] != ["issue", "create"]:
+        return None
+    bodies, it = [], iter(args[2:])
+    for w in it:
+        if w in ("--body", "-b"):
+            bodies.append(next(it, ""))
+        elif w.startswith(("--body=", "-b")) and not w.startswith("--body-"):
+            bodies.append(w.partition("=")[2] if w.startswith("--") else w[2:])
+    return bodies
+
+
+def side_finding_words(segs):
+    """A `gh issue create` whose body, a here-doc of the call or its --body, opens with `Found while working on #N`
+    and names no fold-in test. A body in a file the call does not write is not read."""
+    carried = [issue_bodies(command(seg)[1]) for seg in segs]
+    if all(bodies is None for bodies in carried):
+        return []
+    bodies = [b for found in carried if found for b in found] + [b for seg in segs for b in seg.heredoc_bodies]
+    for body in bodies:
+        note = LEAD_NOTE.match(body)
+        if SIDE_FINDING.match(body, note.end() if note else 0) and not NOT_FOLDED_IN.search(body):
+            return [UNNAMED_TEST]
+    return []
+
+
 def postgres_words(segs):
     return next(filter(None, (postgres_findings(w) for _, w in map(command, segs) if is_docker(w))), [])
 
@@ -2094,7 +2136,8 @@ def decide(cmd, cwd, background=False):
         findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
-            + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs)
+            + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
+            + side_finding_words(segs)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]

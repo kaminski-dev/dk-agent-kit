@@ -403,6 +403,9 @@ for what, pattern in (
      r"Unstarted: not #N nor a ticket taken along with it, no open or merged PR[^\n]*--search \"<n>\" --limit 1000[^\n]*"
      r"`/<n>-` branch[^\n]*closes or refs #<n>: `Closes`, `Fixes`, `Resolves`, `Refs`[^\n]*no worktree"),
     ("a new issue only when no open issue has the surface", r"With none[^\n]*`needs-triage`[^\n]*`Found while working on #N`"),
+    ("the line naming the fold-in test a new issue failed, which the guard checks (#205)",
+     r"With none[^\n]*`Not folded in: <test>: <why>`[^\n]*`same surface`, `known cause`, `same proof` or `no decision owed`"
+     r"[^\n]*`near compaction`[^\n]*guard denies"),
     ("one issue for the rest of a surface near compaction", r"\*\*Near compaction\*\*[^\n]*one issue"),
     ("each item named by number and content", r"\*\*Name each item by number and content\.\*\*"),
 ):
