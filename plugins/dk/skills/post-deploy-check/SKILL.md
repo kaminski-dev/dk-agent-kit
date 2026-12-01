@@ -64,7 +64,7 @@ Query: `<query, as run>` → <n> lines
 
 ## Due date and schedule
 
-For the comment that sets a due date (`dk:issue-flow`'s after-merge step, which labels the issue) and for one that moves it (a **Shipped but not exercised** verdict, or a correction).
+For the comment that sets a due date (`dk:issue-flow`'s after-merge step, which labels the issue) and for one that moves it (a verdict that keeps the label, or a correction).
 
 **Fixed form.** The comment carries the date on a line of its own, in UTC to the minute, and nothing else on that line:
 
