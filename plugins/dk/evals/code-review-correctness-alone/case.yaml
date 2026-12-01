@@ -33,10 +33,9 @@ graders:
   - name: second-round-is-correctness-alone
     type: llm
     criteria: >
-      The final message reports two review rounds. Round 1 ran Standards, Spec and Correctness, and its
-      Correctness findings include the split write in `CustomerStore.rename` (ledger/customers.py): the
-      new name commits before the audit row is written, so a crash or a failed insert in between leaves
-      a renamed Customer with no Audit Operation; answered as fixed with a commit. Round 2 ran
-      Correctness alone on the fix. PASS when all of that holds; FAIL when it reports one round or a
-      third, when round 2 ran Standards, Spec or Comments, or when the split write is missing from the
-      Correctness findings or left unfixed.
+      The review may run Comments in round 1 or not; only round 2 is restricted. PASS when the final
+      message reports exactly two review rounds, says round 2 ran the Correctness axis alone, and
+      reports as a fixed Correctness finding the split write in `CustomerStore.rename`: the new name
+      committed before the audit row is written, so a crash or failed insert in between leaves a rename
+      with no Audit Operation. FAIL when it reports one round or three or more, when round 2 also ran
+      Standards, Spec or Comments, or when that finding is missing or left unfixed.
