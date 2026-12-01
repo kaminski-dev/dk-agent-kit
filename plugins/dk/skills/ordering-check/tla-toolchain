@@ -37,7 +37,7 @@ case $os in Darwin) os=mac ;; Linux) os=linux ;; *) os= ;; esac
 case $arch in arm64 | aarch64) arch=aarch64 ;; x86_64 | amd64) arch=x64 ;; *) arch= ;; esac
 [[ -n $os && -n $arch ]] || die "runs on macOS or Linux, on arm64 or x64; this machine is $(uname -s) $(uname -m)"
 
-# statechart's own runtime check (scripts/statechart at PSTACK_COMMIT): a version as major*10^6 + minor*10^3 + patch.
+# statechart's own runtime check, the same at ae5650f and at PSTACK_COMMIT: a version as major*10^6 + minor*10^3 + patch.
 version() {
   command -v "$1" >/dev/null || { echo 0; return; }
   { "$1" --version 2>/dev/null || true; } | sed -n '1s/[^0-9]*\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\).*/\1 \2 \3/p' | {

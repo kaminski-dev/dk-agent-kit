@@ -16,7 +16,7 @@ It prints `TLA2TOOLS`, `JAVA` and `STATECHART`, one per line, which each Bash ca
 
 ## Write the model
 
-- **True to the code.** One action per step-1 event, named for it in the code's words, with a comment naming its `file:line` (or the fake that plays it); each variable is a value the code stores or a boundary holds, named as the repo names it, with its `file:line`. One action is one indivisible step in the code: a statement, a transaction. A merge step 1 made stays one action, and the report's **Bound** names it.
+- **True to the code.** One action per step-1 event, merges as step 1 made them, named for it in the code's words, with a comment naming its `file:line` (or the fake that plays it); each variable is a value the code stores or a boundary holds, named as the repo names it, with its `file:line`.
 - **Each rule an `INVARIANT`** in the `.cfg`, as step 1 wrote it. When the model has no variable the rule reads, add the variable.
 - **`Next` is a disjunction of the actions** (`Start(t) \/ Pay(t) \/ Sweep`), so TLC names each step by its action. A correct end state with no step out breaks `NoDeadlock`: add a `Done` action true only in the end states, `UNCHANGED vars`.
 - **An uncertain answer is a choice.** Where a boundary can answer in more than one way (it acted and then timed out, it failed, it succeeded), the action offers each with `\/`, so TLC tries every answer.
@@ -28,13 +28,13 @@ It prints `TLA2TOOLS`, `JAVA` and `STATECHART`, one per line, which each Bash ca
 timeout 300 "$STATECHART" <Name>.tla --out out-1
 ```
 
-statechart reads the `.cfg` beside the `.tla`; `--config FILE` names another. Add `--view view.ts` when a chart may go in. The `--out` folder must be new, so each run takes the next number. Exit 0 means every rule holds, 1 that a rule breaks; both write `report.md`, `tlc.out` and, when it fits, `chart.mmd`. Exit 2 is an error in the model or the run: read `tlc.out`, fix and run again. A run the timeout ends means the model is too big: lower the caps.
+statechart reads the `.cfg` beside the `.tla`; `--config FILE` names another. Add `--view view.ts` when a chart may go in. The `--out` folder must be new, so each run takes the next number. Exit 0 means every rule holds, 1 that a rule breaks; both write `report.md`, `tlc.out` and, when it fits, `chart.mmd`. Exit 2 is an error in the model or the run: read `tlc.out`, fix and run again. A run the timeout ends means the model is too big: lower the caps. Where `timeout` is missing, the `perl` bound from SKILL.md step 3 stands in, with 300 seconds.
 
 `report.md` is pstack's report: TLC's state count, then the shortest path per broken rule as numbered states, each step named by its action, then the rules that hold and the rules not checked. After the first break, each later run stops at 100,000 states, and the rules it did not reach are listed as not checked: run again with a `.cfg` that leaves out the broken rules, and the report's **Bound** gives the state count of both runs. A rule still not checked can hold or break: the report says it was not checked, never that it holds. Each state in a path is a dump of the variables, or the view's labels: rewrite each path in the code's words for the report's **Paths**.
 
 ## Replay a model path
 
-A path is one fixed order, so its replay drives each actor in turn on the real code, one test step per action, as SKILL.md step 4 says, pausing a call between its own steps in a wrapper around its store or fake as step 3 does: two browser tabs are two clients sharing one cookie jar, called in the path's order; a boundary's uncertain answer is its fake answering as the path chose; a "time passes" action ages every timestamp step 1's grep found. When a path does not reproduce, the model is wrong until shown otherwise: find the action that is two steps in the code, the choice the boundary never makes, the timestamp left unaged; fix the model, run it again, and the report says what was wrong.
+A path is one fixed order, so its replay drives each actor in turn on the real code, one test step per action, as SKILL.md step 4 says, pausing a call between its own steps in a wrapper around its store or fake as step 3 does: two browser tabs are two clients sharing one cookie jar, called in the path's order; a boundary's uncertain answer is its fake answering as the path chose; a "time passes" action ages every timestamp step 1's grep found.
 
 ## The chart
 
