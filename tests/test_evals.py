@@ -843,7 +843,8 @@ check("correctness alone: exactly four dk:reviewer calls, one of them on the fix
       reviewer_counts("code-review-correctness-alone"))
 alone = input_matches("code-review-correctness-alone").get("second-round-axis-is-correctness", "(?!)")
 for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
-                   ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False)):
+                   ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
+                   ("Correctness, ids CO.\nAxis: Spec, ids SP.", False)):
     got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff 1a2b3c4`", subagent_type="dk:reviewer")) is not None
     check(f"correctness alone: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
           got == want, alone)
