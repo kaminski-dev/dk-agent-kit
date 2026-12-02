@@ -301,17 +301,53 @@ check("a base the working tree contains: no note", r.returncode == 0 and "note:"
 shutil.rmtree(root, ignore_errors=True)
 
 root = repo({}, EDIT)
-for args, prompts, what in [(["--observable", "Bash:(?i)git commit"], None, "an inline regex flag, which the eval's JS regex rejects"),
-                            (["--observable", "git commit"], None, "an observable with no tool or file"),
-                            (["--observable", "Bash:(unclosed"], None, "a regex that does not compile"),
-                            (["--observable", OBS], "one\n---\ntwo\n", "fewer prompts than --count"),
-                            (["--observable", OBS, "--base", "no-such-ref"], None, "a base ref that does not resolve"),
-                            (["--observable", "bash:git commit"], None, "a tool name the sessions do not have"),
-                            (["--observable", OBS, "--concurrency", "9"], None, "--concurrency past the eval's 8")]:
+for args, prompts, problem, what in [
+        (["--observable", "Bash:(?i)git commit"], PROMPTS, "takes no inline flags", "an inline regex flag, which the eval's JS regex rejects"),
+        (["--observable", "git commit"], PROMPTS, "give TOOL:REGEX or file:PATH:REGEX", "an observable with no tool or file"),
+        (["--observable", "file:README.md"], PROMPTS, "give TOOL:REGEX or file:PATH:REGEX", "a file observable with no regex"),
+        (["--observable", "Bash:(unclosed"], PROMPTS, "missing ), unterminated subpattern", "a regex that does not compile"),
+        (["--observable", OBS], "one\n---\ntwo\n", "fewer than --count 3", "fewer prompts than --count"),
+        (["--observable", OBS, "--base", "no-such-ref"], PROMPTS, "--base no-such-ref: no such commit", "a base ref that does not resolve"),
+        (["--observable", "bash:git commit"], PROMPTS, "the sessions have no tool 'bash'", "a tool name the sessions do not have"),
+        (["--observable", OBS, "--concurrency", "9"], PROMPTS, "--concurrency takes at most 8", "--concurrency past the eval's 8")]:
     r, calls, _ = probe(root, *args, prompts=prompts)
     check(f"{what}: exit 2, the probe names the problem, no eval run",
-          r.returncode == 2 and not calls and r.stderr.startswith("probe: "),
+          r.returncode == 2 and not calls and r.stderr.startswith("probe: ") and problem in r.stderr,
           (r.returncode, r.stdout, r.stderr, calls))
+for obs, what in [(r"Bash:\(?git commit", "an escaped parenthesis before ?"), (r"Bash:[(?i]git commit", "(?i inside a class"),
+                  (r"Bash:(?<cmd>git) commit \k<cmd>", "a JavaScript named group and its backreference")]:
+    r, calls, sessions = probe(root, "--observable", obs, prompts=PROMPTS)
+    check(f"{what}: a JavaScript regex the eval takes, passed on unchanged",
+          r.returncode == 0 and sessions and sessions[0]["case"]["graders"][0]["input_match"] == obs.split(":", 1)[1],
+          (r.returncode, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+# The base side reads the commit's tree as git stores it: export-ignore and export-subst, which git archive applies,
+# would leave an unchanged checkout with two different sides.
+root = repo({".gitattributes": "AGENTS.md export-ignore\nVERSION export-subst\n", "AGENTS.md": f"# Repo\n\n{TRIGGER}\n",
+             "VERSION": "$Format:%H$\n"}, None)
+r, _, sessions = probe(root, "--observable", OBS)
+check("an unchanged checkout whose AGENTS.md is export-ignore: both sides carry it, no-op",
+      r.returncode == 0 and rows(r.stdout).get("All", [])[2:] == ["6/6", "6/6", "no-op"] and
+      all("AGENTS.md" in s["files"] for s in sessions), (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+# A submodule's gitlink is a directory in the working tree and nothing in the stored tree: both sides leave it out.
+root = repo({}, EDIT)
+sub = root / "sub-origin"
+env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
+ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+subprocess.run(["git", "init", "-q", str(sub)], env=env, check=True)
+(sub / "lib.txt").write_text("lib\n")
+subprocess.run(["git", "-C", str(sub), "add", "-A"], env=env, check=True)
+subprocess.run(["git", *ident, "-C", str(sub), "commit", "-qm", "lib"], env=env, check=True)
+subprocess.run(["git", "-c", "protocol.file.allow=always", *ident, "submodule", "add", "-q", str(sub), "vendor/lib"],
+               cwd=root / "repo", env=env, check=True)
+subprocess.run(["git", *ident, "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib"], cwd=root / "repo",
+               env=env, check=True)
+r, _, sessions = probe(root, "--observable", OBS)
+check("a checkout with an initialized submodule: the run completes, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))
 shutil.rmtree(root, ignore_errors=True)
 
 if failures:
