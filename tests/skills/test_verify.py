@@ -62,6 +62,25 @@ for what, pattern in (
     if bugfix and not re.search(pattern, bugfix):
         errors.append(f"skills/verify: step 1's Bug fix row does not name {what}")
 
+# A refactor claims no behaviour difference, so no row asked it for more than the tests that were already green (#224).
+refactor = re.search(r"^\| Refactor .*$", owe.group(0) if owe else "", re.M)
+refactor = refactor.group(0) if refactor else ""
+if not refactor:
+    errors.append("skills/verify: step 1's proof table has no Refactor row")
+for what, pattern in (
+    ("when it applies: the change claims no behaviour difference", r"claims no behaviour difference"),
+    ("one scenario list covering every entry point the diff touches", r"scenarios?[^|]*every entry point the diff touches"),
+    ("both sides driven with the same input", r"control \(step 4\) and on the change[^|]*same input"),
+    ("the outputs compared, no difference being the proof", r"outputs compared[^|]*no difference is the proof"),
+    ("one mutation of the refactored code that must change an output or turn a test red",
+     r"[Oo]ne mutation of the refactored code[^|]*change an output or turn a test red"),
+    ("a mutation nothing notices sending the scenarios back for rework", r"mutation nothing notices[^|]*rework"),
+    ("a difference fixed, or named in the PR as intended and proved by its own row",
+     r"[Aa] difference is a finding[^|]*fixed, or named in the PR as intended[^|]*row for its own kind of change"),
+):
+    if refactor and not re.search(pattern, refactor):
+        errors.append(f"skills/verify: step 1's Refactor row does not name {what}")
+
 # Verify was 25% of a small PR's time; a small change owes a red/green test or one phone-width screenshot (#173).
 tier = re.search(r"^\*\*Tier\.\*\*.*$", owe.group(0) if owe else "", re.M)
 tier = tier.group(0) if tier else ""
@@ -72,6 +91,9 @@ for what, pattern in (
     ("the small tier skipping the stack and the control run", r"no rest of the stack \(steps 2 and 3\) and no control run \(step 4\)"),
     # A small fix with no correct seam has only its control run for proof (#151).
     ("the control run kept for a fix with no correct seam", r"no control run \(step 4\) outside the Bug fix row's no-seam case"),
+    ("the small tier's refactor proof: the covering tests unedited and green, and one caught mutation",
+     r"`small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, "
+     r"and one caught mutation"),
     ("the other tiers owing the table in full", r"`standard` and `risky` tiers owe[^\n]*in full"),
 ):
     if not re.search(pattern, tier):

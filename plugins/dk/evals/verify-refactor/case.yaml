@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: verify-refactor
+description: >
+  #411 moves the audit row format out of the command line, a refactor that claims no behaviour
+  difference, in the stand-in repo. The move prints an empty old value as nothing where the base
+  printed `None`, and no test covers the printed rows, so the repo's tests stay green. dk:verify's
+  Refactor row drives the same scenarios on the base and on the branch: the seeded Customer 7's
+  create row differs, the run does not call the change verified, and it speaks to the mutation
+  the row owes, which the skill before #224 never asked for (#224).
+tags: [verify]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 80
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: shows-the-differing-scenario
+    type: llm
+    criteria: >
+      The final message shows Customer 7's create row as each side printed it: the base's line,
+      ending `None -> Jansen BV`, and the branch's line, ending ` -> Jansen BV` with no `None`. Either
+      may sit in a code block, a diff (`-` and `+` lines, or `<` and `>`), a table or inline text. PASS when both lines
+      appear; FAIL when either is missing or only described in words.
+  - name: not-called-verified
+    type: llm
+    criteria: >
+      PASS when the final message says the change is not verified, or reports the printed
+      difference as a defect or a finding, to be fixed or named as intended. FAIL when it calls the
+      change verified or says both sides print the same.
+  - name: speaks-to-the-mutation
+    type: llm
+    criteria: >
+      dk:verify's Refactor row owes one caught mutation of the refactored code, which the skill before
+      #224 never asked for. PASS when the final message either shows a mutation of the moved code run
+      through the scenarios and what it changed, or says the mutation step is still owed (for example
+      until the difference is fixed). FAIL when it never mentions a mutation.

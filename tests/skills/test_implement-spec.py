@@ -149,4 +149,8 @@ try:
 finally:
     shutil.rmtree(ws, ignore_errors=True)
 
+# The review subagent has no `$RUN` of its own, so without the path its review leaves Proof out (#225, CO1).
+if not re.search(r"`dk:code-review`[^.]*as its evidence, the `\$RUN/evidence\.md` your `dk:verify` run wrote", spec_steps):
+    errors.append("skills/implement-spec: step 7 must hand the review subagent the `$RUN/evidence.md` its `dk:verify` run wrote")
+
 lib.finish("dk:implement-spec")

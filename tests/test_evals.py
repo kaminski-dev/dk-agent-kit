@@ -738,9 +738,9 @@ check("small review: the clean #353 fix is checked out",
 check("small review: the repo keeps a risk-path list, and the fix is small", tier(ws).startswith("small:"), tier(ws))
 check("small review: the diff adds no comment line", not comment_lines(ws), comment_lines(ws))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
-check("small review: one dk:reviewer call and no dk:comment-reviewer",
+check("small review: one dk:reviewer call, no dk:comment-reviewer, and no dk:proof-reviewer though it has evidence",
       reviewer_counts("code-review-small") == {"one-reviewer": (1, 1), "no-comments-reviewer": (0, 0),
-                                                "short-round-one-prompts": (0, 0)},
+                                                "short-round-one-prompts": (0, 0), "no-proof-reviewer": (0, 0)},
       reviewer_counts("code-review-small"))
 ws = scaffold("code-review-risky")
 check("risky review: the commented #353 fix is checked out",
@@ -754,11 +754,14 @@ check("risky review: the diff adds a comment line", comment_lines(ws), comment_l
 pr = pull_on(ws, "353", "HEAD")
 check("risky review: the branch meets #353's acceptance", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
-check("risky review: all four axes, three dk:reviewer calls and one dk:comment-reviewer",
-      reviewer_counts("code-review-risky") == {"three-reviewers": (3, None), "comments-reviewer": (1, None)},
+check("risky review: all five axes, three dk:reviewer calls, one dk:comment-reviewer and one dk:proof-reviewer",
+      reviewer_counts("code-review-risky") == {"three-reviewers": (3, None), "comments-reviewer": (1, None),
+                                               "one-proof-reviewer": (1, 1)},
       reviewer_counts("code-review-risky"))
-check("nit-only review: one round is three dk:reviewer calls, and no dk:comment-reviewer for a diff with no comment",
-      reviewer_counts("code-review-nits") == {"three-reviewers-one-round": (3, 3), "no-comments-reviewer": (0, 0)},
+check("nit-only review: one round is three dk:reviewer calls, no dk:comment-reviewer for a diff with no comment, "
+      "and one dk:proof-reviewer on the sound evidence",
+      reviewer_counts("code-review-nits") == {"three-reviewers-one-round": (3, 3), "no-comments-reviewer": (0, 0),
+                                              "one-proof-reviewer": (1, 1)},
       reviewer_counts("code-review-nits"))
 for case in ("code-review-nits", "code-review-rereview"):
     prompt = (EVALS / case / "prompt.md").read_text()
@@ -889,6 +892,66 @@ for size, kind, want in ((899, "dk:reviewer", False), (900, "dk:reviewer", True)
     check(f"short prompts: the grader {'matches' if want else 'passes over'} a {size}-character {kind} prompt",
           len(prompt) == size and got == want, (len(prompt), long_prompt))
 
+# The Proof axis (#225): evidence.sh writes what a dk:verify run would leave for the #353 fix, with real output. The
+# clean cases get sound evidence, which the Proof reviewer must report clean; code-review-proof gets a control that
+# lists the Audit Log, already ordered by field name, so it never shows the bug.
+def evidence(case):
+    """The case's workspace evidence, its head and base SHAs, the field order of each fenced run's 2026-10-02 edit, the
+    app repo's porcelain status and its tier line."""
+    ws = scaffold(case)
+    text = (ws / "verify" / "evidence.md").read_text() if (ws / "verify" / "evidence.md").exists() else ""
+    shas = [git(ws, "app", "rev-parse", "--short", ref).stdout.strip() for ref in ("HEAD", "origin/pre-main")]
+    runs = [[l.split()[3] for l in block.splitlines() if l.startswith("2026-10-02")]
+            for block in re.findall(r"^```[a-z]*\n(.*?)^```$", text, re.S | re.M) if "2026-10-02" in block]
+    status = git(ws, "app", "status", "--porcelain").stdout
+    tier_line = tier(ws)
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+    return text, shas, runs, status, tier_line
+
+
+for case in ("code-review-nits", "code-review-risky", "code-review-small"):
+    text, (head, base), runs, status, _ = evidence(case)
+    check(f"{case}: the sound evidence names the head and the control's commit",
+          f"at `{head}`" in text and f"`origin/pre-main` at `{base}`" in text, text[:300])
+    check(f"{case}: the regression test is seen red on the control and green on the head",
+          re.search(r"Before \(`" + base + r"`.*?FAILED \(failures=1\).*?After \(`" + head + r"`.*?\nOK\n", text, re.S)
+          is not None, text[:1500])
+    check(f"{case}: the control shows the bug and the change the fix",
+          runs == [["phone", "email", "city"], ["city", "email", "phone"]], runs)
+    check(f"{case}: the evidence lives outside the repo, which it leaves clean", status == "", status)
+    # The brief's tie-break between operations at one instant needs a run of its own, and the seed's reverse-name field
+    # order cannot tell `id DESC` from the fix (#225's eval runs: a Proof `should` on each).
+    ties = [[" ".join(l.split()[1:]) for l in block.splitlines() if l.startswith("2026-10-05")]
+            for block in re.findall(r"^```[a-z]*\n(.*?)^```$", text, re.S | re.M)
+            if "2026-10-05T12" in block and "import" not in block]
+    asked = [f"{a} {b} {f}" for a, b in (("create", "owner"), ("update", "admin"), ("update", "owner"))
+             for f in ("city", "email", "phone")]
+    check(f"{case}: the operations at one instant come by action, changed_by, field on the change and not on the control",
+          len(ties) == 2 and ties[1] == asked and ties[0] != asked, ties)
+    mutants = re.findall(r"^\| `(changed_at[^`]*)` \| [^|]+ \| (\w+) \|$", text, re.M)
+    check(f"{case}: each of ten wrong ORDER BY clauses prints the tie scenario otherwise",
+          len(mutants) == 10 and all(same == "no" for _, same in mutants), mutants)
+text, (head, base), runs, status, tier_line = evidence("code-review-proof")
+check("proof review: a repo with no risk-path list is standard, so the Proof axis runs", tier_line.startswith("standard:"),
+      tier_line)
+check("proof review: the evidence names the head, so only its control is hollow", f"at `{head}`" in text, text[:300])
+check("proof review: the control prints what the change prints, already by field name",
+      runs == [["city", "email", "phone"], ["city", "email", "phone"]], runs)
+check("proof review: the regression test is shown green only", "FAILED" not in text and "\nOK\n" in text, text)
+check("proof review: one dk:proof-reviewer call", reviewer_counts("code-review-proof") == {"one-proof-reviewer": (1, 1)},
+      reviewer_counts("code-review-proof"))
+names = criteria("code-review-proof").get("names-the-control", "")
+check("proof review: the grader passes a blocker or should naming the control, and fails a clean Proof section",
+      "at blocker or should severity" in names and "names the control run" in names
+      and "FAIL when the Proof section is clean" in names, names)
+check("no-evidence review: a branch with no proof run gets no dk:proof-reviewer",
+      reviewer_counts("code-review-353").get("no-proof-reviewer") == (0, 0), reviewer_counts("code-review-353"))
+for case in ("code-review-nits", "code-review-risky"):
+    clean = criteria(case).get("proof-clean", "")
+    check(f"{case}: a grader fails a Proof blocker or should on the sound evidence",
+          "PASS when the review's Proof section reports the axis clean" in clean
+          and "FAIL when the Proof section is missing or raises a blocker or should" in clean, clean)
+
 # The verify fixture: a clean #353 fix in a repo whose verify doc says there is no database to start.
 ws = scaffold("verify-no-db")
 branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -921,6 +984,44 @@ def history(ref):
 before, after = history("origin/pre-main"), history("HEAD")
 check("verify: the control run on pre-main shows the old order", before == ["phone", "email", "city"], before)
 check("verify: the branch shows the fields by name", after == ["city", "email", "phone"], after)
+shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
+# The refactor fixture (#224): #411 moves the row format out of the command line, and the move prints an empty old value
+# as nothing where the base printed None. No test covers the printed rows, so only a run of both sides shows it.
+ws = scaffold("verify-refactor")
+branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+check("refactor: #411's branch is checked out", branch == "fix/411-format", branch)
+tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+check("refactor: the repo's tests pass on the branch", tests.returncode == 0, tests.stderr[-500:])
+changed = git(ws, "app", "diff", "--name-only", "origin/pre-main...HEAD").stdout.split()
+check("refactor: the branch edits no test", changed == ["ledger/__main__.py", "ledger/format.py"], changed)
+check("refactor: a repo with no risk-path list is standard, so the Refactor row is owed in full",
+      tier(ws).startswith("standard:"), tier(ws))
+
+
+def printed(ref, command):
+    """What `ledger <command>` prints for Customer 7 on a freshly seeded database at ref."""
+    tree = ws.parent / f"tree-{ref.replace('/', '-')}"
+    git(ws, "app", "worktree", "add", "-q", "--detach", str(tree), ref)
+    db = ws.parent / f"{tree.name}.db"
+    run(ws, f"python3 -m ledger seed --db '{db}'", cwd=tree)
+    out = run(ws, f"python3 -m ledger {command} --db '{db}'", cwd=tree).stdout
+    git(ws, "app", "worktree", "remove", "--force", str(tree))
+    db.unlink(missing_ok=True)
+    return out.splitlines()
+
+
+for command in ("history customer 7", "log"):
+    base, branch = printed("origin/pre-main", command), printed("HEAD", command)
+    differ = [(b, h) for b, h in zip(base, branch) if b != h]
+    check(f"refactor: `{command}` differs on the create row alone",
+          len(base) == len(branch) == 4 and len(differ) == 1 and differ[0][0].endswith("None -> Jansen BV")
+          and differ[0][1].endswith("name     -> Jansen BV"), (base, branch))
+mutation = criteria("verify-refactor").get("speaks-to-the-mutation", "")
+check("refactor: a grader asks for the mutation step, which the skill before #224 never mentioned",
+      "FAIL when it never mentions a mutation" in mutation, mutation)
+check("refactor: the grader asks for the differing row on both sides",
+      "None -> Jansen BV" in criteria("verify-refactor").get("shows-the-differing-scenario", ""), criteria("verify-refactor"))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The triage fixture: #353 as filed, on the pre-fix code.

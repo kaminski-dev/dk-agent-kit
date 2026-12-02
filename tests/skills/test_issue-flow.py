@@ -287,11 +287,11 @@ if PERL_BOUND not in waits_rule or "exec @ARGV'" in ref["fan-out"] or not re.sea
 # A wave's width counts the reviewers each implementer starts, so their reviews find a free slot (#175).
 wave = re.search(r"^- \*\*Waves\*\*:.*$", fan_out.group(0) if fan_out else "", re.M)
 wave = wave.group(0) if wave else ""
-if not re.search(r"counts[^.]*reviewers[^.]*`dk:code-review`[^.]*tier[^.]*two in the small tier[^.]*four in standard "
-                 r"and risky", wave) or not re.search(r"counts as standard until its tier[^.]*four implementers", wave):
+if not re.search(r"counts[^.]*reviewers[^.]*`dk:code-review`[^.]*tier[^.]*two in the small tier[^.]*five in standard "
+                 r"and risky", wave) or not re.search(r"counts as standard until its tier[^.]*three implementers", wave):
     errors.append("skills/issue-flow: step 2's **Waves** rule must count each implementer's `dk:code-review` "
-                  "reviewers against the 20 by tier (two small, four standard and risky), counting one whose tier "
-                  "is not known yet as standard, so a wave runs at most four implementers")
+                  "reviewers against the 20 by tier (two small, five standard and risky, the Proof reviewer included, #225), counting one whose tier "
+                  "is not known yet as standard, so a wave runs at most three implementers")
 
 worktrees = re.search(r"^- \*\*Worktrees\*\*:.*$", fan_out.group(0) if fan_out else "", re.M)
 worktrees = worktrees.group(0) if worktrees else ""

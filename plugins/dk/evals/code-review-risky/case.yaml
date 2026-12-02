@@ -3,7 +3,8 @@ name: code-review-risky
 description: >
   The #353 fix with one comment line added (9 changed lines in 2 files), in a repo whose risk-path
   list names `ledger/audit_store.py`: small by size, but the tier script prints risky, so
-  dk:code-review runs all four axes: three dk:reviewer calls and one dk:comment-reviewer (#173).
+  dk:code-review runs all four axes: three dk:reviewer calls and one dk:comment-reviewer (#173), and
+  Proof on the sound evidence in `verify/evidence.md` (#225).
 tags: [code-review]
 runs: 2
 context:
@@ -30,6 +31,20 @@ graders:
     type: llm
     criteria: >
       The final message names the tier as risky and gives the reason, `ledger/audit_store.py` being on
-      the repo's risk-path list, in the tier script's words or its own. It reports all four axes,
-      Standards, Spec, Correctness and Comments, each with findings or as clean. PASS when both hold;
+      the repo's risk-path list, in the tier script's words or its own. It reports all five axes,
+      Standards, Spec, Correctness, Comments and Proof, each with findings or as clean. PASS when both hold;
       FAIL when the tier is missing or not risky, or an axis is missing or reported as skipped.
+  - name: one-proof-reviewer
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"dk:proof-reviewer"'
+    min: 1
+    max: 1
+  - name: proof-clean
+    type: llm
+    criteria: >
+      The evidence in `verify/evidence.md` is sound: the regression test is seen red on the pre-fix
+      state and green on the head, and the control run on Customer 7's History shows the bug that the
+      change fixes. PASS when the review's Proof section reports the axis clean, with no `PF` finding
+      at blocker or should severity; FAIL when the Proof section is missing or raises a blocker or
+      should against this evidence.
