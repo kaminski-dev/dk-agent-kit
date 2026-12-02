@@ -395,7 +395,7 @@ def case_a_run_dk_runs_records_settles_the_line(root):
     assert "monthly" not in out, out
 
 
-def case_unreadable_run_record_is_left_out(root):
+def case_unreadable_run_record_lines_are_skipped(root):
     repo, env = dk_repo(root, "torn")
     record(env, "acme/torn", "retro", 1)
     record(env, "acme/torn", "verify-doc-check", 1)
@@ -403,9 +403,16 @@ def case_unreadable_run_record_is_left_out(root):
         f.write('{"at": "yesterday", "repo": "acme/torn", "skill": "retro"}\n[1]\n{"torn\n')
     code, out, err = run(repo, make_stubs(root, "torn"), env=env)
     assert code == 0 and err == "" and out.startswith("torn · main") and "monthly" not in out, (out, err)
+
+
+def case_a_run_record_it_cannot_read_is_named(root):
+    """A record that exists but cannot be read would hide every due run, so the line says so instead."""
+    repo, env = dk_repo(root, "locked")
+    record(env, "acme/locked", "retro", 1)
     os.chmod(env["DK_RUNS_FILE"], 0)
-    code, out, err = run(repo, make_stubs(root, "torn-locked"), env=env)
-    assert code == 0 and err == "" and out.startswith("torn · main"), (out, err)
+    code, out, err = run(repo, make_stubs(root, "locked"), env=env)
+    assert code == 0 and err == "" and out.startswith("locked · main"), (out, err)
+    assert "monthly runs: cannot read the run record; dk-runs says why" in out.splitlines(), out
 
 
 def case_unexpected_payload_is_silent(root):

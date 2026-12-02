@@ -106,6 +106,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check("record: a bare file name lands in the checkout it ran in",
           code == 0 and os.path.exists(os.path.join(web, "runs.jsonl")), (code, out, err))
     env["DK_RUNS_FILE"] = record
+    os.chmod(record, 0)
+    for args in (("due", "retro"), ()):
+        code, out, err = dk_runs(app, *args)
+        check(f"{' '.join(args) or 'list'}: a record it cannot read exits 2, not 1 (not due)",
+              code == 2 and out == "" and "cannot read the run record" in err, (code, out, err))
+    os.chmod(record, 0o644)
     code, _, err = dk_runs(plain, "record", "retro", "clean")
     check("record outside a checkout: exit 2", code == 2 and "not in a git checkout" in err, (code, err))
 
