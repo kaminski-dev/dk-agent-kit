@@ -36,12 +36,13 @@ Draft every change, then show the user the list with one recommended answer per 
 - **Verify**: cut the repo's verify recipe down to `docs/agents/verify.md` with the facts the `dk:verify` skill lists under "The repo's verify doc"; the protocol lives in the skill.
 - **AGENTS.md**: the pointer block below, replacing whatever section pointed at the workflow before.
 - **Ignore rules**: a `.gitignore` exception for `docs/research/` when it is ignored.
+- **Monthly runs**: on a host whose scheduler outlives the session and runs on this machine, offer one weekly task in the repo's T3 project per monthly run: prompt `/dk:retro scheduled`, and `/dk:verify-doc-check scheduled` when the repo has `docs/agents/verify.md`, each with `schedule: {type: "fixed_time", timeOfDay: "07:00", weekdays: [1]}`. Each run starts with `dk-runs due`, so the weekly task runs the skill about once a month and again after a missed week. T3 Code's scheduled tasks qualify (`schedule_task`, loaded with ToolSearch); Claude Code's `CronCreate` (session-only) and cloud scheduled tasks (no access to this machine's transcripts or Docker) do not, and there the session baseline's line on runs more than 35 days old is the only reminder.
 
 Completion criterion for the draft: every file in the table above is either unchanged with a reason, or has a concrete diff.
 
 ## 3. Write through a PR
 
-Call the Skill tool with `dk:issue-flow` and work in a worktree off `origin/pre-main` on `chore/dk-setup` (no issue number needed). Create missing labels with `gh label create`. Commit, open the PR with the `dk:pr` body, and report it. The maintainer merges.
+Call the Skill tool with `dk:issue-flow` and work in a worktree off `origin/pre-main` on `chore/dk-setup` (no issue number needed). Create missing labels with `gh label create`, and the monthly tasks the user accepted (they live in the host, not the PR). Commit, open the PR with the `dk:pr` body, and report it with the tasks' ids. The maintainer merges.
 
 ## AGENTS.md block
 

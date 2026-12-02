@@ -43,4 +43,14 @@ setup_slot = re.search(r"^- \*\*Worktree\*\*: .*", (DK / "skills/setup/workflow-
 if not setup_slot or "**Fresh-worktree setup**" not in setup_slot.group(0) or "finish.py" not in setup_slot.group(0):
     errors.append("skills/setup: the Worktree slot does not name the **Fresh-worktree setup** line batch-pr's finish.py runs")
 
+# The monthly runs come due through a weekly task where the host's scheduler qualifies (#228).
+monthly = re.search(r"^- \*\*Monthly runs\*\*: .*$", setup, re.M)
+monthly = monthly.group(0) if monthly else ""
+for what, pattern in (("both prompts", r"`/dk:retro scheduled`.*`/dk:verify-doc-check scheduled`"),
+                      ("T3 Code as the host that qualifies", r"T3 Code's scheduled tasks qualify"),
+                      ("CronCreate and cloud tasks as hosts that do not", r"`CronCreate`.*cloud scheduled tasks.*do not"),
+                      ("the due check each run starts with", r"`dk-runs due`")):
+    if not re.search(pattern, monthly):
+        errors.append(f"skills/setup: its **Monthly runs** offer does not name {what}")
+
 lib.finish("dk:setup")
