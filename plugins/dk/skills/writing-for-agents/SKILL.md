@@ -78,4 +78,21 @@ You win twice: fewer tokens, and a sharper hook for the agent to hang its thinki
 - Keep each meaning in a **single source of truth**: one authoritative place, so changing the behaviour is a one-place edit. **Duplication** (the same meaning in more than one place) costs maintenance and tokens, and inflates a meaning's prominence on the ladder past its real rank. (The accidental inverse of a leading word, which repeats a token on purpose, never the meaning.)
 - The **environment** is a source of truth too (`package.json` scripts, config files, the directory layout, `--help` output), and a document that restates it is a **cache**: a copy of a lookup, earning its load only when the lookup is expensive. Cache what the agent cannot find by looking: the unwritten convention, the reason behind a choice, the gotcha no config confesses. Leave the one-file, one-command lookups to the environment, where they cannot go stale.
 - Check every line for **relevance**: does it still bear on what the document does? A line loses relevance by never bearing on the task (mere exposition, or a branch that should be disclosed) or by going stale as the behaviour or world it describes changes. Shorter documents are easier to keep relevant. Without a pruning discipline the default fate is **sediment**: stale layers that settle because adding feels safe and removing feels risky, until you must core down through them to find what is still live.
-- Hunt **no-ops** sentence by sentence: an instruction the model already obeys by default pays load to say nothing. The test (does it change behaviour versus the default?) is model-relative, not reader-relative: two people disagreeing about a no-op disagree about the default, and settle it by running the document, not by debate. When a sentence fails, delete the whole sentence rather than trim words from it. The test also grades leading words: a word too weak to beat the default (_be thorough_ when the agent is already thorough-ish) is a no-op, and the fix is a stronger word (_relentless_), not a different technique.
+- Hunt **no-ops** sentence by sentence: an instruction the model already obeys by default pays load to say nothing. The test (does it change behaviour versus the default?) is model-relative, not reader-relative: two people disagreeing about a no-op disagree about the default, and settle it by running the document with the **probe** (below), not by debate. When a sentence fails, delete the whole sentence rather than trim words from it. The test also grades leading words: a word too weak to beat the default (_be thorough_ when the agent is already thorough-ish) is a no-op, and the fix is a stronger word (_relentless_), not a different technique.
+
+## The probe
+
+An edit meant to change what agents do is a claim, and the **probe** tests it against a control: fresh headless sessions with the edit and on the base without it. Run it in the checkout holding the edit, with three prompts that should trigger the instruction and an observable in the session's record (a tool call, a command, a file written):
+
+```sh
+python3 -I <base directory>/probe --base "$(git merge-base HEAD origin/main)" --prompts <prompts file> --observable '<TOOL:REGEX>'
+```
+
+`<base directory>` is the one this skill's header names, and `<prompts file>` a file of yours, both written out literally; `--help` gives the observable forms, the defaults, the exact thresholds and the bound to set as the call's `timeout`. Its table ends on one verdict:
+
+- **keep**: sessions with the edit show the behaviour more often than the base, which shows it in at most half its sessions, so ship it.
+- **no-op**: the base already shows it, so delete the line.
+- **not followed**: sessions with the edit skip it, so reword it or turn it into a check.
+- **no result**: a side has no completed session, so rerun with `--keep` and read their traces.
+
+An edit that changes no behaviour owes no probe: a rewording that keeps the meaning, a moved pointer, a pruned line that was already a no-op.

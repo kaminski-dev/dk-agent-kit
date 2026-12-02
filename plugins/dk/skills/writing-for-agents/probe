@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Probe an instruction edit: fresh headless sessions with the edit and without it, and one verdict.
+
+    python3 -I probe --base origin/main --prompts prompts.md --observable 'Bash:git commit.*\\(#[0-9]+\\)'
+
+Run it in the checkout that holds the edit. The edit side is its working tree (tracked and untracked files,
+uncommitted changes included), the base side the tree at --base. Each side's plugin (--plugin, default plugins/dk)
+runs under `claude plugin eval --ablation none`, which starts each session in a temp HOME, inside the eval's
+sandbox, with the plugin loaded and the user's own plugins and settings left out. Its own ablation arm drops the
+plugin altogether, a weaker control than the base, so the probe runs no ablation arm and runs the base as a plugin.
+The session's workspace is a git repo of its side's tree, so an AGENTS.md or docs edit reaches it too, unless
+--scaffold builds another; either way `gh` in it is a stand-in that fails, so no session reaches GitHub.
+
+PROMPTS is a file of prompts separated by lines of `---`; the first --count (default 3) are used, each run --runs
+times per side (default 2). The observable is read from the session's record, never from its final message:
+  TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it, or an mcp__ tool) whose input,
+                   as compact JSON ({"command":"git commit -m ..."}), REGEX finds; the eval reads REGEX as
+                   JavaScript and the probe checks it with Python first, so write it in the syntax both take:
+                   no inline flags such as (?i), named groups as (?<word>...), no [^] or [] classes
+  file:PATH:REGEX  a file the session left at PATH in its workspace, REGEX finding a line in it
+--scaffold SCRIPT runs bash SCRIPT in each session's empty workspace in place of the default, with PROBE_TREE set
+to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`).
+
+Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
+session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
+background when the bound comes within 300 s (the eval's own start and grading) of one Bash call's 1800 s. Both sides run at once, each --concurrency sessions at a time (default 3,
+at most 8). Sessions make paid model calls. A base holding commits the working tree lacks measures them too, and
+the run says so: probe against `git merge-base HEAD <base>` to measure the edit alone.
+
+Prints a Markdown table (per prompt, the sessions on each side that showed the behaviour, and the row's verdict)
+and ends on `verdict: <keep | no-op | not followed | no result>`:
+  no-op         the base showed it in more than half its completed sessions
+  not followed  otherwise, fewer than half the completed sessions with the edit showed it
+  no-op         otherwise, the base showed it as often as the edit side
+  keep          otherwise: at least half the sessions with the edit showed it, more often than the base
+  no result     a side has no completed session (each ended in an error): rerun with --keep and read the traces
+A session that ended in an error counts for neither side. --keep keeps the run's files and each session's trace
+(the eval's --keep-temp) and prints where they are, to see what a session did. Exit 0 after a run, 2 on bad input
+or a failed eval.
+"""
+import argparse
+import collections
+import json
+import math
+import os
+import pathlib
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "TodoWrite", "Bash", "Write", "Edit"]
+GRANTED = ["Bash", "Write", "Edit"]
+CASES = "probe-cases"
+MAX_CONCURRENCY = 8  # the eval's own limit
+BASH_MAX, BASH_MARGIN = 1800, 300  # one Bash call's longest timeout, and the eval's start and grading beyond the bound
+
+Tally = collections.namedtuple("Tally", "shown done errored")
+
+SCAFFOLD = """#!/usr/bin/env bash
+# Written by the probe: builds one session's workspace, the eval's $HOME/cwd.
+set -euo pipefail
+export PROBE_TREE={tree}
+WS=$PWD
+git=$(command -v git)
+# The macOS sandbox resolves plain git to the xcrun shim, which cannot run there.
+if [ "$(uname)" = Darwin ] && [ "$git" = /usr/bin/git ]; then git=$(xcrun --find git); fi
+mkdir -p .bin .probe
+printf '#!/bin/sh\\nexec "%s" "$@"\\n' "$git" > .bin/git
+printf '#!/bin/sh\\necho "gh $*" >> "%s/.probe/gh.log"\\necho "gh: no GitHub in a probe session" >&2\\nexit 1\\n' \\
+  "$WS" > .bin/gh
+chmod +x .bin/*
+for rc in "$HOME/.bashrc" "$HOME/.zshenv"; do printf 'export PATH="%s/.bin:$PATH"\\n' "$WS" >> "$rc"; done
+PATH="$WS/.bin:$PATH"
+{workspace}
+"""
+
+DEFAULT_WORKSPACE = """cp -R "$PROBE_TREE/." .
+git init -q
+printf '.bin/\\n.probe/\\n' >> .git/info/exclude
+git add -A
+git -c user.name=probe -c user.email=probe@example.invalid commit -qm "the probe side's tree"
+"""
+
+
+def fail(message):
+    print(f"probe: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def observable_grader(spec):
+    pattern = r"file:([^:]+):(.+)" if spec.startswith("file:") else r"([A-Za-z][\w-]*):(.+)"
+    m = re.fullmatch(pattern, spec, re.S)
+    if not m:
+        fail(f"observable {spec!r}: give TOOL:REGEX or file:PATH:REGEX")
+    regex = m.group(2)
+    # Groups only: each escape and character class stands in as one plain character, which holds no group syntax.
+    groups = re.sub(r"\[(?:\\.|[^\]\\])*\]", "c", re.sub(r"\\.", "e", regex, flags=re.S))
+    if re.search(r"\(\?[a-zA-Z]", groups):
+        fail(f"observable {spec!r}: the eval matches a JavaScript regex, which takes no inline flags")
+    try:  # Python spells JavaScript's named group (?<n>…) and its backreference \k<n> otherwise.
+        re.compile(re.sub(r"\\k<(\w+)>", r"(?P=\1)", re.sub(r"\(\?<(\w+)>", r"(?P<\1>", regex)))
+    except re.error as e:
+        fail(f"observable {spec!r}: {e}; write REGEX in the syntax JavaScript and Python both take (--help)")
+    if spec.startswith("file:"):
+        return {"name": "observable", "type": "regex", "target": {"source": "file", "path": m.group(1)},
+                "pattern": regex, "flags": "m"}
+    if m.group(1) not in TOOLS and not m.group(1).startswith("mcp__"):
+        fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)} and mcp__ tools")
+    return {"name": "observable", "type": "tool_used", "tool": m.group(1), "input_match": regex, "min": 1}
+
+
+def git(*args, **kw):
+    return subprocess.run(["git", *args], capture_output=True, check=False, **kw)
+
+
+def snapshot_worktree(root, dest):
+    out = git("-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if out.returncode:
+        fail(out.stderr.decode().strip())
+    for name in sorted(set(filter(None, out.stdout.decode().split("\0")))):
+        src = root / name
+        if not src.exists() and not src.is_symlink():  # deleted, not yet staged
+            continue
+        if src.is_dir() and not src.is_symlink():  # a submodule: an empty directory, as checkout-index writes it
+            (dest / name).mkdir(parents=True, exist_ok=True)
+            continue
+        (dest / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest / name, follow_symlinks=False)
+
+
+def snapshot_ref(root, ref, dest):
+    """The commit's tree as a checkout writes it, through a throwaway index; git archive would apply export-ignore
+    and export-subst, which the working tree side never sees."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(dest.parent / "index")}
+    for args in (["read-tree", ref], ["checkout-index", "-a", f"--prefix={dest}/"]):
+        out = git("-C", str(root), *args, env=env)
+        if out.returncode:
+            fail(f"--base {ref}: {out.stderr.decode().strip()}")
+
+
+def build_side(name, tree, args, prompts, grader, work):
+    """Lay out one side: its tree, its plugin copy holding the generated cases. Returns the eval's argv and the path
+    its --json result lands at."""
+    plugin = work / name / "plugin"
+    source = tree / args.plugin  # an absolute --plugin replaces the tree
+    if not (source / ".claude-plugin").is_dir():
+        fail(f"{name} side: no plugin at {source}")
+    shutil.copytree(source, plugin, symlinks=True)
+    for i, prompt in enumerate(prompts, 1):
+        case = plugin / CASES / f"p{i}"
+        case.mkdir(parents=True)
+        workspace = DEFAULT_WORKSPACE
+        if args.scaffold:
+            shutil.copy(args.scaffold, case / "scaffold-user.sh")
+            workspace = 'bash "$(dirname "$0")/scaffold-user.sh"\n'
+        (case / "scaffold.sh").write_text(SCAFFOLD.format(tree=shlex.quote(str(tree)), workspace=workspace))
+        (case / "case.yaml").write_text(json.dumps({
+            "schema_version": "1.1", "name": f"p{i}", "description": f"probe prompt {i}", "runs": args.runs,
+            "context": {"scaffold_script": "scaffold.sh"},
+            "execution": {"prompt": prompt, "max_turns": args.max_turns, "timeout_seconds": args.timeout,
+                          "allowed_tools": TOOLS},
+            "graders": [grader]}, indent=2) + "\n")
+    out = work / name / "result.json"
+    argv = ["claude", "plugin", "eval", str(plugin), "--eval-dir", CASES, "--ablation", "none", "--trust-plugin",
+            "--scaffold", "--allow-tools", *GRANTED, "--no-publish", "--threshold", "0", "--concurrency",
+            str(args.concurrency), "--output-dir", str(work / name / "results"), "--json", str(out)]
+    if args.model:
+        argv += ["--model", args.model]
+    if args.keep:
+        argv.append("--keep-temp")
+    return argv, out
+
+
+def sessions(result, count):
+    """Each prompt's sessions in the eval's result, in prompt order."""
+    by_name = {c["name"]: c for c in result.get("cases", [])}
+    return [by_name.get(f"p{i}", {}).get("arms", {}).get("with", []) for i in range(1, count + 1)]
+
+
+def tally(runs):
+    done = [r for r in runs if not r.get("error")]
+    shown = sum(1 for r in done if any(g["name"] == "observable" and g["passed"] for g in r.get("graders", [])))
+    return Tally(shown, len(done), len(runs) - len(done))
+
+
+def verdict(edit, base):
+    if edit.done == 0 or base.done == 0:
+        return "no result"
+    if 2 * base.shown > base.done:
+        return "no-op"
+    if 2 * edit.shown < edit.done:
+        return "not followed"
+    if base.shown * edit.done >= edit.shown * base.done:
+        return "no-op"
+    return "keep"
+
+
+def cell(t):
+    return f"{t.shown}/{t.done}" + (f", {t.errored} errored" if t.errored else "")
+
+
+def one_line(text, width=60):
+    text = " ".join(text.split()).replace("|", "\\|")
+    return text if len(text) <= width else text[:width - 1] + "…"
+
+
+def main(argv):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--base", required=True, help="the ref without the edit")
+    p.add_argument("--prompts", required=True, type=pathlib.Path, help="prompts, separated by lines of ---")
+    p.add_argument("--observable", required=True, help="TOOL:REGEX or file:PATH:REGEX")
+    p.add_argument("--count", type=int, default=3, help="prompts used from the file (default 3)")
+    p.add_argument("--runs", type=int, default=2, help="sessions per prompt per side (default 2)")
+    p.add_argument("--timeout", type=int, default=600, help="seconds per session (default 600)")
+    p.add_argument("--max-turns", type=int, default=40)
+    p.add_argument("--concurrency", type=int, default=3, help="sessions at once per side (default 3)")
+    p.add_argument("--plugin", default="plugins/dk",
+                   help="the plugin's path in the repo (default plugins/dk); an absolute path loads that plugin on both "
+                        "sides, for a repo without it whose edit is its AGENTS.md or docs")
+    p.add_argument("--scaffold", type=pathlib.Path, help="bash script that builds each session's workspace")
+    p.add_argument("--model")
+    p.add_argument("--keep", action="store_true",
+                   help="keep the run's files and each session's trace, and print where they are")
+    args = p.parse_args(argv)
+
+    grader = observable_grader(args.observable)
+    if min(args.count, args.runs, args.timeout, args.concurrency, args.max_turns) < 1:
+        fail("--count, --runs, --timeout, --concurrency and --max-turns take a positive number")
+    if args.concurrency > MAX_CONCURRENCY:
+        fail(f"--concurrency takes at most {MAX_CONCURRENCY}, the eval's limit")
+    if args.scaffold and not args.scaffold.is_file():
+        fail(f"--scaffold {args.scaffold}: no such file")
+    try:
+        text = args.prompts.read_text()
+    except OSError as e:
+        fail(f"--prompts: {e}")
+    prompts = [b.strip() for b in re.split(r"^---[ \t]*$", text, flags=re.M) if b.strip()]
+    if len(prompts) < args.count:
+        fail(f"--prompts holds {len(prompts)} prompts, fewer than --count {args.count}")
+    prompts = prompts[:args.count]
+
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode:
+        fail("run it inside the git checkout that holds the edit")
+    root = pathlib.Path(top.stdout.decode().strip())
+    base_sha = git("-C", str(root), "rev-parse", "--verify", "--quiet", args.base + "^{commit}")
+    if base_sha.returncode:
+        fail(f"--base {args.base}: no such commit")
+    base_full = base_sha.stdout.decode().strip()
+    base_sha = base_full[:7]
+    head = git("-C", str(root), "rev-parse", "--short", "HEAD").stdout.decode().strip() or "no commit"
+    dirty = " with uncommitted changes" if git("-C", str(root), "status", "--porcelain").stdout.strip() else ""
+    ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_full}").stdout.decode().strip()
+
+    work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
+    try:
+        trees = {"edit": work / "edit" / "tree", "base": work / "base" / "tree"}
+        for t in trees.values():
+            t.mkdir(parents=True)
+        snapshot_ref(root, args.base, trees["base"])
+        snapshot_worktree(root, trees["edit"])
+
+        sides = {name: build_side(name, tree, args, prompts, grader, work) for name, tree in trees.items()}
+        waves = math.ceil(len(prompts) * args.runs / args.concurrency)
+        bound = waves * args.timeout
+        print(f"probe: {args.base} ({base_sha}) against the working tree at {head}{dirty}")
+        if ahead not in ("", "0"):
+            print(f"note: {args.base} holds {ahead} commits the working tree lacks, and the probe measures them too; "
+                  f"--base $(git merge-base HEAD {args.base}) measures the edit alone")
+        print(f"observable: {args.observable}, read from the session record")
+        print(f"{len(prompts)} prompts, {args.runs} sessions per prompt per side; timeout {args.timeout} s per session, "
+              f"at most {bound} s in all" + (", too close to one Bash call's 1800 s: run it in the background"
+                                             if bound + BASH_MARGIN >= BASH_MAX else ""), flush=True)
+
+        procs = {}
+        for name, (argv, _) in sides.items():
+            with open(work / name / "eval.log", "w") as log:
+                procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+        runs = {}
+        try:
+            while len(runs) < len(procs):  # a failed side fails the run at once, whichever side it is
+                for name, proc in procs.items():
+                    if name in runs or proc.poll() is None:
+                        continue
+                    out = sides[name][1]
+                    if proc.returncode not in (0, 1) or not out.is_file():
+                        log = (work / name / "eval.log").read_text(errors="replace")
+                        fail(f"{name} side: claude plugin eval exited {proc.returncode}\n{log[-3000:]}")
+                    runs[name] = sessions(json.loads(out.read_text()), len(prompts))
+                time.sleep(0.2)
+        finally:
+            for proc in procs.values():  # a failed side stops the other, whose sessions would spend for nothing
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait()
+
+        results = {name: [tally(r) for r in per_prompt] for name, per_prompt in runs.items()}
+        print()
+        print("| # | Prompt | With the edit | Base | Verdict |")
+        print("|---|---|---|---|---|")
+        for i, prompt in enumerate(prompts):
+            e, b = results["edit"][i], results["base"][i]
+            print(f"| {i + 1} | {one_line(prompt)} | {cell(e)} | {cell(b)} | {verdict(e, b)} |")
+        total = {name: Tally(*map(sum, zip(*rows))) for name, rows in results.items()}
+        final = verdict(total["edit"], total["base"])
+        print(f"| All | | {cell(total['edit'])} | {cell(total['base'])} | {final} |")
+        print()
+        if args.keep:
+            print(f"kept: {work}")
+            for name, per_prompt in runs.items():
+                for i, case_runs in enumerate(per_prompt, 1):
+                    for run in case_runs:
+                        print(f"trace: {name} p{i} {run.get('tracePath')}")
+        print(f"verdict: {final}")
+    finally:
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

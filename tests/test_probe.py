@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Runs dk:writing-for-agents' probe against a stand-in `claude` first on PATH: no model call, nothing reaches GitHub.
+
+The stand-in answers `claude plugin eval` the way the probe reads it: it logs its argv, runs each case's scaffold
+in a temp HOME's cwd as the eval does, and writes the --json result. A session shows the behaviour when the
+trigger text reaches it, from the plugin under test or the workspace the scaffold built, unless its prompt says
+IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first k runs only), BASEONLY only where
+the trigger does not reach, CRASH ends each session in an error, EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's
+eval fail while the edit side's runs a minute.
+"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
+TRIGGER = "ALWAYS-PROBE-MARK"
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
+    if not ok:
+        failures.append(name)
+
+
+STANDIN = r'''#!/usr/bin/env python3
+import json, os, pathlib, re, subprocess, sys, tempfile
+argv = sys.argv[1:]
+def opt(name):
+    return argv[argv.index(name) + 1] if name in argv else None
+target = pathlib.Path(argv[2])
+if not re.fullmatch(r"[A-Za-z0-9][\w.@+-]*", opt("--eval-dir")):  # the real eval's rule
+    sys.exit("Error: --eval-dir must use plain directory names")
+eval_dir = target / opt("--eval-dir")
+trigger = os.environ["STANDIN_TRIGGER"]
+log = open(os.environ["STANDIN_LOG"], "a")
+log.write(json.dumps({"argv": argv}) + "\n")
+def seen(root, skip=None):
+    for p in root.rglob("*"):
+        if p.is_file() and not (skip and skip in p.parents) and trigger in p.read_text(errors="replace"):
+            return True
+    return False
+if any("EVALFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
+    sys.exit("plugin eval: could not start")
+if any("BASEFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
+    if "/base/" in str(target):
+        sys.exit("plugin eval: could not start")
+    import time
+    time.sleep(60)
+cases = []
+for case in sorted(eval_dir.glob("*/case.yaml")):
+    spec = json.loads(case.read_text())
+    prompt = spec["execution"]["prompt"]
+    # One workspace per case, its runs alike, keeps the test fast.
+    home = pathlib.Path(tempfile.mkdtemp(prefix="standin-home-"))
+    ws = home / "cwd"
+    ws.mkdir()
+    env = {**os.environ, "HOME": str(home)}
+    env.pop("PROBE_TREE", None)
+    sc = subprocess.run(["bash", str(case.parent / spec["context"]["scaffold_script"])], cwd=ws, env=env,
+                        capture_output=True, text=True)
+    gh = subprocess.run(["bash", "-c", '. "$HOME/.bashrc"; command -v gh; gh issue list'], cwd=ws, env=env,
+                        capture_output=True, text=True)
+    commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ws, capture_output=True, text=True)
+    reached = seen(target, eval_dir) or seen(ws)
+    anyway = re.search(r"ANYWAY(\d*)", prompt)
+    error = "timed out" if "CRASH" in prompt else None
+    runs = []
+    for n in range(spec["runs"]):
+        shown = ((anyway and (not anyway.group(1) or n < int(anyway.group(1)))) or
+                 (reached and "IGNORE" not in prompt and "BASEONLY" not in prompt) or
+                 ("BASEONLY" in prompt and not reached))
+        log.write(json.dumps({"case": spec, "target": str(target), "scaffold_rc": sc.returncode,
+                              "scaffold_err": sc.stderr, "files": sorted(os.listdir(ws)), "gh": gh.stdout,
+                              "gh_rc": gh.returncode, "commits": commits.stdout.strip()}) + "\n")
+        runs.append({"error": error, "tracePath": str(home / "trace.jsonl"), "graders": [{"name": g["name"], "passed": shown and not error}
+                                                 for g in spec["graders"]]})
+    cases.append({"name": spec["name"], "arms": {"with": runs}})
+pathlib.Path(opt("--json")).write_text(json.dumps({"cases": cases}))
+'''
+
+PROMPTS = "Fix the typo in the README.\n---\nAdd a test for the parser.\n---\nRename the helper.\n---\nA fourth prompt.\n"
+
+
+def repo(base_files, edits=None):
+    """A git repo whose one commit holds base_files; edits then change the working tree, uncommitted."""
+    root = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-"))
+    r = root / "repo"
+    files = {"plugins/dk/.claude-plugin/plugin.json": '{"name": "dk"}\n',
+             "plugins/dk/skills/x/SKILL.md": "---\nname: x\n---\nBase text.\n",
+             "AGENTS.md": "# Repo\n", **base_files}
+    for path, text in files.items():
+        (r / path).parent.mkdir(parents=True, exist_ok=True)
+        (r / path).write_text(text)
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
+    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"],
+                ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]):
+        subprocess.run(["git", *cmd], cwd=r, env=env, check=True)
+    for path, text in (edits or {}).items():
+        (r / path).parent.mkdir(parents=True, exist_ok=True)
+        (r / path).write_text(text)
+    (root / "prompts.md").write_text(PROMPTS)
+    return root
+
+
+def probe(root, *args, prompts=None, cwd="."):
+    bin_dir = root / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "claude").write_text(STANDIN.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
+    (bin_dir / "claude").chmod(0o755)
+    log = root / "standin.log"
+    log.write_text("")
+    env = {**os.environ, "PATH": os.pathsep.join([str(bin_dir), os.environ["PATH"]]), "STANDIN_LOG": str(log),
+           "STANDIN_TRIGGER": TRIGGER, "TMPDIR": str(root)}
+    if prompts is not None:
+        (root / "prompts.md").write_text(prompts)
+    r = subprocess.run([sys.executable, "-I", str(PROBE), "--base", "main", "--prompts", str(root / "prompts.md"),
+                        *args], cwd=root / "repo" / cwd, env=env, capture_output=True, text=True, timeout=300)
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    return r, [e for e in entries if "argv" in e], [e for e in entries if "case" in e]
+
+
+def rows(out):
+    """The table's rows, as {first cell: [cells]}."""
+    table = {}
+    for line in out.splitlines():
+        if line.startswith("| ") and not line.startswith("| #") and not line.startswith("|--"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            table[cells[0]] = cells
+    return table
+
+
+OBS = r"Bash:git commit.*\(#\d+\)"
+EDIT = {"plugins/dk/skills/x/SKILL.md": f"---\nname: x\n---\nBase text. {TRIGGER}\n"}
+
+root = repo({}, EDIT)
+r, calls, sessions = probe(root, "--observable", OBS)
+t = rows(r.stdout)
+check("a followed skill edit: exit 0, verdict keep", r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"),
+      (r.returncode, r.stdout, r.stderr))
+check("defaults: 3 prompts of the file, 2 sessions per side, 12 sessions in all",
+      sorted(k for k in t if k.isdigit()) == ["1", "2", "3"] and len(sessions) == 12, (t, len(sessions)))
+check("each prompt's row: 2/2 with the edit, 0/2 on the base, keep",
+      all(t.get(k, [])[2:] == ["2/2", "0/2", "keep"] for k in "123"), t)
+check("the All row sums the sides", t.get("All", [])[2:] == ["6/6", "0/6", "keep"], t)
+check("the run names its timeout and its bound, 1200 s with the defaults, before the first session",
+      "timeout 600 s per session, at most 1200 s in all" in r.stdout, r.stdout)
+check("each side runs as one plugin eval with no ablation arm, its scaffold, the edit tools and no publishing",
+      len(calls) == 2 and all(c["argv"][:2] == ["plugin", "eval"] and
+                              c["argv"][c["argv"].index("--ablation") + 1] == "none" and
+                              {"--scaffold", "--trust-plugin", "--no-publish"} <= set(c["argv"]) and
+                              c["argv"][c["argv"].index("--allow-tools"):][1:4] == ["Bash", "Write", "Edit"]
+                              for c in calls), calls)
+spec = sessions[0]["case"] if sessions else {}
+check("the observable is read from the session record: one tool_used grader, no llm grader",
+      spec.get("graders") == [{"name": "observable", "type": "tool_used", "tool": "Bash",
+                           "input_match": r"git commit.*\(#\d+\)", "min": 1}], spec.get("graders"))
+check("each case carries its timeout and runs",
+      spec.get("execution", {}).get("timeout_seconds") == 600 and spec.get("runs") == 2,
+      spec)
+check("each session's workspace is a git repo of its side's tree, without the probe's cases",
+      sessions and all(s["scaffold_rc"] == 0 and s["commits"] == "1" and "AGENTS.md" in s["files"] and
+          not any("probe" in f.lower() and f != ".probe" for f in s["files"]) for s in sessions),
+      [(s["scaffold_rc"], s["scaffold_err"], s["files"], s["commits"]) for s in sessions[:1]])
+check("gh in a session is the stand-in: it fails and reaches no GitHub",
+      sessions and all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
+targets = {s["target"] for s in sessions}
+check("the two sides target two plugin copies", len(targets) == 2, targets)
+check("without --keep, the eval keeps no temp dirs", calls and not any("--keep-temp" in c["argv"] for c in calls), calls)
+check("the probe ran and removed its temp trees", calls and not list(root.glob("dk-probe-*")), list(root.glob("dk-probe-*")))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, calls, _ = probe(root, "--observable", OBS, "--keep")
+kept = [line.split(": ", 1)[1] for line in r.stdout.splitlines() if line.startswith("kept: ")]
+check("--keep: the eval keeps its temp dirs, the run's files stay, and each session's trace is named",
+      all("--keep-temp" in c["argv"] for c in calls) and len(calls) == 2 and kept and pathlib.Path(kept[0]).is_dir()
+      and sum(line.startswith("trace: ") for line in r.stdout.splitlines()) == 12
+      and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, calls, sessions = probe(root, "--observable", OBS, "--count", "4", "--runs", "3", "--timeout", "900")
+t = rows(r.stdout)
+check("--count, --runs and --timeout raise the defaults",
+      r.returncode == 0 and sorted(k for k in t if k.isdigit()) == ["1", "2", "3", "4"] and len(sessions) == 24 and
+      sessions[0]["case"]["runs"] == 3 and sessions[0]["case"]["execution"]["timeout_seconds"] == 900 and
+      "timeout 900 s per session" in r.stdout, (r.returncode, r.stdout, r.stderr, len(sessions)))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, _, _ = probe(root, "--observable", OBS, prompts="IGNORE one\n---\nIGNORE two\n---\nIGNORE three\n")
+check("an edit the sessions skip: not followed",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: not followed") and
+      rows(r.stdout).get("All", [])[2:] == ["0/6", "0/6", "not followed"], (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, _, _ = probe(root, "--observable", OBS, prompts="ANYWAY1 one\n---\nANYWAY1 two\n---\nANYWAY1 three\n")
+check("the base shows it in half its sessions, the edit in all: keep",
+      r.stdout.rstrip().endswith("verdict: keep") and rows(r.stdout).get("All", [])[2:] == ["6/6", "3/6", "keep"],
+      (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, "--runs", "3", prompts="ANYWAY2 one\n---\nANYWAY2 two\n---\nANYWAY2 three\n")
+check("the base shows it in more than half its sessions, though fewer than the edit: no-op",
+      r.stdout.rstrip().endswith("verdict: no-op") and rows(r.stdout).get("All", [])[2:] == ["9/9", "6/9", "no-op"],
+      (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, prompts="BASEONLY one\n---\nBASEONLY two\n---\nBASEONLY three\n")
+check("the base shows it and the edit side does not: no-op, not not followed",
+      r.stdout.rstrip().endswith("verdict: no-op") and rows(r.stdout).get("All", [])[2:] == ["0/6", "6/6", "no-op"],
+      (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, None)
+r, _, _ = probe(root, "--observable", OBS, prompts="ANYWAY one\n---\nANYWAY two\n---\nANYWAY three\n")
+check("behaviour the base already shows: no-op",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: no-op") and
+      rows(r.stdout).get("All", [])[2:] == ["6/6", "6/6", "no-op"], (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
+r, _, _ = probe(root, "--observable", OBS)
+check("an AGENTS.md edit: the sessions' workspaces carry it, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
+kit = root / "kit"
+(kit / ".claude-plugin").mkdir(parents=True)
+(kit / ".claude-plugin" / "plugin.json").write_text('{"name": "dk"}\n')
+r, _, sessions = probe(root, "--observable", OBS, "--plugin", str(kit))
+check("an absolute --plugin: both sides load it, and the AGENTS.md edit still decides, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep") and
+      len({s["target"] for s in sessions}) == 2, (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, _, _ = probe(root, "--observable", OBS, prompts="CRASH one\n---\ntwo\n---\nthree\n")
+t = rows(r.stdout)
+check("a prompt whose sessions all errored: no result, and the All row counts only the others",
+      t.get("1", [])[2:] == ["0/0, 2 errored", "0/0, 2 errored", "no result"] and
+      t.get("All", [])[2:] == ["4/4, 2 errored", "0/4, 2 errored", "keep"], t)
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, calls, _ = probe(root, "--observable", OBS, prompts="EVALFAIL one\n---\ntwo\n---\nthree\n")
+check("an eval that fails: exit 2, naming the side and the eval's output, and no verdict",
+      r.returncode == 2 and "side: claude plugin eval exited 1" in r.stderr and "could not start" in r.stderr and
+      "verdict:" not in r.stdout and not list(root.glob("dk-probe-*")), (r.returncode, r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+began = time.monotonic()
+r, calls, _ = probe(root, "--observable", OBS, prompts="BASEFAIL one\n---\ntwo\n---\nthree\n")
+check("the base side's eval fails while the edit side's runs: exit 2 at once, the edit side stopped",
+      r.returncode == 2 and "base side: claude plugin eval exited 1" in r.stderr and time.monotonic() - began < 30,
+      (r.returncode, r.stderr, time.monotonic() - began))
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+(root / "scaffold.sh").write_text('echo "$PROBE_TREE" > from-user-scaffold.txt\n')
+r, _, sessions = probe(root, "--observable", r"file:notes/out.md:^done$", "--scaffold", str(root / "scaffold.sh"))
+spec = sessions[0]["case"] if sessions else {}
+check("file:PATH:REGEX becomes a regex grader on that file in the workspace",
+      spec.get("graders") == [{"name": "observable", "type": "regex", "target": {"source": "file", "path": "notes/out.md"},
+                               "pattern": "^done$", "flags": "m"}], spec.get("graders"))
+check("--scaffold replaces the default workspace and runs in it",
+      r.returncode == 0 and all("from-user-scaffold.txt" in s["files"] and "AGENTS.md" not in s["files"] and
+                                s["gh_rc"] != 0 for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+r, calls, _ = probe(root, "--observable", OBS, cwd="plugins")
+check("run from a subdirectory: both sides hold the whole repo, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep") and len(calls) == 2, (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, "--timeout", "900")
+check("a bound of 1800 s, too close to one Bash call's 1800 s once the eval's own start counts: run in the background",
+      "at most 1800 s in all, too close to one Bash call's 1800 s: run it in the background" in r.stdout, r.stdout)
+r, _, _ = probe(root, "--observable", OBS, "--timeout", "700")
+check("a bound of 1400 s: no background note", "at most 1400 s in all\n" in r.stdout, r.stdout)
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, None)
+env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
+for cmd in (["checkout", "-q", "-b", "later"], ["commit", "-q", "--allow-empty", "-m", "later"],
+            ["checkout", "-q", "main"]):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *cmd], cwd=root / "repo",
+                   env=env, check=True)
+r, _, _ = probe(root, "--observable", OBS, "--base", "later")
+check("a base with commits the working tree lacks: the run says so and names the merge-base",
+      "note: later holds 1 commits the working tree lacks" in r.stdout and "git merge-base HEAD later" in r.stdout,
+      r.stdout)
+r, _, _ = probe(root, "--observable", OBS)
+check("a base the working tree contains: no note", r.returncode == 0 and "note:" not in r.stdout, r.stdout)
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+for args, prompts, problem, what in [
+        (["--observable", "Bash:(?i)git commit"], PROMPTS, "takes no inline flags", "an inline regex flag, which the eval's JS regex rejects"),
+        (["--observable", "git commit"], PROMPTS, "give TOOL:REGEX or file:PATH:REGEX", "an observable with no tool or file"),
+        (["--observable", "file:README.md"], PROMPTS, "give TOOL:REGEX or file:PATH:REGEX", "a file observable with no regex"),
+        (["--observable", "Bash:(unclosed"], PROMPTS, "missing ), unterminated subpattern", "a regex that does not compile"),
+        (["--observable", "Bash:[^]x"], PROMPTS, "syntax JavaScript and Python both take",
+         "JavaScript-only syntax: refused, naming the subset the probe takes"),
+        (["--observable", OBS], "one\n---\ntwo\n", "fewer than --count 3", "fewer prompts than --count"),
+        (["--observable", OBS, "--base", "no-such-ref"], PROMPTS, "--base no-such-ref: no such commit", "a base ref that does not resolve"),
+        (["--observable", "bash:git commit"], PROMPTS, "the sessions have no tool 'bash'", "a tool name the sessions do not have"),
+        (["--observable", OBS, "--concurrency", "9"], PROMPTS, "--concurrency takes at most 8", "--concurrency past the eval's 8")]:
+    r, calls, _ = probe(root, *args, prompts=prompts)
+    check(f"{what}: exit 2, the probe names the problem, no eval run",
+          r.returncode == 2 and not calls and r.stderr.startswith("probe: ") and problem in r.stderr,
+          (r.returncode, r.stdout, r.stderr, calls))
+for obs, what in [(r"Bash:\(?git commit", "an escaped parenthesis before ?"), (r"Bash:[(?i]git commit", "(?i inside a class"),
+                  (r"Bash:(\.?git) commit", "a group opening on an escape"),
+                  (r"Bash:(?<cmd>git) commit \k<cmd>", "a JavaScript named group and its backreference")]:
+    r, calls, sessions = probe(root, "--observable", obs, prompts=PROMPTS)
+    check(f"{what}: a JavaScript regex the eval takes, passed on unchanged",
+          r.returncode == 0 and sessions and sessions[0]["case"]["graders"][0]["input_match"] == obs.split(":", 1)[1],
+          (r.returncode, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+# The base side reads the commit's tree as git stores it: export-ignore and export-subst, which git archive applies,
+# would leave an unchanged checkout with two different sides.
+root = repo({".gitattributes": "AGENTS.md export-ignore\nVERSION export-subst\n", "AGENTS.md": f"# Repo\n\n{TRIGGER}\n",
+             "VERSION": "$Format:%H$\n"}, None)
+r, _, sessions = probe(root, "--observable", OBS)
+check("an unchanged checkout whose AGENTS.md is export-ignore: both sides carry it, no-op",
+      r.returncode == 0 and rows(r.stdout).get("All", [])[2:] == ["6/6", "6/6", "no-op"] and
+      all("AGENTS.md" in s["files"] for s in sessions), (r.stdout, r.stderr))
+shutil.rmtree(root, ignore_errors=True)
+
+# A submodule's gitlink is a directory in the working tree and nothing in the stored tree: both sides leave it out.
+root = repo({}, EDIT)
+sub = root / "sub-origin"
+env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
+ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+subprocess.run(["git", "init", "-q", str(sub)], env=env, check=True)
+(sub / "lib.txt").write_text("lib\n")
+subprocess.run(["git", "-C", str(sub), "add", "-A"], env=env, check=True)
+subprocess.run(["git", *ident, "-C", str(sub), "commit", "-qm", "lib"], env=env, check=True)
+subprocess.run(["git", "-c", "protocol.file.allow=always", *ident, "submodule", "add", "-q", str(sub), "vendor/lib"],
+               cwd=root / "repo", env=env, check=True)
+subprocess.run(["git", *ident, "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib"], cwd=root / "repo",
+               env=env, check=True)
+r, _, sessions = probe(root, "--observable", OBS, "--keep")
+check("a checkout with an initialized submodule: the run completes, keep",
+      r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))
+kept = [pathlib.Path(line.split(": ", 1)[1]) for line in r.stdout.splitlines() if line.startswith("kept: ")]
+
+
+def listing(tree):
+    return sorted(str(p.relative_to(tree)) + ("/" if p.is_dir() else "") for p in tree.rglob("*"))
+
+
+sides = [listing(kept[0] / side / "tree") for side in ("edit", "base")] if kept else [None, ["missing"]]
+check("the submodule's path is the same on both sides: an empty directory, without its files",
+      sides[0] == sides[1] and "vendor/lib/" in sides[0] and "vendor/lib/lib.txt" not in sides[0], sides)
+shutil.rmtree(root, ignore_errors=True)
+
+if failures:
+    sys.exit(f"{len(failures)} failed")
