@@ -306,6 +306,8 @@ for args, prompts, problem, what in [
         (["--observable", "git commit"], PROMPTS, "give TOOL:REGEX or file:PATH:REGEX", "an observable with no tool or file"),
         (["--observable", "file:README.md"], PROMPTS, "give TOOL:REGEX or file:PATH:REGEX", "a file observable with no regex"),
         (["--observable", "Bash:(unclosed"], PROMPTS, "missing ), unterminated subpattern", "a regex that does not compile"),
+        (["--observable", "Bash:[^]x"], PROMPTS, "syntax JavaScript and Python both take",
+         "JavaScript-only syntax: refused, naming the subset the probe takes"),
         (["--observable", OBS], "one\n---\ntwo\n", "fewer than --count 3", "fewer prompts than --count"),
         (["--observable", OBS, "--base", "no-such-ref"], PROMPTS, "--base no-such-ref: no such commit", "a base ref that does not resolve"),
         (["--observable", "bash:git commit"], PROMPTS, "the sessions have no tool 'bash'", "a tool name the sessions do not have"),

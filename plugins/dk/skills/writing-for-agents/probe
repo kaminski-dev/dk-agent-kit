@@ -14,8 +14,9 @@ The session's workspace is a git repo of its side's tree, so an AGENTS.md or doc
 PROMPTS is a file of prompts separated by lines of `---`; the first --count (default 3) are used, each run --runs
 times per side (default 2). The observable is read from the session's record, never from its final message:
   TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it, or an mcp__ tool) whose input,
-                   as compact JSON ({"command":"git commit -m ..."}), REGEX finds; REGEX is a JavaScript
-                   regex, so no inline flags such as (?i)
+                   as compact JSON ({"command":"git commit -m ..."}), REGEX finds; the eval reads REGEX as
+                   JavaScript and the probe checks it with Python first, so write it in the syntax both take:
+                   no inline flags such as (?i), named groups as (?<word>...), no [^] or [] classes
   file:PATH:REGEX  a file the session left at PATH in its workspace, REGEX finding a line in it
 --scaffold SCRIPT runs bash SCRIPT in each session's empty workspace in place of the default, with PROBE_TREE set
 to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`).
@@ -103,7 +104,7 @@ def observable_grader(spec):
     try:  # Python spells JavaScript's named group (?<n>…) and its backreference \k<n> otherwise.
         re.compile(re.sub(r"\\k<(\w+)>", r"(?P=\1)", re.sub(r"\(\?<(\w+)>", r"(?P<\1>", regex)))
     except re.error as e:
-        fail(f"observable {spec!r}: {e}")
+        fail(f"observable {spec!r}: {e}; write REGEX in the syntax JavaScript and Python both take (--help)")
     if spec.startswith("file:"):
         return {"name": "observable", "type": "regex", "target": {"source": "file", "path": m.group(1)},
                 "pattern": regex, "flags": "m"}
