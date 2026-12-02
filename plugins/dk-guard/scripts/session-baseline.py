@@ -244,6 +244,8 @@ def monthly_runs(top, primary):
                 lines = f.read().splitlines()
         except FileNotFoundError:
             lines = []
+        except OSError:
+            return ["monthly runs: cannot read the run record; dk-runs says why"]
         for line in lines:
             try:
                 run = json.loads(line)

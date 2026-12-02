@@ -12,8 +12,8 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 
 The monthly task starts the retro with the prompt `/dk:retro scheduled` (`dk:setup` offers it). Nobody answers a scheduled run, so it differs in three places:
 
-- **Start**: run `dk-runs due retro` in the repo's checkout. Any exit but 0 means it is not due, or it cannot tell: stop there, with nothing filed or recorded. An open `needs-triage` issue titled `Retro … to …` that no recorded run names means an earlier run filed it and stopped before its record: record that run with its URL (step 7) and stop.
-- **Window**: from the date of the last recorded run (`dk-runs` prints it), which that run's window ended before, to yesterday, or the last 30 days when none is recorded.
+- **Start**: run `dk-runs due retro` in the repo's checkout. Exit 1 means it is not due: stop there, with nothing filed or recorded. Exit 2 means it cannot tell: stop there too, nothing filed or recorded, with its error as your last message, where the maintainer reads the scheduled run. An open `needs-triage` issue titled `Retro … to …` that no recorded run names means an earlier run filed it and stopped before its record: record that run with its URL (step 7) and stop.
+- **Window**: from the day after the `<UNTIL>` in the title of the issue the last recorded run names (`dk-runs` prints its URL), to yesterday. A last run that names no issue starts it on that run's date; none recorded, on the last 30 days.
 - **Report** (step 6): file it as one issue labelled `needs-triage`, titled `Retro <SINCE> to <UNTIL>`, holding the mistake classes with their evidence, the proposed checks and the rule-to-check table, through `docs/agents/issue-tracker.md` and with the agent marker where `dk:issue-flow`'s **Ownership.** applies it. Its evidence names each session by id and date and each commit by SHA, and the prompt text stays in the scratchpad. The run proposes and changes nothing, and ends with no question open.
 
 ## Steps

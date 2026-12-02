@@ -23,7 +23,8 @@ if not re.search(r'^SKILLS = \("retro", "verify-doc-check"\)$', dk_runs, re.M) o
         (ROOT / "README.md").read_text().replace("\n", " "):
     errors.append("dk-runs: its skills or its 28 days no longer match the README")
 scheduled = re.search(r"^## Scheduled run\n(.*?)^## ", text, re.S | re.M)
-if not scheduled or not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs due verify-doc-check`.*any exit but 0.*stops",
+if not scheduled or not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs due verify-doc-check`.*exit 1 means it is not due.*exit 2 means it cannot tell.*"
+                                  r"error as its last message",
                                   scheduled.group(1), re.S):
     errors.append("skills/verify-doc-check: its **Scheduled run** section does not check dk-runs due first")
 

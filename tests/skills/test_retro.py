@@ -22,7 +22,11 @@ text = skills["retro"].read_text()
 scheduled = re.search(r"^## Scheduled run\n(.*?)^## ", text, re.S | re.M)
 scheduled = scheduled.group(1) if scheduled else ""
 for what, pattern in (("its prompt", r"`/dk:retro scheduled`"),
-                      ("the due check that stops on any exit but 0", r"`dk-runs due retro`.*Any exit but 0.*stop"),
+                      ("the due check that stops on exit 1", r"`dk-runs due retro`.*Exit 1 means it is not due: stop"),
+                      ("a record it cannot read left as the run's last message",
+                       r"Exit 2 means it cannot tell.*its error as your last message"),
+                      ("a window that starts after the last report's UNTIL",
+                       r"\*\*Window\*\*: from the day after the `<UNTIL>`"),
                       ("one needs-triage issue for the report", r"one issue labelled `needs-triage`"),
                       ("the rule-to-check table in that issue", r"rule-to-check table"),
                       ("a run that ends with no question open", r"no question open")):

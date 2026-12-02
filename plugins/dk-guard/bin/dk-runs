@@ -11,7 +11,7 @@
 so a weekly task at a fixed hour runs on the fourth week whatever hour the last run finished. The repo is origin's <owner>/<repo>, or the primary checkout's path without an
 origin. The record is one JSON line per run in ~/.claude/plugins/data/dk-guard-dk-agent-kit/runs.jsonl (under
 $CLAUDE_CONFIG_DIR when set; $DK_RUNS_FILE overrides it), which the session baseline reads for its line on runs
-more than 35 days old. Exit 2 on a usage error or outside a git checkout.
+more than 35 days old. Exit 2 on a usage error, outside a git checkout, or when the record exists but cannot be read.
 """
 import datetime
 import json
@@ -60,6 +60,8 @@ def runs():
             lines = f.read().splitlines()
     except FileNotFoundError:
         return []
+    except OSError as e:
+        die(f"cannot read the run record {e.filename}: {e.strerror}")
     out = []
     for line in lines:
         try:

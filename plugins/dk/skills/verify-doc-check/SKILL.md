@@ -26,7 +26,7 @@ Every run ends by recording its outcome in the repo's checkout: `dk-runs record 
 
 ## Scheduled run
 
-The monthly task starts the check with the prompt `/dk:verify-doc-check scheduled` (`dk:setup` offers it). It first runs `dk-runs due verify-doc-check` in the repo's checkout; any exit but 0 means it is not due, or it cannot tell, so it stops there. Otherwise it runs every step below and ends as any run does: its PR, its issues, or `blocked` with the step and the reason, then the record. Nobody answers it, so a step that needs the maintainer is `blocked`.
+The monthly task starts the check with the prompt `/dk:verify-doc-check scheduled` (`dk:setup` offers it). It first runs `dk-runs due verify-doc-check` in the repo's checkout: exit 1 means it is not due, so it stops there; exit 2 means it cannot tell, so it stops with that error as its last message, where the maintainer reads the scheduled run. Otherwise it runs every step below and ends as any run does: its PR, its issues, or `blocked` with the step and the reason, then the record. Nobody answers it, so a step that needs the maintainer is `blocked`.
 
 ## Edit scope
 
