@@ -206,7 +206,7 @@ Screenshots are S-tier - when the environment is set up for it and the change is
 
 Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
 
-A proof whose before and after are meant to be equal (a refactor) shows the scenario list with both sides' result per scenario, and the mutation that was caught: what it changed, and the scenario or test that caught it.
+A proof whose before and after are meant to be equal (a refactor) shows the scenario list with both sides' result per scenario, and the mutation that was caught: what it changed, and the scenario or test that caught it. In the `small` tier, which runs no control, it shows the covering tests, unedited and green on the change, and the caught mutation.
 
 Screenshots and other files are pushed to the `verify-assets/<N>` branch and embedded by commit SHA, as the `dk:issue-flow` skill shows; the tree never carries them. Performance work shows before and after numbers from the same measurement.
 
