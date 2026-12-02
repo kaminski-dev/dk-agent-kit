@@ -90,7 +90,7 @@ python3 -I <base directory>/probe --base "$(git merge-base HEAD origin/main)" --
 
 `<base directory>` is the one this skill's header names, and `<prompts file>` a file of yours, both written out literally; `--help` gives the observable forms, the defaults, the exact thresholds and the bound to set as the call's `timeout`. Its table ends on one verdict:
 
-- **keep**: sessions with the edit show the behaviour and the base shows it in at most half its sessions, so ship it.
+- **keep**: sessions with the edit show the behaviour more often than the base, which shows it in at most half its sessions, so ship it.
 - **no-op**: the base already shows it, so delete the line.
 - **not followed**: sessions with the edit skip it, so reword it or turn it into a check.
 - **no result**: a side has no completed session, so rerun with `--keep` and read their traces.

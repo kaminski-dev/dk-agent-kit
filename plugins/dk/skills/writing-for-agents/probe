@@ -41,6 +41,7 @@ import argparse
 import collections
 import json
 import math
+import os
 import pathlib
 import re
 import shlex
@@ -90,14 +91,17 @@ def fail(message):
 
 
 def observable_grader(spec):
-    m = re.fullmatch(r"file:([^:]+):(.+)", spec, re.S) or re.fullmatch(r"([A-Za-z][\w-]*):(.+)", spec, re.S)
+    pattern = r"file:([^:]+):(.+)" if spec.startswith("file:") else r"([A-Za-z][\w-]*):(.+)"
+    m = re.fullmatch(pattern, spec, re.S)
     if not m:
         fail(f"observable {spec!r}: give TOOL:REGEX or file:PATH:REGEX")
     regex = m.group(2)
-    if re.search(r"\(\?[a-zA-Z]", regex):
+    # Groups only: escapes and character classes hold no group syntax.
+    groups = re.sub(r"\[(?:\\.|[^\]\\])*\]", "", re.sub(r"\\.", "", regex, flags=re.S))
+    if re.search(r"\(\?[a-zA-Z]", groups):
         fail(f"observable {spec!r}: the eval matches a JavaScript regex, which takes no inline flags")
-    try:
-        re.compile(regex)
+    try:  # Python spells JavaScript's named group (?<n>…) and its backreference \k<n> otherwise.
+        re.compile(re.sub(r"\\k<(\w+)>", r"(?P=\1)", re.sub(r"\(\?<(\w+)>", r"(?P<\1>", regex)))
     except re.error as e:
         fail(f"observable {spec!r}: {e}")
     if spec.startswith("file:"):
@@ -118,17 +122,21 @@ def snapshot_worktree(root, dest):
         fail(out.stderr.decode().strip())
     for name in sorted(set(filter(None, out.stdout.decode().split("\0")))):
         src = root / name
-        if not src.exists() and not src.is_symlink():
+        # A deleted file, and a submodule's directory, which the base's stored tree holds only as a gitlink.
+        if (not src.exists() or src.is_dir()) and not src.is_symlink():
             continue
         (dest / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / name, follow_symlinks=False)
 
 
 def snapshot_ref(root, ref, dest):
-    archive = git("-C", str(root), "archive", "--format=tar", ref)
-    if archive.returncode:
-        fail(f"--base {ref}: {archive.stderr.decode().strip()}")
-    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout, check=True)
+    """The commit's tree as a checkout writes it, through a throwaway index; git archive would apply export-ignore
+    and export-subst, which the working tree side never sees."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(dest.parent / "index")}
+    for args in (["read-tree", ref], ["checkout-index", "-a", f"--prefix={dest}/"]):
+        out = git("-C", str(root), *args, env=env)
+        if out.returncode:
+            fail(f"--base {ref}: {out.stderr.decode().strip()}")
 
 
 def build_side(name, tree, args, prompts, grader, work):
