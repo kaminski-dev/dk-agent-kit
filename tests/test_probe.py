@@ -317,6 +317,7 @@ for args, prompts, problem, what in [
           r.returncode == 2 and not calls and r.stderr.startswith("probe: ") and problem in r.stderr,
           (r.returncode, r.stdout, r.stderr, calls))
 for obs, what in [(r"Bash:\(?git commit", "an escaped parenthesis before ?"), (r"Bash:[(?i]git commit", "(?i inside a class"),
+                  (r"Bash:(\.?git) commit", "a group opening on an escape"),
                   (r"Bash:(?<cmd>git) commit \k<cmd>", "a JavaScript named group and its backreference")]:
     r, calls, sessions = probe(root, "--observable", obs, prompts=PROMPTS)
     check(f"{what}: a JavaScript regex the eval takes, passed on unchanged",
@@ -347,9 +348,19 @@ subprocess.run(["git", "-c", "protocol.file.allow=always", *ident, "submodule", 
                cwd=root / "repo", env=env, check=True)
 subprocess.run(["git", *ident, "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib"], cwd=root / "repo",
                env=env, check=True)
-r, _, sessions = probe(root, "--observable", OBS)
+r, _, sessions = probe(root, "--observable", OBS, "--keep")
 check("a checkout with an initialized submodule: the run completes, keep",
       r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))
+kept = [pathlib.Path(line.split(": ", 1)[1]) for line in r.stdout.splitlines() if line.startswith("kept: ")]
+
+
+def listing(tree):
+    return sorted(str(p.relative_to(tree)) + ("/" if p.is_dir() else "") for p in tree.rglob("*"))
+
+
+sides = [listing(kept[0] / side / "tree") for side in ("edit", "base")] if kept else [None, ["missing"]]
+check("the submodule's path is the same on both sides: an empty directory, without its files",
+      sides[0] == sides[1] and "vendor/lib/" in sides[0] and "vendor/lib/lib.txt" not in sides[0], sides)
 shutil.rmtree(root, ignore_errors=True)
 
 if failures:
