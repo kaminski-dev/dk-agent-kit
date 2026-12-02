@@ -299,6 +299,9 @@ for what, pattern in (
     ("its one question: how the evidence could pass with the change broken",
      r"how could this evidence come out the same with the change broken"),
     ("a control run that already passes, or fails for another reason", r"control run that already passes[^\n]*fails for a reason other than the bug"),
+    # A refactor's control and change are meant to print the same: its proof is the caught mutation (#224).
+    ("the failing-control check scoped to a claim that needs one, a refactor judged by its caught mutation",
+     r"control run that already passes[^\n]*a claim whose proof needs a failing control[^\n]*refactor[^\n]*caught mutation"),
     ("a real path replaced by a stub or mock the evidence does not name", r"stub or mock[^\n]*evidence not saying so"),
     ("a scenario that stops before the behaviour the issue describes", r"scenario that stops before the behaviour the issue describes"),
     ("an owed proof row missing from the evidence", r"proof row owed by the diff and missing from the evidence"),

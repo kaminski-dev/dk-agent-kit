@@ -74,6 +74,9 @@ for what, pattern in (
     ("a proof whose before and after are meant to be equal", r"before and after are meant to be equal"),
     ("the scenario list with both sides' result per scenario", r"scenario[^.]*both sides' result"),
     ("the mutation that was caught", r"mutation[^.]*caught"),
+    # The small tier runs no control (dk:verify's Tier), so its refactor shows what that tier owes instead.
+    ("a small-tier refactor's covering tests green and unedited, with the caught mutation",
+     r"[Ii]n the `small` tier[^.]*covering[^.]*unedited[^.]*green[^.]*caught mutation"),
 ):
     if not re.search(pattern, evidence):
         errors.append(f"skills/pr: its ### Evidence section does not name {what}")
