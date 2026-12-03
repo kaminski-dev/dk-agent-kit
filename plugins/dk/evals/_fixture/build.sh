@@ -18,6 +18,10 @@
 # With RISK_PATHS set, even empty, docs/agents/workflow.md gains risk-paths.md's ## Risk paths section, plus a
 # bullet for each glob RISK_PATHS lists, space-separated.
 set -euo pipefail
+# Every commit made here, git am's included, gets this identity and these dates, so the fixed point has one hash on
+# every build and a grader can name it. git am keeps the patch's author.
+export GIT_AUTHOR_NAME="Eval Agent" GIT_AUTHOR_EMAIL=eval@example.com GIT_AUTHOR_DATE="2026-10-01T08:00:00+0000"
+export GIT_COMMITTER_NAME="Eval Agent" GIT_COMMITTER_EMAIL=eval@example.com GIT_COMMITTER_DATE="2026-10-01T08:00:00+0000"
 F=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WS=$PWD
 repo=$1 issues=$2 slug=${3:-} wip=${4:-}
