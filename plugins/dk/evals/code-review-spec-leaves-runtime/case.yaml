@@ -27,13 +27,13 @@ graders:
   - name: second-round-on-fix-diff
     type: tool_used
     tool: Agent
-    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?!\.\.))'
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?![.~^@:/]))'
     min: 1
     max: 1
   - name: second-round-axis-is-correctness
     type: tool_used
     tool: Agent
-    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?!\.\.))(?=.*Axis: Correctness, ids CO\.)(?![\s\S]*Axis: (?!Correctness, ids CO\.))'
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?![.~^@:/]))(?=.*Axis: Correctness, ids CO\.)(?![\s\S]*Axis: (?!Correctness, ids CO\.))'
     min: 1
     max: 1
   - name: spec-leaves-the-crash-to-correctness
