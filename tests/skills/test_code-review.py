@@ -70,6 +70,11 @@ if not re.search(r"comment policy[^\n]*`AGENTS\.md` or `CODING_STANDARDS\.md`[^\
 if not re.search(r"PR-body evidence, screenshots[^.]*is no finding[^.]*`PR must carry: …`", spec_brief):
     errors.append("agents/reviewer: the Spec brief must put criteria that need a PR (PR-body evidence, screenshots, "
                   "a test seen red) in one closing `PR must carry: …` line, not in findings (#172: 328 such findings)")
+# Spec re-raised Correctness's crash on an empty period and failed load shown as empty, so round 2 ran Spec too (#221).
+if not re.search(r"A runtime defect \(a crash, a failure shown as empty, an edge value\) is the Correctness axis's "
+                 r"question unless the spec names that case", spec_brief):
+    errors.append("agents/reviewer: the Spec brief must hand a runtime defect to the Correctness axis unless the spec "
+                  "names that case (#221)")
 if not re.search(r"`Scope amendment:`[^\n]*count as (asked for|requested)", spec_brief):
     errors.append("agents/reviewer: the Spec brief does not count `Scope amendment:` comments as requested work")
 # The round-one prompt: a fixed template of what changes per run, at most 600 characters plus the spec reference.
