@@ -124,6 +124,11 @@ for n, line in enumerate(upstream.splitlines(), 1):
             errors.append(f"{where}: glob in upstream path {path!r}; list each file")
         elif i and "/" in paths[0] and "/" not in path:
             errors.append(f"{where}: shorthand upstream path {path!r}; write it from the repo root")
+    # One word per Changes cell (#236): prose there made parallel PRs conflict on the row.
+    cells = line.split("|")
+    if len(cells) != 5 or cells[3].strip() not in ("as-is", "adapted"):
+        errors.append(f"{where}: the Changes cell is not exactly `as-is` or `adapted`; "
+                      "what changed lives in the vendored path's git history")
 
 # Each source in UPSTREAM.md keeps its license notice: a THIRD_PARTY row that links the repo and names
 # the section's commit, its license and a license file that exists. A pin that moves takes the row along.
