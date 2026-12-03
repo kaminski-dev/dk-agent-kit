@@ -74,7 +74,7 @@ Does the code faithfully implement the originating issue or spec?
 
 Read the spec the prompt references: an issue with the commands in `docs/agents/issue-tracker.md`, comments included, or the file at its path. Comments starting `Scope amendment:` and the PR body's "Also in this PR" list count as requested.
 
-Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. A criterion only a PR can meet (PR-body evidence, screenshots, a test seen red before the fix) is no finding: name each in one closing line, `PR must carry: …`.
+Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. A runtime defect (a crash, a failure shown as empty, an edge value) is the Correctness axis's question unless the spec names that case: a spec line that says what happens in that failure or at that edge names it, and a miss against that line is (c). A criterion only a PR can meet (PR-body evidence, screenshots, a test seen red before the fix) is no finding: name each in one closing line, `PR must carry: …`.
 
 ## Correctness
 
