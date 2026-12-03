@@ -9,7 +9,8 @@ special parameter such as `path` as a loop, read or assigned variable, `$name:`
 before a zsh modifier, a variable holding a spaced command as the command, a
 function named like one of the user's zsh aliases) or blocked the session (a CI
 or merge wait outside run_in_background, though not three quick reads of the
-merge state) or dropped the issue body (`gh issue view --comments`) or a
+merge state) or dropped the issue body (`gh issue view --comments`) or put
+the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
@@ -1426,6 +1427,144 @@ def side_finding_words(segs):
     return []
 
 
+ATTRIBUTION = "Generated with [Claude Code]"
+ATTRIBUTION_FINDING = ("deny", "This PR body carries the `Generated with [Claude Code]` line. dk:pr ends a PR body on "
+                    "its `Closes #N` or `Refs #N` line with no attribution line after it, whatever the harness asks: "
+                    "drop the line from the body and run the call again (for --body-file, edit the file in a call of its "
+                       "own: the guard reads it before this call runs).")
+BODY_FILE_MAX = 1 << 20
+# a backtick fence's info text holds no backtick, and its closing fence repeats its opener's character only
+FENCED_BLOCK = LazyPattern(r"^[ \t]{0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n.*?(?:^[ \t]{0,3}(?(1)\1`*|\2~*)[ \t]*$|\Z)",
+                           re.M | re.S)
+# a span ends at a blank line, and a backslash-escaped backtick opens none
+CODE_SPAN = LazyPattern(r"(?<![`\\])(?:\\\\)*(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)
+
+
+def carries_attribution(body):
+    """Whether a PR body holds the attribution line outside its fenced blocks and code spans."""
+    return ATTRIBUTION in CODE_SPAN.sub("", FENCED_BLOCK.sub("", body))
+
+
+# the options of `gh pr create` and `gh pr edit` other than the body's that take the next word as their value
+PR_VALUE_OPTIONS = {"-a", "--assignee", "-B", "--base", "-H", "--head", "-l", "--label", "-m", "--milestone", "-p",
+                    "--project", "-r", "--reviewer", "-t", "--title", "-T", "--template", "-R", "--repo", "--recover",
+                    "--attach",
+                    *(f"--{verb}-{what}" for verb in ("add", "remove")
+                      for what in ("assignee", "label", "project", "reviewer"))}
+
+
+def body_options(args):
+    """(the --body or -b values, the --body-file or -F values) in a gh command's words after its subcommand, each
+    file as (path, whether it is attached to its option, where the shell expands no `~`)."""
+    bodies, files, it = [], [], iter(args)
+    for w in it:
+        if w in PR_VALUE_OPTIONS:
+            next(it, "")
+        elif w in ("--body", "-b"):
+            bodies.append(next(it, ""))
+        elif w in ("--body-file", "-F"):
+            files.append((next(it, ""), False))
+        elif w.startswith("--body-file="):
+            files.append((w.partition("=")[2], True))
+        elif w.startswith("--body="):
+            bodies.append(w.partition("=")[2])
+        elif w.startswith("-F"):
+            files.append((w[2:], True))
+        elif w.startswith("-b") and not w.startswith("--"):
+            bodies.append(w[2:])
+    return bodies, files
+
+
+def pr_body_options(words):
+    """body_options of a `gh pr create` (or its alias `new`) or `gh pr edit`, or None for another command."""
+    args = gh_args(words) or []
+    return body_options(args[2:]) if args[:2] in (["pr", "create"], ["pr", "new"], ["pr", "edit"]) else None
+
+
+def read_body_file(path):
+    """The text of a body file, or "" when it is missing, unreadable, no regular file or over BODY_FILE_MAX: the
+    rule is hygiene, so it does not block on what it cannot read."""
+    try:
+        if not os.path.isabs(path) or not os.path.isfile(path) or os.path.getsize(path) > BODY_FILE_MAX:
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(BODY_FILE_MAX)
+    except OSError:
+        return ""
+
+
+def sub_heredocs(seg):
+    """The here-doc bodies inside the segment's substitutions, at any depth: each substitution's segments hold
+    those of the substitutions nested in it."""
+    return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
+
+
+def pr_attribution_words(segs, cwd):
+    """A `gh pr create` or `gh pr edit` whose body holds the attribution line: in --body or -b, each variable in it
+    read as the last value the call gave it, in effect or not; in a here-doc that feeds it (its stdin for
+    `--body-file -`, a substitution in --body or in a variable --body names, one an earlier command writes to the
+    body file since its last `>` there); or in the body file on disk, unless the call rewrites that file with `>`."""
+    walk, assigned, written = Walk(cwd), {}, collections.defaultdict(list)
+    for seg in segs:
+        words = walk.follow(seg)
+        for name, op, _ in assignments(seg.words):
+            if op == "=":
+                assigned[name] = sub_heredocs(seg)
+        for op, target in seg.redirects:
+            if op in (">", ">|", ">!", "&>"):
+                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies)]
+            elif op in (">>", "&>>"):
+                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies))
+        found = pr_body_options(words)
+        if found is None:
+            continue
+        bodies, files = found
+        texts = [walk.resolve(b, seg)[0] for b in bodies]
+        if any("$" in b for b in bodies):
+            texts += sub_heredocs(seg)
+            texts += [h for b in bodies for m in VARIABLE.finditer(b) for h in assigned.get(m.group(1) or m.group(2), [])]
+        for name, attached in files:
+            if name == "-":
+                texts += seg.heredoc_bodies
+                continue
+            path = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
+            writes = written.get(path, [])
+            texts += [b for _, bodies_ in writes for b in bodies_]
+            if not any(op in (">", ">|", ">!", "&>") for op, _ in writes):
+                texts.append(read_body_file(path))
+        if any(map(carries_attribution, texts)):
+            return [ATTRIBUTION_FINDING]
+    return []
+
+
+def check_pr_attribution(cmd, cwd):
+    """pr_attribution_words for a command the splitter cannot read: the raw text from the call on when it carries
+    --body, since a quoted body may span lines the raw words stop at, and its body files. Which here-doc feeds what
+    is not known here, so every here-doc body of the call counts when the body may come from one: stdin, a `$` in
+    --body, or a body file the raw text redirects into, which is then not read from disk."""
+    raw = strip_heredocs(cmd)
+    heredocs = "\n".join(line for line, expands in heredoc_lines(cmd) if expands is not None)
+    for offset, words, path in raw_invocations(raw, cwd, "gh"):
+        found = pr_body_options(words)
+        if found is None:
+            continue
+        bodies, files = found
+        texts = [raw[offset:]] if bodies else []
+        fed = any("$" in b for b in bodies)
+        for name, attached in files:
+            if name == "-" or re.search(r">[|!]?\s*['\"]?" + re.escape(name) + r"(?![\w./-])", raw):
+                fed = True
+            elif not RUN_TIME.search(name):
+                target = name if attached else os.path.expanduser(name)
+                texts.append(read_body_file(target if os.path.isabs(target) else os.path.join(path, target)
+                                            if path else ""))
+        if fed:
+            texts.append(heredocs)
+        if any(map(carries_attribution, texts)):
+            return [ATTRIBUTION_FINDING]
+    return []
+
+
 def postgres_words(segs):
     return next(filter(None, (postgres_findings(w) for _, w in map(command, segs) if is_docker(w))), [])
 
@@ -2193,13 +2332,14 @@ def decide(cmd, cwd, background=False):
         findings = check_docker(raw) + check_git(raw, cwd) + check_credentials(raw) + check_gh(raw) \
             + check_postgres(raw) + check_dk_gc(raw) + check_zsh_names(raw) + check_waits(raw) \
             + check_modifiers(raw) + check_command_variable(raw) + check_function_names(raw) \
-            + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw)
+            + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw) \
+            + check_pr_attribution(cmd, cwd)
     else:
         findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
-            + side_finding_words(segs)
+            + side_finding_words(segs) + pr_attribution_words(segs, cwd)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]

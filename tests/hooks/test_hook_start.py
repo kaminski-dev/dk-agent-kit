@@ -114,6 +114,8 @@ def main():
                                                  "new_string": "b"}, project),
             "fork-guard": payload("Agent", {"subagent_type": "general-purpose", "description": "look",
                                             "prompt": "Read the file."}, project),
+            "pr-attribution": payload("mcp__t3-code__pull_request_create", {"title": "t", "body": "Closes #1"},
+                                      project),
             "session-baseline": {"session_id": "test", "cwd": project, "hook_event_name": "SessionStart",
                                  "source": "startup"},
         }
@@ -122,7 +124,7 @@ def main():
             name, = [n for n in calls if n in hook["command"]]
             return name, calls[name]
 
-        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 5, len(hooks))
+        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 6, len(hooks))
 
         # Which interpreter starts, and in how many processes.
         for hook in hooks:
