@@ -19,7 +19,8 @@ times per side (default 2). The observable is read from the session's record, ne
                    no inline flags such as (?i), named groups as (?<word>...), no [^] or [] classes
   file:PATH:REGEX  a file the session left at PATH in its workspace, REGEX finding a line in it
 --scaffold SCRIPT runs bash SCRIPT in each session's empty workspace in place of the default, with PROBE_TREE set
-to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`).
+to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`) and the
+probe's .bin/ off its PATH, so a stand-in it writes there wraps the system's command, not the probe's.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
@@ -74,11 +75,11 @@ printf '#!/bin/sh\\necho "gh $*" >> "%s/.probe/gh.log"\\necho "gh: no GitHub in 
   "$WS" > .bin/gh
 chmod +x .bin/*
 for rc in "$HOME/.bashrc" "$HOME/.zshenv"; do printf 'export PATH="%s/.bin:$PATH"\\n' "$WS" >> "$rc"; done
-PATH="$WS/.bin:$PATH"
 {workspace}
 """
 
-DEFAULT_WORKSPACE = """cp -R "$PROBE_TREE/." .
+DEFAULT_WORKSPACE = """PATH="$WS/.bin:$PATH"
+cp -R "$PROBE_TREE/." .
 git init -q
 printf '.bin/\\n.probe/\\n' >> .git/info/exclude
 git add -A
