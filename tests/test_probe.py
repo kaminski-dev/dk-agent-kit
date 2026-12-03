@@ -398,6 +398,15 @@ check("a probe pyenv started: claude gets the shell's PATH, the shims ahead of a
       r.returncode == 0 and len(calls) == 2 and
       all(c["path"] == want and c["pyenv"] == {"PYENV_ROOT": str(pyenv)} for c in calls),
       (r.returncode, r.stderr, [(c["path"], c["pyenv"]) for c in calls]))
+venv_bin = pyenv / "versions" / "3.11.9" / "envs" / "probe" / "bin"
+venv_bin.mkdir(parents=True)
+r, calls, _ = probe(root, "--observable", OBS, env={**started, "PYENV_VERSION": "3.11.9/envs/probe", "PATH": os.pathsep.join(
+    [str(venv_bin), str(prefix / "libexec"), shell_path])})
+check("a probe pyenv started in a pyenv-virtualenv (3.11.9/envs/probe): claude gets the shell's PATH and no "
+      "variable pyenv exec added",
+      r.returncode == 0 and len(calls) == 2 and
+      all(c["path"] == want and c["pyenv"] == {"PYENV_ROOT": str(pyenv)} for c in calls),
+      (r.returncode, r.stderr, [(c["path"], c["pyenv"]) for c in calls]))
 for what, shell in [("a shell with no pyenv", {**plain, "PATH": os.pathsep.join(["STANDIN_BIN", "/usr/bin", "/bin"])}),
                     ("a shell with pyenv's shims, the probe started by another python3",
                      {**plain, "PYENV_ROOT": str(pyenv), "PATH": shell_path})]:
