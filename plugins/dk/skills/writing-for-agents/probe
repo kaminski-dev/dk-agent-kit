@@ -21,6 +21,9 @@ times per side (default 2). The observable is read from the session's record, ne
 --scaffold SCRIPT runs bash SCRIPT in each session's empty workspace in place of the default, with PROBE_TREE set
 to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`) and the
 probe's .bin/ off its PATH, so a stand-in it writes there wraps the system's command, not the probe's.
+A probe started with pyenv's python3 hands the sessions the shell's environment, without what `pyenv exec` added for
+its own interpreter: a session's python3 resolves through the shims, as in an eval started from the shell, since the
+eval's sandbox blocks a pyenv version's libpython.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
@@ -112,6 +115,33 @@ def observable_grader(spec):
     if m.group(1) not in TOOLS and not m.group(1).startswith("mcp__"):
         fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)} and mcp__ tools")
     return {"name": "observable", "type": "tool_used", "tool": m.group(1), "input_match": regex, "min": 1}
+
+
+PYENV_EXEC_VARS = ("PYENV_VERSION", "PYENV_DIR", "PYENV_HOOK_PATH", "_PYENV_INSTALL_PREFIX")
+
+
+def shell_env(env):
+    """env as the shell had it before pyenv exec started this interpreter. pyenv exec puts the version's bin
+    directory first on PATH, ahead of the libexec and plugin directories pyenv put there for its own commands, and
+    exports PYENV_EXEC_VARS; an environment whose PATH starts elsewhere comes back unchanged."""
+    path = [pathlib.Path(d) for d in env.get("PATH", "").split(os.pathsep)]
+    if not env.get("PYENV_ROOT"):
+        return dict(env)
+    root = pathlib.Path(env["PYENV_ROOT"])
+    homes = {root, pathlib.Path(env.get("_PYENV_INSTALL_PREFIX") or root)}
+
+    def version_bin(d):
+        return d.name == "bin" and d.parent.parent == root / "versions"
+
+    def pyenv_own(d):
+        return (d.name == "libexec" and d.parent in homes or
+                d.name == "bin" and d.parent.parent.name == "plugins" and d.parent.parent.parent in homes)
+
+    if not version_bin(path[0]):
+        return dict(env)
+    while path and (version_bin(path[0]) or pyenv_own(path[0])):
+        path.pop(0)
+    return {**{k: v for k, v in env.items() if k not in PYENV_EXEC_VARS}, "PATH": os.pathsep.join(map(str, path))}
 
 
 def git(*args, **kw):
@@ -278,9 +308,10 @@ def main(argv):
                                              if bound + BASH_MARGIN >= BASH_MAX else ""), flush=True)
 
         procs = {}
+        env = shell_env(os.environ)
         for name, (argv, _) in sides.items():
             with open(work / name / "eval.log", "w") as log:
-                procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+                procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
         runs = {}
         try:
             while len(runs) < len(procs):  # a failed side fails the run at once, whichever side it is
