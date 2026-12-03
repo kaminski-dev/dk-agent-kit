@@ -1433,8 +1433,11 @@ ATTRIBUTION_FINDING = ("deny", "This PR body carries the `Generated with [Claude
                     "drop the line from the body and run the call again (for --body-file, edit the file in a call of its "
                        "own: the guard reads it before this call runs).")
 BODY_FILE_MAX = 1 << 20
-FENCED_BLOCK = LazyPattern(r"^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]{0,3}\1[`~]*[ \t]*$|\Z)", re.M | re.S)
-CODE_SPAN = LazyPattern(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)  # a span ends at a blank line
+# a backtick fence's info text holds no backtick, and its closing fence repeats its opener's character only
+FENCED_BLOCK = LazyPattern(r"^[ \t]{0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n.*?(?:^[ \t]{0,3}(?(1)\1`*|\2~*)[ \t]*$|\Z)",
+                           re.M | re.S)
+# a span ends at a blank line, and a backslash-escaped backtick opens none
+CODE_SPAN = LazyPattern(r"(?<![`\\])(?:\\\\)*(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)
 
 
 def carries_attribution(body):
