@@ -10,11 +10,14 @@ hook call instead: the command hooks.json names for the Bash guard, through
 `sh -c` as the harness starts it, JSON on stdin to the answer on stdout, so the
 wiring stays covered; a `max_seconds` case fails when the hook takes longer, and
 a case with `says` when the reason leaves out any of its phrases. The process
-cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case.
+cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case. A
+case's `files` ({path under HOME: text, or [text, times]}) are on disk while it
+runs, for a rule that reads a file the command names (`~/scratch/1/pr.md`).
 """
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,6 +48,23 @@ def make_repo(root, name, branch):
     if branch != "main":
         subprocess.run(git + [path, "checkout", "-q", "-b", branch], check=True)
     return path
+
+
+def place_files(home, files):
+    """Write the case's files under its HOME; returns the top-level paths to remove after it."""
+    tops = set()
+    for rel, text in files.items():
+        path = os.path.join(home, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text if isinstance(text, str) else text[0] * text[1])
+        tops.add(os.path.join(home, rel.split("/")[0]))
+    return tops
+
+
+def remove(paths):
+    for path in paths:
+        shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
 
 
 def load_guard():
@@ -114,10 +134,14 @@ def main():
         for case in cases:
             cwd, home = repos[case.get("repo", "none")], homes[case.get("aliases", True)]
             background = case.get("background", False)
-            if by_process(case):
-                got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"))
-            else:
-                got, reason = decide(guard, case["cmd"], cwd, home, background)
+            placed = place_files(home, case.get("files", {}))
+            try:
+                if by_process(case):
+                    got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"))
+                else:
+                    got, reason = decide(guard, case["cmd"], cwd, home, background)
+            finally:
+                remove(placed)
             ok = got == case["expect"] and all(phrase in reason for phrase in case.get("says", []))
             failed += not ok
             mark = "ok  " if ok else "FAIL"
