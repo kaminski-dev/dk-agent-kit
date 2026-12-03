@@ -1500,7 +1500,8 @@ def sub_heredocs(seg):
 
 
 def pr_attribution_words(segs, cwd):
-    """A `gh pr create` or `gh pr edit` whose body holds the attribution line: in --body or -b, in a here-doc that
+    """A `gh pr create` or `gh pr edit` whose body holds the attribution line: in --body or -b, with the variables
+    the call set filled in, in a here-doc that
     feeds it (its stdin for `--body-file -`, a substitution in --body or in a variable --body names, one an earlier
     command writes to the body file), or in the body file on disk, unless the call rewrites that file with `>`."""
     walk, assigned, written = Walk(cwd), {}, collections.defaultdict(list)
@@ -1516,7 +1517,7 @@ def pr_attribution_words(segs, cwd):
         if found is None:
             continue
         bodies, files = found
-        texts = list(bodies)
+        texts = [walk.resolve(b, seg)[0] for b in bodies]
         if any("$" in b for b in bodies):
             texts += sub_heredocs(seg)
             texts += [h for b in bodies for m in VARIABLE.finditer(b) for h in assigned.get(m.group(1) or m.group(2), [])]
