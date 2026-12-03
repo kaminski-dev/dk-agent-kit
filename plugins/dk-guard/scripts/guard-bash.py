@@ -9,7 +9,8 @@ special parameter such as `path` as a loop, read or assigned variable, `$name:`
 before a zsh modifier, a variable holding a spaced command as the command, a
 function named like one of the user's zsh aliases) or blocked the session (a CI
 or merge wait outside run_in_background, though not three quick reads of the
-merge state) or dropped the issue body (`gh issue view --comments`) or a
+merge state) or dropped the issue body (`gh issue view --comments`) or put
+the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
