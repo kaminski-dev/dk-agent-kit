@@ -52,3 +52,21 @@ Search: every segment of the 118,982 calls whose program is `perl` and whose scr
 The first `GIT_ASK` pattern's run-verb prefix needs a space after the verb, so with a colon the match starts at `git`, and the text before it ends in a backtick that `LEAD` does not take. `git worktree add` already reads `Run:` as an ask (#163).
 
 Search: the 3,965 Agent calls, each read as a fork. No description or prompt has a run verb (`run`, `use`, `execute`, `start with`) and a colon before an optionally quoted `git commit`, `git push` or `gh pr create`, and no call's verdict changes when such a colon is taken out.
+
+### zsh `repeat` or `eval` around a command the guard denies (#229)
+
+The 2026-11 retro (#229, class 2) proposed a wrapper matrix in the guard's test: every `deny` case replayed inside each wrapper the splitter reads. A prototype of it on `origin/main` 347d1ed replayed the 331 single-line deny cases in 8 wrappers. 214 of them are allowed under `repeat 1`, because only the wait rules look inside a `repeat`; `eval` hides its argument from every rule.
+
+| Command | Verdict |
+|---|---|
+| `docker container prune -f` | deny |
+| `repeat 1 docker container prune -f` | allow |
+| `repeat 3 do docker container prune -f; done` | allow |
+| `repeat 2 git push origin main` | allow |
+| `repeat 600 gh pr checks 12` | deny |
+| `eval 'docker container prune -f'` | allow |
+| `c='git push origin main'; eval "$c"` | allow |
+
+The matrix is not built: it would turn each `allow` row above into a failing case that no past command asks for. The other seven wrappers (`bash -c`, `( … )`, `$( … )`, a pipe into the command, `{ …; }`, `for`, `foreach`) gave 157 more replays that were not denied. They were not classified one by one. The ones read are rules whose answer rightly changes inside the wrapper (a `cat` that a pipe now feeds, a zsh-only name inside `bash -c`, a push after a `cd` the wrapper scopes) and commands the splitter cannot read (#192).
+
+Search: on 2026-12-03, the 118,982 calls of the 2026-12-01 extract plus 12,903 distinct Bash calls made since, 131,885 in all, with here-doc bodies left out. A `repeat <count>` at a command start, with or without `do`, is in 9 calls, each of them text inside a quoted `grep` pattern or commit message, and none gets another verdict with the `repeat` taken out. An `eval` at a command start is in 1,511 calls (1,523 matches), most of them `eval "$(scripts/verify/stack.sh …)"`; in none is the whole call allowed while its argument, read as a command, is denied or asked.
