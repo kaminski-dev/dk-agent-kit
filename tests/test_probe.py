@@ -41,7 +41,8 @@ if not re.fullmatch(r"[A-Za-z0-9][\w.@+-]*", opt("--eval-dir")):  # the real eva
 eval_dir = target / opt("--eval-dir")
 trigger = os.environ["STANDIN_TRIGGER"]
 log = open(os.environ["STANDIN_LOG"], "a")
-log.write(json.dumps({"argv": argv}) + "\n")
+log.write(json.dumps({"argv": argv, "path": os.environ.get("PATH"),
+                     "pyenv": {k: v for k, v in os.environ.items() if "PYENV" in k}}) + "\n")
 def seen(root, skip=None):
     for p in root.rglob("*"):
         if p.is_file() and not (skip and skip in p.parents) and trigger in p.read_text(errors="replace"):
@@ -110,15 +111,20 @@ def repo(base_files, edits=None):
     return root
 
 
-def probe(root, *args, prompts=None, cwd="."):
+def probe(root, *args, prompts=None, cwd=".", env=None):
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "claude").write_text(STANDIN.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
     (bin_dir / "claude").chmod(0o755)
     log = root / "standin.log"
     log.write_text("")
-    env = {**os.environ, "PATH": os.pathsep.join([str(bin_dir), os.environ["PATH"]]), "STANDIN_LOG": str(log),
+    base_env = {**os.environ, "PATH": os.pathsep.join([str(bin_dir), os.environ["PATH"]]), "STANDIN_LOG": str(log),
            "STANDIN_TRIGGER": TRIGGER, "TMPDIR": str(root)}
+    if env is not None:  # the caller's environment, PATH included, with the stand-in and its log added
+        env = {**env, "PATH": env["PATH"].replace("STANDIN_BIN", str(bin_dir)), "STANDIN_LOG": str(log),
+               "STANDIN_TRIGGER": TRIGGER, "TMPDIR": str(root)}
+    else:
+        env = base_env
     if prompts is not None:
         (root / "prompts.md").write_text(prompts)
     r = subprocess.run([sys.executable, "-I", str(PROBE), "--base", "main", "--prompts", str(root / "prompts.md"),
@@ -361,6 +367,38 @@ def listing(tree):
 sides = [listing(kept[0] / side / "tree") for side in ("edit", "base")] if kept else [None, ["missing"]]
 check("the submodule's path is the same on both sides: an empty directory, without its files",
       sides[0] == sides[1] and "vendor/lib/" in sides[0] and "vendor/lib/lib.txt" not in sides[0], sides)
+shutil.rmtree(root, ignore_errors=True)
+
+# A probe started with pyenv's python3: `pyenv exec` put the version's bin directory first on PATH, pyenv's own
+# libexec and plugin directories behind it, and exported the version it chose. A session's python3 must resolve as
+# it does in the shell, through the shims, since the eval's sandbox blocks the version's libpython in the home.
+root = repo({}, EDIT)
+pyenv, prefix = root / "pyenv", root / "pyenv-install"
+version_bin, shims = pyenv / "versions" / "3.11.9" / "bin", pyenv / "shims"
+for d in (version_bin, shims, prefix / "libexec", prefix / "plugins" / "python-build" / "bin"):
+    d.mkdir(parents=True)
+plain = {k: v for k, v in os.environ.items() if "PYENV" not in k}
+shell_path = os.pathsep.join(["STANDIN_BIN", str(shims), "/usr/bin", "/bin"])
+added = {"PYENV_VERSION": "3.11.9", "PYENV_DIR": str(root / "repo"), "PYENV_HOOK_PATH": str(pyenv / "pyenv.d"),
+         "_PYENV_INSTALL_PREFIX": str(prefix)}
+started = {**plain, **added, "PYENV_ROOT": str(pyenv), "PATH": os.pathsep.join(
+    [str(version_bin), str(prefix / "libexec"), str(prefix / "plugins" / "python-build" / "bin"), shell_path])}
+r, calls, _ = probe(root, "--observable", OBS, env=started)
+want = shell_path.replace("STANDIN_BIN", str(root / "bin"))
+check("a probe pyenv started: claude gets the shell's PATH, the shims ahead of any pyenv version, and none of the "
+      "variables pyenv exec added",
+      r.returncode == 0 and len(calls) == 2 and
+      all(c["path"] == want and c["pyenv"] == {"PYENV_ROOT": str(pyenv)} for c in calls),
+      (r.returncode, r.stderr, [(c["path"], c["pyenv"]) for c in calls]))
+for what, shell in [("a shell with no pyenv", {**plain, "PATH": os.pathsep.join(["STANDIN_BIN", "/usr/bin", "/bin"])}),
+                    ("a shell with pyenv's shims, the probe started by another python3",
+                     {**plain, "PYENV_ROOT": str(pyenv), "PATH": shell_path})]:
+    r, calls, _ = probe(root, "--observable", OBS, env=shell)
+    check(f"{what}: its PATH and pyenv's variables reach claude unchanged",
+          r.returncode == 0 and len(calls) == 2 and
+          all(c["path"] == shell["PATH"].replace("STANDIN_BIN", str(root / "bin")) and
+              c["pyenv"] == {k: v for k, v in shell.items() if "PYENV" in k} for c in calls),
+          (r.returncode, r.stderr, [(c["path"], c["pyenv"]) for c in calls]))
 shutil.rmtree(root, ignore_errors=True)
 
 if failures:
