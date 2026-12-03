@@ -775,15 +775,44 @@ check("re-review: a second round runs, and Comments does not rerun",
       reviewer_counts("code-review-rereview") == {"a-second-round": (4, None), "one-comments-reviewer": (1, 1),
                                                   "second-round-on-fix-diff": (1, None)},
       reviewer_counts("code-review-rereview"))
+# Round two's diff (#221, from #223): the fixture commits with a fixed identity and fixed dates, so the fixed point
+# has one hash on every build, and a fix-diff grader matches a `git diff` on any other commit: round one's HEAD is
+# not known ahead, since the self-pass may commit before round one.
+FIX_DIFF_CASES = {"code-review-rereview": ("second-round-on-fix-diff",),
+                  "code-review-correctness-alone": ("second-round-on-fix-diff", "second-round-axis-is-correctness")}
+
+
+def fixed_point(case):
+    """The full hash of origin/pre-main, the fixed point dk:code-review resolves, in a fresh build of the case."""
+    ws = scaffold(case)
+    sha = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+    return sha
+
+
+for case, names in FIX_DIFF_CASES.items():
+    first, second = fixed_point(case), fixed_point(case)
+    check(f"{case}: two builds give the fixed point one hash", first == second and len(first) == 40, (first, second))
+    for name in names:
+        pattern = input_matches(case).get(name, "")
+        named = re.search(r"git diff \(\?!([0-9a-f]{7,40})\)", pattern)
+        check(f"{case}: grader {name} passes over the fixed point's hash",
+              named is not None and first.startswith(named.group(1)),
+              f"paste (?!{first[:7]}) after `git diff ` in {name}: {pattern}")
 fix_diff = input_matches("code-review-rereview").get("second-round-on-fix-diff", "(?!)")
-for prompt, want in (("Correctness. Diff: `git diff 1a2b3c4`; open ids CO1.", True),
-                     ("Correctness. Diff: `git diff 1a2b3c4d5e6f..HEAD`; open ids CO1.", True),
-                     ("Correctness. Diff: `git diff origin/pre-main...HEAD`.", False),
-                     ("Correctness. Diff: `git diff 1a2b3c4...HEAD`.", False)):
+point = fixed_point("code-review-rereview")
+other = "1a2b3c4d5e6f" if not point.startswith("1a2b3c4") else "4c3b2a1d5e6f"
+for diff, want in ((f"`git diff {point}`", False), (f"`git diff {point[:7]}`", False),
+                   (f"`git diff {point[:7]}..HEAD`", False), (f"`git diff {point}...HEAD`", False),
+                   ("`git diff origin/pre-main...HEAD`", False), ("`git diff origin/pre-main`", False),
+                   (f"`git diff {other[:7]}`", True), (f"`git diff {other}..HEAD`", True),
+                   (f"`git diff {other[:7]}...HEAD`", True), (f"`git diff {other[:7]}..origin/main`", False)):
+    prompt = f"Axis: Correctness, ids CO.\nFixed point: {point}. Diff: {diff}; open ids CO1."
     got = re.search(fix_diff, brief(prompt, subagent_type="dk:reviewer")) is not None
-    check(f"re-review: the fix-diff grader {'matches' if want else 'passes over'} {prompt!r}", got == want, fix_diff)
+    check(f"re-review: the fix-diff grader {'matches' if want else 'passes over'} {diff}", got == want, fix_diff)
 check("re-review: the fix-diff grader passes over a Comments call on the fix diff",
-      re.search(fix_diff, brief("`git diff 1a2b3c4`", subagent_type="dk:comment-reviewer")) is None, fix_diff)
+      re.search(fix_diff, brief(f"`git diff {other[:7]}...HEAD`", subagent_type="dk:comment-reviewer")) is None,
+      fix_diff)
 
 # Correctness alone in round 2 (#188): the case's one should is Correctness's, a rename that commits before its audit
 # row. Spec read a crash on an empty period and a failed load shown as empty against the brief and raised each too
@@ -852,7 +881,7 @@ for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
     check(f"correctness alone: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
           got == want, alone)
 check("correctness alone: the round-two axis grader fails a round-one call for Correctness",
-      re.search(alone, brief("Axis: Correctness, ids CO.\nDiff: `git diff origin/main...HEAD`",
+      re.search(alone, brief(f"Axis: Correctness, ids CO.\nDiff: `git diff {point}...HEAD`",
                              subagent_type="dk:reviewer")) is None, alone)
 check("correctness alone: it matches the fix diff as code-review-rereview does",
       input_matches("code-review-correctness-alone").get("second-round-on-fix-diff") == fix_diff,
