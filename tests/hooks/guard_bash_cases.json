@@ -139,7 +139,7 @@
   {"cmd": "cd ~/w && gh pr edit 12 -F pr.md", "files": {"w/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
   {"cmd": "gh pr edit 12 --body-file=~/scratch/12/pr.md", "files": {"scratch/12/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "allow"},
   {"cmd": "cd ~/w && gh pr create --title t -Fpr.md", "files": {"w/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
-  {"cmd": "gh pr create --title t --body 'Closes #9' ; echo 'unterminated\ngh pr edit 9 --body '🤖 Generated with [Claude Code](https://claude.com/claude-code)'", "expect": "deny"},
+  {"cmd": "gh pr create --title t --body 'Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'\necho 'unterminated", "expect": "deny"},
   {"cmd": "gh pr create --title t --body-file ~/scratch/12/pr.md; echo 'unterminated", "files": {"scratch/12/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
   {"why": "#234: a body without the line, a body file the guard cannot read, a stale file the call rewrites, and the line quoted as code pass", "cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "## Summary\n\nA change.\n\nCloses #9\n"}, "expect": "allow"},
   {"cmd": "gh pr create --title t --body-file ~/scratch/404/pr.md", "expect": "allow"},
