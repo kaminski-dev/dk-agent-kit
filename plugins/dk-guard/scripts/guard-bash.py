@@ -1501,9 +1501,9 @@ def sub_heredocs(seg):
 
 def pr_attribution_words(segs, cwd):
     """A `gh pr create` or `gh pr edit` whose body holds the attribution line: in --body or -b, with the variables
-    the call set filled in, in a here-doc that
-    feeds it (its stdin for `--body-file -`, a substitution in --body or in a variable --body names, one an earlier
-    command writes to the body file), or in the body file on disk, unless the call rewrites that file with `>`."""
+    the call set filled in, in a here-doc that feeds it (its stdin for `--body-file -`, a substitution in --body or
+    in a variable --body names, one an earlier command writes to the body file since its last `>` there), or in the
+    body file on disk, unless the call rewrites that file with `>`."""
     walk, assigned, written = Walk(cwd), {}, collections.defaultdict(list)
     for seg in segs:
         words = walk.follow(seg)
@@ -1511,7 +1511,9 @@ def pr_attribution_words(segs, cwd):
             if op == "=":
                 assigned[name] = sub_heredocs(seg)
         for op, target in seg.redirects:
-            if op in (">", ">|", ">!", ">>", "&>", "&>>"):
+            if op in (">", ">|", ">!", "&>"):
+                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies)]
+            elif op in (">>", "&>>"):
                 written[walk.guess(target, seg)].append((op, seg.heredoc_bodies))
         found = pr_body_options(words)
         if found is None:
