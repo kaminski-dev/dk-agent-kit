@@ -63,6 +63,9 @@ CHECKS = [
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
                                                    AWAITING, BIN + "dk-runs"]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
+    # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
+    Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON],
+          fast=True),
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
     skill("batch-pr"),
