@@ -11,4 +11,4 @@ with the first vendored skill) records the commit each copy was taken from.
 | [humanlayer/humanlayer](https://github.com/humanlayer/humanlayer) | `99abe67` | Apache-2.0, [humanlayer.LICENSE](humanlayer.LICENSE) | `research-codebase` and its three helper agents |
 | [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `1085050` (2026-10-27) | MIT (© 2026 Theo Browne), [tstack.LICENSE](tstack.LICENSE) | `modernize`; issue-flow's `pr-wait` watcher, ready gate, PR-open fallback and comment marker; the review budget in `code-review`, `implement` and the reviewer agents; `pr`'s problem-first opener and title; `handoff`'s pickup section |
 
-`dk-guard`, the settings fragment and `issue-flow`, apart from its tstack material, are original work. `upstream/UPSTREAM.md` lists every adapted file and what changed.
+`dk-guard`, the settings fragment and `issue-flow`, apart from its tstack material, are original work. `upstream/UPSTREAM.md` lists every adapted file and whether it was changed; the kit's git history holds what changed.
