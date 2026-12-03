@@ -110,12 +110,14 @@ else:
         errors.append("skills/ordering-check: tla-toolchain does not name pstack by a full 40-character commit "
                       "(`PSTACK_COMMIT=<sha>`, #209)")
 
-# The view's labelling rules are adapted from statechart's Pick the chart, so its UPSTREAM.md row says so (#210).
-upstream = (lib.ROOT / "upstream" / "UPSTREAM.md").read_text()
-row = re.search(r"^\| skills/ordering-check \|.*$", upstream, re.M)
-if not row or "view's labelling rules" not in row.group(0) or "checks nothing" in row.group(0):
-    errors.append("upstream/UPSTREAM.md: the skills/ordering-check row does not cover the view's labelling rules, "
-                  "or still says the TLA+ branch checks nothing (#210)")
+# The view's labelling rules are adapted from statechart's Pick the chart, so each file's "Adapted from" header
+# says so (#210).
+for name in ("SKILL.md", "tla.md"):
+    path = lib.DK / "skills" / "ordering-check" / name
+    header = re.search(r"<!-- Adapted from [^\n]*?skills/statechart[^\n]*?-->", path.read_text()) if path.is_file() else None
+    if not header or "view's labelling rules" not in header.group(0) or "checks nothing" in header.group(0):
+        errors.append(f"skills/ordering-check/{name}: its Adapted from header does not name skills/statechart and "
+                      "the view's labelling rules, or says the TLA+ branch checks nothing (#210)")
 
 readme = (lib.ROOT / "README.md").read_text()
 overview = re.search(r"^\| `plugins/dk` \|.*$", readme, re.M)

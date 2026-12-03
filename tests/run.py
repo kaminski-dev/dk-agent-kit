@@ -76,7 +76,7 @@ CHECKS = [
     skill("implement-spec", "plugins/dk/evals/_fixture/bin/gh"),
     skill("issue-flow"),
     skill("modernize"),
-    skill("ordering-check", "README.md", "THIRD_PARTY/*", "upstream/UPSTREAM.md"),
+    skill("ordering-check", "README.md", "THIRD_PARTY/*"),
     skill("post-deploy-check", HOOKS + "session-baseline.py", SKILLS + "issue-flow/after-merge.md"),
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
     skill("retro"),
