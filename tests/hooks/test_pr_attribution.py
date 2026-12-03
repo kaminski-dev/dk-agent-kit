@@ -73,6 +73,7 @@ def case_a_body_without_the_line_or_with_it_as_code_is_allowed():
     assert_allowed(run({"title": "t", "body": BODY}))
     assert_allowed(run({"title": "t", "body": f"The guard denies this line:\n\n```\n{LINE}\n```\n\n{BODY}"}))
     assert_allowed(run({"title": "t", "body": f"The guard denies `{LINE}`.\n\n{BODY}"}))
+    assert_denied(run({"title": "t", "body": f"Intro `a` and ``b`\n\n{LINE}\n\n{BODY} `c`"}))
     assert_allowed(run({"number": 12, "title": "Only the title"}, tool="mcp__t3-code__pull_request_update"))
 
 
@@ -94,6 +95,8 @@ def case_a_crash_fails_open():
 
 def case_a_tool_that_is_no_pr_tool_is_not_matched():
     rx = matcher()
+    hook = open(HOOK).read()
+    assert f're.compile(r"{rx}")' in hook, "the hook's own PR_TOOL pattern differs from the hooks.json matcher"
     for tool in PR_TOOLS:
         assert re.search(rx, tool), (rx, tool)
     for tool in OTHER_TOOLS:

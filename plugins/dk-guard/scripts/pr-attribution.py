@@ -28,14 +28,14 @@ def decide(data):
         "guard_bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard-bash.py"))
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
-    return guard.ATTRIBUTION_LINE[1] if guard.carries_attribution(tool_input["body"]) else None
+    return guard.ATTRIBUTION_FINDING[1] if guard.carries_attribution(tool_input["body"]) else None
 
 
 def main():
     try:
         reason = decide(json.load(sys.stdin))
     except Exception:
-        return  # fail open: a crash never blocks a PR call
+        return
     if reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": "dk-guard: " + reason}}))

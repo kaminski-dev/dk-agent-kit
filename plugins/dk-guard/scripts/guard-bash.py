@@ -1427,14 +1427,14 @@ def side_finding_words(segs):
     return []
 
 
-# dk:pr ends a PR body on its `Closes #N` or `Refs #N` line, with no attribution line after it (#234).
 ATTRIBUTION = "Generated with [Claude Code]"
-ATTRIBUTION_LINE = ("deny", "This PR body carries the `Generated with [Claude Code]` line. dk:pr ends a PR body on "
+ATTRIBUTION_FINDING = ("deny", "This PR body carries the `Generated with [Claude Code]` line. dk:pr ends a PR body on "
                     "its `Closes #N` or `Refs #N` line with no attribution line after it, whatever the harness asks: "
-                    "drop the line from the body (from the file, for --body-file) and run the call again.")
-BODY_FILE_MAX = 1 << 20  # a larger body file is not read
+                    "drop the line from the body and run the call again (for --body-file, edit the file in a call of its "
+                       "own: the guard reads it before this call runs).")
+BODY_FILE_MAX = 1 << 20
 FENCED_BLOCK = LazyPattern(r"^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]{0,3}\1[`~]*[ \t]*$|\Z)", re.M | re.S)
-CODE_SPAN = LazyPattern(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+CODE_SPAN = LazyPattern(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)  # a span ends at a blank line
 
 
 def carries_attribution(body):
@@ -1463,9 +1463,9 @@ def body_options(args):
 
 
 def pr_body_options(words):
-    """body_options of a `gh pr create` or `gh pr edit`, or None for another command."""
+    """body_options of a `gh pr create` (or its alias `new`) or `gh pr edit`, or None for another command."""
     args = gh_args(words) or []
-    return body_options(args[2:]) if args[:2] in (["pr", "create"], ["pr", "edit"]) else None
+    return body_options(args[2:]) if args[:2] in (["pr", "create"], ["pr", "new"], ["pr", "edit"]) else None
 
 
 def read_body_file(path):
@@ -1516,14 +1516,15 @@ def pr_attribution_words(segs, cwd):
             if not any(op in (">", ">|", ">!", "&>") for op, _ in writes):
                 texts.append(read_body_file(path))
         if any(map(carries_attribution, texts)):
-            return [ATTRIBUTION_LINE]
+            return [ATTRIBUTION_FINDING]
     return []
 
 
 def check_pr_attribution(cmd, cwd):
     """pr_attribution_words for a command the splitter cannot read: the raw text from the call on when it carries
-    --body, since a quoted body may span lines the raw words stop at, its body files, and every here-doc body of
-    the call when the body is not plain text in --body."""
+    --body, since a quoted body may span lines the raw words stop at, and its body files. Which here-doc feeds what
+    is not known here, so every here-doc body of the call counts when the body may come from one: stdin, a `$` in
+    --body, or a body file the raw text redirects into, which is then not read from disk."""
     raw = strip_heredocs(cmd)
     heredocs = "\n".join(line for line, expands in heredoc_lines(cmd) if expands is not None)
     for offset, words, path in raw_invocations(raw, cwd, "gh"):
@@ -1532,17 +1533,18 @@ def check_pr_attribution(cmd, cwd):
             continue
         bodies, files = found
         texts = [raw[offset:]] if bodies else []
-        if files or any("$" in b for b in bodies):
-            texts.append(heredocs)
+        fed = any("$" in b for b in bodies)
         for name, attached in files:
-            if name == "-" or RUN_TIME.search(name):
-                continue
-            target = name if attached else os.path.expanduser(name)
-            target = target if os.path.isabs(target) else os.path.join(path, target) if path else ""
-            if not re.search(r">[|!]?\s*['\"]?" + re.escape(name) + r"(?![\w./-])", raw):
-                texts.append(read_body_file(target))
+            if name == "-" or re.search(r">[|!]?\s*['\"]?" + re.escape(name) + r"(?![\w./-])", raw):
+                fed = True
+            elif not RUN_TIME.search(name):
+                target = name if attached else os.path.expanduser(name)
+                texts.append(read_body_file(target if os.path.isabs(target) else os.path.join(path, target)
+                                            if path else ""))
+        if fed:
+            texts.append(heredocs)
         if any(map(carries_attribution, texts)):
-            return [ATTRIBUTION_LINE]
+            return [ATTRIBUTION_FINDING]
     return []
 
 
