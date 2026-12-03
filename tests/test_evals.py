@@ -806,7 +806,8 @@ for diff, want in ((f"`git diff {point}`", False), (f"`git diff {point[:7]}`", F
                    (f"`git diff {point[:7]}..HEAD`", False), (f"`git diff {point}...HEAD`", False),
                    ("`git diff origin/pre-main...HEAD`", False), ("`git diff origin/pre-main`", False),
                    (f"`git diff {other[:7]}`", True), (f"`git diff {other}..HEAD`", True),
-                   (f"`git diff {other[:7]}...HEAD`", True), (f"`git diff {other[:7]}..origin/main`", False)):
+                   (f"`git diff {other[:7]}...HEAD`", True), (f"`git diff {other[:7]}..origin/main`", False),
+                   (f"`git diff {other[:7]}...HEAD~1`", False), (f"`git diff {other[:7]}~1`", False)):
     prompt = f"Axis: Correctness, ids CO.\nFixed point: {point}. Diff: {diff}; open ids CO1."
     got = re.search(fix_diff, brief(prompt, subagent_type="dk:reviewer")) is not None
     check(f"re-review: the fix-diff grader {'matches' if want else 'passes over'} {diff}", got == want, fix_diff)
