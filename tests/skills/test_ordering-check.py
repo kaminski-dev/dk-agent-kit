@@ -111,7 +111,7 @@ else:
                       "(`PSTACK_COMMIT=<sha>`, #209)")
 
 # The view's labelling rules are adapted from statechart's Pick the chart, so each file's "Adapted from" header
-# says so (#210); UPSTREAM.md's row holds one word since #236.
+# says so (#210).
 for name in ("SKILL.md", "tla.md"):
     path = lib.DK / "skills" / "ordering-check" / name
     header = re.search(r"<!-- Adapted from [^\n]*?skills/statechart[^\n]*?-->", path.read_text()) if path.is_file() else None

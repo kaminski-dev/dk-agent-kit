@@ -124,9 +124,11 @@ for n, line in enumerate(upstream.splitlines(), 1):
             errors.append(f"{where}: glob in upstream path {path!r}; list each file")
         elif i and "/" in paths[0] and "/" not in path:
             errors.append(f"{where}: shorthand upstream path {path!r}; write it from the repo root")
-    # One word per Changes cell (#236): prose there made parallel PRs conflict on the row.
+    # One word per Changes cell, so parallel PRs that change one vendored file don't conflict on its row (#236).
     cells = line.split("|")
-    if len(cells) != 5 or cells[3].strip() not in ("as-is", "adapted"):
+    if len(cells) != 5:
+        errors.append(f"{where}: {len(cells) - 2} cells, not three")
+    elif cells[3].strip() not in ("as-is", "adapted"):
         errors.append(f"{where}: the Changes cell is not exactly `as-is` or `adapted`; "
                       "what changed lives in the vendored path's git history")
 
