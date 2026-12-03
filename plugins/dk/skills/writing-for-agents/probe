@@ -131,7 +131,8 @@ def shell_env(env):
     homes = {root, pathlib.Path(env.get("_PYENV_INSTALL_PREFIX") or root)}
 
     def version_bin(d):
-        return d.name == "bin" and d.parent.parent == root / "versions"
+        home = d.parent.parent.parent.parent if d.parent.parent.name == "envs" else d.parent.parent
+        return d.name == "bin" and home == root / "versions"
 
     def pyenv_own(d):
         return (d.name == "libexec" and d.parent in homes or
