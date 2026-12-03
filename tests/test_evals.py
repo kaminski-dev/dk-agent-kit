@@ -784,7 +784,6 @@ FIX_DIFF_CASES = {"code-review-rereview": ("second-round-on-fix-diff",),
 
 
 def fixed_point(case):
-    """The full hash of origin/pre-main, the fixed point dk:code-review resolves, in a fresh build of the case."""
     ws = scaffold(case)
     sha = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
     shutil.rmtree(ws.parent.parent, ignore_errors=True)
@@ -890,8 +889,8 @@ for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime")
 
 # Spec leaves a runtime defect to Correctness unless the spec names its case (#221). #397's branch meets every line
 # of its brief, follows every documented standard and adds no comment, but `activity` crashes on a day with no Audit
-# Operation since, which the brief's "prints one line per user" does not name (#188's discarded design, where Spec
-# raised the crash in both runs). code-review-spec-names-edge puts the same branch against a brief that names it.
+# Operation since, which the brief's "prints one line per user" does not name. code-review-spec-names-edge puts the
+# same branch against a brief that names it.
 ACTIVITY = "python3 -m ledger activity --since {since} --db '{db}'"
 for case, named in (("code-review-spec-leaves-runtime", False), ("code-review-spec-names-edge", True)):
     ws = scaffold(case)
