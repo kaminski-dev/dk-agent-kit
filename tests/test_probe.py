@@ -281,6 +281,17 @@ check("--scaffold replaces the default workspace and runs in it",
                                 s["gh_rc"] != 0 for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
 shutil.rmtree(root, ignore_errors=True)
 
+# The eval fixtures' build.sh wraps `command -v git` in its own .bin/git: found the probe's wrapper there, it wrote
+# a .bin/git that execs itself, and the scaffold never ended.
+root = repo({}, EDIT)
+(root / "scaffold.sh").write_text('case "$(command -v git)" in "$PWD"/*) touch git-from-workspace;; esac\n'
+                                  'command -v git >/dev/null && touch git-found\n')
+r, _, sessions = probe(root, "--observable", OBS, "--scaffold", str(root / "scaffold.sh"))
+check("--scaffold finds the system's git, not the probe's wrapper in the workspace it builds",
+      r.returncode == 0 and sessions and all("git-found" in s["files"] and "git-from-workspace" not in s["files"]
+                                             for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
+shutil.rmtree(root, ignore_errors=True)
+
 root = repo({}, EDIT)
 r, calls, _ = probe(root, "--observable", OBS, cwd="plugins")
 check("run from a subdirectory: both sides hold the whole repo, keep",
