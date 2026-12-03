@@ -165,6 +165,7 @@
   {"cmd": "cat > ~/scratch/9/pr.md <<'A'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nA\ncat > ~/scratch/9/pr.md <<'B'\nCloses #9\nB\ngh pr create --title t --body-file ~/scratch/9/pr.md", "expect": "allow"},
   {"cmd": "cat > ~/scratch/9/pr.md <<'A'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nA\ncat >> ~/scratch/9/pr.md <<'B'\nMore.\nB\ngh pr create --title t --body-file ~/scratch/9/pr.md", "expect": "deny"},
   {"why": "PR #238 CodeRabbit round 1: nested substitutions are scanned once each, not once per enclosing one", "cmd": "B=$(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo x)))))))))))))))))))))))))", "max_seconds": 1, "expect": "allow"},
+  {"cmd": "gh pr create --title t --body \"$(echo \"$(cat <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\")\"", "expect": "deny"},
   {"why": "redirection is not a refspec", "cmd": "cd /tmp && git push -q -f origin \"${c}:refs/heads/verify-assets/1010\" 2>&1 | tail -1", "repo": "feature", "expect": "allow"},
   {"cmd": "git push origin fix/1047 >/dev/null 2>&1", "repo": "feature", "expect": "allow"},
   {"why": "#30 review: a push that goes to the current branch asks when the branch is unknown (a cd or -C target known only at run time, no checkout)", "cmd": "for w in 224 246; do cd ~/workspace/clientdata-$w && git push -q; done", "repo": "main", "expect": "ask"},

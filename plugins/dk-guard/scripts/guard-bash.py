@@ -1494,8 +1494,9 @@ def read_body_file(path):
 
 
 def sub_heredocs(seg):
-    """The here-doc bodies inside the segment's substitutions, at any depth."""
-    return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies + sub_heredocs(inner)]
+    """The here-doc bodies inside the segment's substitutions, at any depth: each substitution's segments hold
+    those of the substitutions nested in it."""
+    return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
 def pr_attribution_words(segs, cwd):
