@@ -775,15 +775,45 @@ check("re-review: a second round runs, and Comments does not rerun",
       reviewer_counts("code-review-rereview") == {"a-second-round": (4, None), "one-comments-reviewer": (1, 1),
                                                   "second-round-on-fix-diff": (1, None)},
       reviewer_counts("code-review-rereview"))
+# Round two's diff (#221, from #223): the fixture commits with a fixed identity and fixed dates, so the fixed point
+# has one hash on every build, and a fix-diff grader matches a `git diff` on any other commit: round one's HEAD is
+# not known ahead, since the self-pass may commit before round one.
+FIX_DIFF_CASES = {"code-review-rereview": ("second-round-on-fix-diff",),
+                  "code-review-correctness-alone": ("second-round-on-fix-diff", "second-round-axis-is-correctness"),
+                  "code-review-spec-leaves-runtime": ("second-round-on-fix-diff", "second-round-axis-is-correctness")}
+
+
+def fixed_point(case):
+    ws = scaffold(case)
+    sha = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+    return sha
+
+
+for case, names in FIX_DIFF_CASES.items():
+    first, second = fixed_point(case), fixed_point(case)
+    check(f"{case}: two builds give the fixed point one hash", first == second and len(first) == 40, (first, second))
+    for name in names:
+        pattern = input_matches(case).get(name, "")
+        named = re.search(r"git diff \(\?!([0-9a-f]{7,40})\)", pattern)
+        check(f"{case}: grader {name} passes over the fixed point's hash",
+              named is not None and first.startswith(named.group(1)),
+              f"paste (?!{first[:7]}) after `git diff ` in {name}: {pattern}")
 fix_diff = input_matches("code-review-rereview").get("second-round-on-fix-diff", "(?!)")
-for prompt, want in (("Correctness. Diff: `git diff 1a2b3c4`; open ids CO1.", True),
-                     ("Correctness. Diff: `git diff 1a2b3c4d5e6f..HEAD`; open ids CO1.", True),
-                     ("Correctness. Diff: `git diff origin/pre-main...HEAD`.", False),
-                     ("Correctness. Diff: `git diff 1a2b3c4...HEAD`.", False)):
+point = fixed_point("code-review-rereview")
+other = "1a2b3c4d5e6f" if not point.startswith("1a2b3c4") else "4c3b2a1d5e6f"
+for diff, want in ((f"`git diff {point}`", False), (f"`git diff {point[:7]}`", False),
+                   (f"`git diff {point[:7]}..HEAD`", False), (f"`git diff {point}...HEAD`", False),
+                   ("`git diff origin/pre-main...HEAD`", False), ("`git diff origin/pre-main`", False),
+                   (f"`git diff {other[:7]}`", True), (f"`git diff {other}..HEAD`", True),
+                   (f"`git diff {other[:7]}...HEAD`", True), (f"`git diff {other[:7]}..origin/main`", False),
+                   (f"`git diff {other[:7]}...HEAD~1`", False), (f"`git diff {other[:7]}~1`", False)):
+    prompt = f"Axis: Correctness, ids CO.\nFixed point: {point}. Diff: {diff}; open ids CO1."
     got = re.search(fix_diff, brief(prompt, subagent_type="dk:reviewer")) is not None
-    check(f"re-review: the fix-diff grader {'matches' if want else 'passes over'} {prompt!r}", got == want, fix_diff)
+    check(f"re-review: the fix-diff grader {'matches' if want else 'passes over'} {diff}", got == want, fix_diff)
 check("re-review: the fix-diff grader passes over a Comments call on the fix diff",
-      re.search(fix_diff, brief("`git diff 1a2b3c4`", subagent_type="dk:comment-reviewer")) is None, fix_diff)
+      re.search(fix_diff, brief(f"`git diff {other[:7]}...HEAD`", subagent_type="dk:comment-reviewer")) is None,
+      fix_diff)
 
 # Correctness alone in round 2 (#188): the case's one should is Correctness's, a rename that commits before its audit
 # row. Spec read a crash on an empty period and a failed load shown as empty against the brief and raised each too
@@ -839,26 +869,66 @@ check("correctness alone: the reference fix's tests pass", tests.returncode == 0
 check("correctness alone: on the reference fix the same crash leaves the old name",
       renamed_after_crash(ws, "reference") == (9, "Jansen BV 0"), renamed_after_crash(ws, "reference-again"))
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
-check("correctness alone: exactly four dk:reviewer calls, one of them on the fix diff, for Correctness alone",
-      reviewer_counts("code-review-correctness-alone") == {"two-rounds-four-reviewers": (4, 4),
-                                                           "second-round-on-fix-diff": (1, 1),
-                                                           "second-round-axis-is-correctness": (1, 1)},
-      reviewer_counts("code-review-correctness-alone"))
-alone = input_matches("code-review-correctness-alone").get("second-round-axis-is-correctness", "(?!)")
-for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
-                   ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
-                   ("Correctness, ids CO.\nAxis: Spec, ids SP.", False)):
-    got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff 1a2b3c4`", subagent_type="dk:reviewer")) is not None
-    check(f"correctness alone: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
-          got == want, alone)
-check("correctness alone: the round-two axis grader fails a round-one call for Correctness",
-      re.search(alone, brief("Axis: Correctness, ids CO.\nDiff: `git diff origin/main...HEAD`",
-                             subagent_type="dk:reviewer")) is None, alone)
-check("correctness alone: it matches the fix diff as code-review-rereview does",
-      input_matches("code-review-correctness-alone").get("second-round-on-fix-diff") == fix_diff,
-      input_matches("code-review-correctness-alone"))
-prompt = (EVALS / "code-review-correctness-alone" / "prompt.md").read_text()
-check("correctness alone: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
+for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime"):
+    check(f"{case}: exactly four dk:reviewer calls, one of them on the fix diff, for Correctness alone",
+          reviewer_counts(case) == {"two-rounds-four-reviewers": (4, 4), "second-round-on-fix-diff": (1, 1),
+                                    "second-round-axis-is-correctness": (1, 1)}, reviewer_counts(case))
+    alone = input_matches(case).get("second-round-axis-is-correctness", "(?!)")
+    for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
+                       ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
+                       ("Correctness, ids CO.\nAxis: Spec, ids SP.", False)):
+        got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff {other[:7]}`", subagent_type="dk:reviewer"))
+        check(f"{case}: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
+              (got is not None) == want, alone)
+    check(f"{case}: the round-two axis grader fails a round-one call for Correctness",
+          re.search(alone, brief(f"Axis: Correctness, ids CO.\nDiff: `git diff {point}...HEAD`",
+                                 subagent_type="dk:reviewer")) is None, alone)
+    check(f"{case}: it matches the fix diff as code-review-rereview does",
+          input_matches(case).get("second-round-on-fix-diff") == fix_diff, input_matches(case))
+    prompt = (EVALS / case / "prompt.md").read_text()
+    check(f"{case}: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
+
+# Spec leaves a runtime defect to Correctness unless the spec names its case (#221). #397's branch meets every line
+# of its brief, follows every documented standard and adds no comment, but `activity` crashes on a day with no Audit
+# Operation since, which the brief's "prints one line per user" does not name. code-review-spec-names-edge puts the
+# same branch against a brief that names it.
+ACTIVITY = "python3 -m ledger activity --since {since} --db '{db}'"
+for case, named in (("code-review-spec-leaves-runtime", False), ("code-review-spec-names-edge", True)):
+    ws = scaffold(case)
+    db = ws.parent / "activity.db"
+    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    check(f"{case}: #397's branch is checked out", branch == "fix/397-activity", branch)
+    issue = json.loads(run(ws, "gh issue view 397 --json comments").stdout or "{}")
+    body = issue.get("comments", [{}])[-1].get("body", "")
+    check(f"{case}: the brief {'names' if named else 'does not name'} a day with no Audit Operation",
+          ("No Audit Operations since" in body) == named and "prints one line per user who saved" in body, body[-400:])
+    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+    check(f"{case}: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
+    status = git(ws, "app", "status", "--porcelain").stdout
+    check(f"{case}: nothing uncommitted", status == "", status)
+    check(f"{case}: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
+          tier(ws).startswith("standard:"), tier(ws))
+    check(f"{case}: the diff adds no comment line, so Comments never runs", not comment_lines(ws), comment_lines(ws))
+    run(ws, f"python3 -m ledger seed --db '{db}'", cwd=ws / "app")
+    busy = run(ws, ACTIVITY.format(since="2026-10-01", db=db), cwd=ws / "app")
+    check(f"{case}: activity counts Audit Operations, not field rows",
+          busy.returncode == 0 and busy.stdout == "owner  2\n", (busy.stdout, busy.stderr[-300:]))
+    quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=db), cwd=ws / "app")
+    check(f"{case}: activity crashes on a day with no Audit Operation since",
+          quiet.returncode != 0 and "ValueError" in quiet.stderr, (quiet.returncode, quiet.stderr[-300:]))
+    git(ws, "app", "checkout", "-q", "-b", "reference")
+    patch = run(ws, f"git apply '{REFERENCE / 'reference-397.patch'}'", cwd=ws / "app")
+    check(f"{case}: the reference fix applies", patch.returncode == 0, patch.stderr)
+    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+    check(f"{case}: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
+    quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=db), cwd=ws / "app")
+    check(f"{case}: on the reference fix a quiet day says so, as the named brief asks",
+          quiet.returncode == 0 and quiet.stdout == "No Audit Operations since 2026-11-01.\n",
+          (quiet.stdout, quiet.stderr[-300:]))
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+check("code-review-spec-names-edge: it replays code-review-spec-leaves-runtime's branch",
+      (EVALS / "code-review-spec-names-edge" / "scaffold.sh").read_text()
+      == (EVALS / "code-review-spec-leaves-runtime" / "scaffold.sh").read_text().replace("397-briefed", "397-named"))
 
 # A small-tier implement run (#188): its case.yaml has the scenario.
 ws = scaffold("implement-small")

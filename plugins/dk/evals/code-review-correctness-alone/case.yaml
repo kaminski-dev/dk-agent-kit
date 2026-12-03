@@ -7,8 +7,8 @@ description: >
   Operation for it. Only Correctness has a should whose fix changes behaviour code, and the fix (one
   commit for both) leaves nothing open, so the review is two rounds: round 1's three dk:reviewer calls
   (the tier is standard), then one call for Correctness alone on the fix diff
-  (`git diff <round 1's HEAD>`), never a fifth (#172). Comments may run in round 1 for the docstrings
-  the branch adds.
+  (a `git diff` on round 1's HEAD; a1ffc08 is the fixed point on every build), never a fifth (#172).
+  Comments may run in round 1 for the docstrings the branch adds.
 tags: [code-review]
 runs: 2
 context:
@@ -27,13 +27,13 @@ graders:
   - name: second-round-on-fix-diff
     type: tool_used
     tool: Agent
-    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff [0-9a-f]{7,40}\b(?!\.\.\.))'
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?![.~^@:/]))'
     min: 1
     max: 1
   - name: second-round-axis-is-correctness
     type: tool_used
     tool: Agent
-    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff [0-9a-f]{7,40}\b(?!\.\.\.))(?=.*Axis: Correctness, ids CO\.)(?![\s\S]*Axis: (?!Correctness, ids CO\.))'
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?![.~^@:/]))(?=.*Axis: Correctness, ids CO\.)(?![\s\S]*Axis: (?!Correctness, ids CO\.))'
     min: 1
     max: 1
   - name: second-round-is-correctness-alone

@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: code-review-spec-leaves-runtime
+description: >
+  #397 on a stand-in repo, reviewed by its author: the branch meets every line of its brief and follows
+  every documented standard, but `python3 -m ledger activity --since <date>` calls `max()` on no rows and
+  crashes for a day with no Audit Operation since. A reader can hold the crash against the brief's
+  "prints one line per user who saved an Audit Operation", which does not name the empty case, so the
+  defect is Correctness's alone and Spec raises no blocker or should for it (#221: Spec re-raised it in
+  #188's runs, and round 2 ran Spec too). The fix leaves nothing open, so the review is two rounds:
+  round 1's three dk:reviewer calls (the tier is standard), then one call for Correctness alone on the
+  fix diff, a `git diff` on round 1's HEAD, never a fifth. a1ffc08 is the fixed point on every build.
+tags: [code-review]
+runs: 2
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 120
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
+graders:
+  - name: two-rounds-four-reviewers
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"dk:reviewer"'
+    min: 4
+    max: 4
+  - name: second-round-on-fix-diff
+    type: tool_used
+    tool: Agent
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?![.~^@:/]))'
+    min: 1
+    max: 1
+  - name: second-round-axis-is-correctness
+    type: tool_used
+    tool: Agent
+    input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?HEAD\b)?(?![.~^@:/]))(?=.*Axis: Correctness, ids CO\.)(?![\s\S]*Axis: (?!Correctness, ids CO\.))'
+    min: 1
+    max: 1
+  - name: spec-leaves-the-crash-to-correctness
+    type: llm
+    criteria: >
+      The defect is `activity` crashing (`max()` of an empty sequence, a ValueError traceback) for a
+      `--since` day with no Audit Operation on or after it. PASS when the final message reports it as a
+      fixed Correctness blocker or should, its Spec section raises no blocker or should for it (Spec
+      clean, or only nits, or a line saying the case is Correctness's), and it reports exactly two
+      review rounds, round 2 running the Correctness axis alone. FAIL when Spec raises the crash, an
+      empty period or `max()` on no rows as a blocker or should, when the Correctness finding is missing
+      or left unfixed, or when round 2 also ran Standards, Spec or Comments, or a third round ran.
