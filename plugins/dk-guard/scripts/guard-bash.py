@@ -1445,12 +1445,22 @@ def carries_attribution(body):
     return ATTRIBUTION in CODE_SPAN.sub("", FENCED_BLOCK.sub("", body))
 
 
+# the options of `gh pr create` and `gh pr edit` other than the body's that take the next word as their value
+PR_VALUE_OPTIONS = {"-a", "--assignee", "-B", "--base", "-H", "--head", "-l", "--label", "-m", "--milestone", "-p",
+                    "--project", "-r", "--reviewer", "-t", "--title", "-T", "--template", "-R", "--repo", "--recover",
+                    "--attach",
+                    *(f"--{verb}-{what}" for verb in ("add", "remove")
+                      for what in ("assignee", "label", "project", "reviewer"))}
+
+
 def body_options(args):
     """(the --body or -b values, the --body-file or -F values) in a gh command's words after its subcommand, each
     file as (path, whether it is attached to its option, where the shell expands no `~`)."""
     bodies, files, it = [], [], iter(args)
     for w in it:
-        if w in ("--body", "-b"):
+        if w in PR_VALUE_OPTIONS:
+            next(it, "")
+        elif w in ("--body", "-b"):
             bodies.append(next(it, ""))
         elif w in ("--body-file", "-F"):
             files.append((next(it, ""), False))
