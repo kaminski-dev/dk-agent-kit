@@ -118,13 +118,10 @@ def probe(root, *args, prompts=None, cwd=".", env=None):
     (bin_dir / "claude").chmod(0o755)
     log = root / "standin.log"
     log.write_text("")
-    base_env = {**os.environ, "PATH": os.pathsep.join([str(bin_dir), os.environ["PATH"]]), "STANDIN_LOG": str(log),
-           "STANDIN_TRIGGER": TRIGGER, "TMPDIR": str(root)}
-    if env is not None:  # the caller's environment, PATH included, with the stand-in and its log added
-        env = {**env, "PATH": env["PATH"].replace("STANDIN_BIN", str(bin_dir)), "STANDIN_LOG": str(log),
-               "STANDIN_TRIGGER": TRIGGER, "TMPDIR": str(root)}
-    else:
-        env = base_env
+    path = (env["PATH"].replace("STANDIN_BIN", str(bin_dir)) if env is not None
+            else os.pathsep.join([str(bin_dir), os.environ["PATH"]]))
+    env = {**(os.environ if env is None else env), "PATH": path, "STANDIN_LOG": str(log), "STANDIN_TRIGGER": TRIGGER,
+           "TMPDIR": str(root)}
     if prompts is not None:
         (root / "prompts.md").write_text(prompts)
     r = subprocess.run([sys.executable, "-I", str(PROBE), "--base", "main", "--prompts", str(root / "prompts.md"),
@@ -281,8 +278,8 @@ check("--scaffold replaces the default workspace and runs in it",
                                 s["gh_rc"] != 0 for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
 shutil.rmtree(root, ignore_errors=True)
 
-# The eval fixtures' build.sh wraps `command -v git` in its own .bin/git: found the probe's wrapper there, it wrote
-# a .bin/git that execs itself, and the scaffold never ended.
+# The eval fixtures' build.sh wraps whatever `command -v git` finds in its own .bin/git; were that the probe's
+# .bin/git, the wrapper would exec itself and the scaffold would never end.
 root = repo({}, EDIT)
 (root / "scaffold.sh").write_text('case "$(command -v git)" in "$PWD"/*) touch git-from-workspace;; esac\n'
                                   'command -v git >/dev/null && touch git-found\n')

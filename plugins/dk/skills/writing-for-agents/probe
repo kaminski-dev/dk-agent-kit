@@ -20,10 +20,10 @@ times per side (default 2). The observable is read from the session's record, ne
   file:PATH:REGEX  a file the session left at PATH in its workspace, REGEX finding a line in it
 --scaffold SCRIPT runs bash SCRIPT in each session's empty workspace in place of the default, with PROBE_TREE set
 to the side's tree (for instance `bash "$PROBE_TREE/plugins/dk/evals/_fixture/build.sh" app 353-briefed`) and the
-probe's .bin/ off its PATH, so a stand-in it writes there wraps the system's command, not the probe's.
-A probe started with pyenv's python3 hands the sessions the shell's environment, without what `pyenv exec` added for
-its own interpreter: a session's python3 resolves through the shims, as in an eval started from the shell, since the
-eval's sandbox blocks a pyenv version's libpython.
+probe's .bin/ off its PATH: the git and gh it calls are the system's, and a stand-in it writes there wraps them.
+A probe started with pyenv's python3 hands the sessions its environment without what `pyenv exec` added for its own
+interpreter, PYENV_VERSION included (a `pyenv shell` choice too): a session's python3 resolves through the shims, as
+in an eval started from the shell, since the eval's sandbox blocks a pyenv version's libpython.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
@@ -121,7 +121,7 @@ PYENV_EXEC_VARS = ("PYENV_VERSION", "PYENV_DIR", "PYENV_HOOK_PATH", "_PYENV_INST
 
 
 def shell_env(env):
-    """env as the shell had it before pyenv exec started this interpreter. pyenv exec puts the version's bin
+    """env without what pyenv exec added to start this interpreter. pyenv exec puts the version's bin
     directory first on PATH, ahead of the libexec and plugin directories pyenv put there for its own commands, and
     exports PYENV_EXEC_VARS; an environment whose PATH starts elsewhere comes back unchanged."""
     path = [pathlib.Path(d) for d in env.get("PATH", "").split(os.pathsep)]
