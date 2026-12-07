@@ -1,0 +1,579 @@
+diff --git a/README.md b/README.md
+index 3fe77b8..7a0b723 100644
+--- a/README.md
++++ b/README.md
+@@ -13,12 +13,12 @@ Claude Code only for now. Codex and other hosts will follow.
+ 
+ | Path | What it does |
+ |---|---|
+-| `plugins/dk-guard` | PreToolUse hook on Bash. It **denies** `docker`/`podman prune`, mass removal without a label or name filter, pushes to `main`/`master` (explicit, `HEAD:main`, or a bare push while on main, or on the branch a `git checkout` or `git switch` earlier in the call names; one that may not have run leaves both branches possible, and `git checkout <name>` counts only when `<name>` is a local branch, since it may name paths), plain force pushes (`--force-with-lease` and `verify-assets/*` are fine), `git push --mirror`, `git clean -x`, reading `~/.sentryclirc`, `~/.aws/credentials`, `~/.netrc` or a private SSH key (`ls`, `stat` or `[ -e ]` pass when their output feeds no other command, and the name in the pattern or script of `sed`, `grep`, `rg` or `awk` is text, not a read, unless the script reads files itself, as sed's `r` or awk's `getline` do; Sentry events come from the Sentry helper named in the repo's `docs/agents/observability.md`), a zsh special parameter such as `path` (tied to `PATH`), `status` or `argv` as a `for`, `read` or assigned variable, which leaves every later command "not found" (`PATH=…`, `path+=(…)` and `path=(… $path)` pass), three more zsh shapes that break a call (`$name:` before a modifier letter, as in `$c:refs`, which loses `:r`; a variable holding a command with spaces, set in the same call or as a quoted item of a `for`, `foreach` or `select` list, used as the command, which zsh does not split (`${=name}` or an array passes); a function named like one of your zsh aliases, such as `g(){ … }` when `g` is an alias, which zsh refuses to define; the names come from the list `bootstrap.sh` writes, and without it this rule denies nothing), `gh issue view --comments` without `--json`, which drops the body when piped, a `gh issue create` whose body, a here-doc of the same call or its `--body`, opens with `Found while working on #N` (after the agent marker or a one-line note) and has no `Not folded in: <test>: <why>` line naming one of `dk:issue-flow`'s fold-in tests or `near compaction`, so each side finding says why it was filed (a body file the call does not write is not read, nor are the call's here-docs when each issue carries its body as plain text in `--body`), a `gh pr create` (or `gh pr new`) or `gh pr edit` whose body holds `Generated with [Claude Code]` outside a code span or fenced block, since `dk:pr` ends a PR body on its `Closes #N` or `Refs #N` line (it reads `--body`, the here-docs that feed the body (stdin for `--body-file -`, a substitution in `--body` or in the variable it names, one written to the body file earlier in the call) and the file `--body-file` or `-F` names, from disk as the call's `cd`s resolve it unless the call rewrites it with `>`; a body file that is missing, unreadable, no regular file, over 1 MiB or piped in gives no finding), `rm` inside a `dk:verify` run directory (`verify.XXXXXX`, named by its path, a variable the same call sets, a `cd` into one, or a session already there), since a rerun takes a new one and the earlier runs stay as evidence (a file inside the control checkout `$RUN/base/` and a cookie jar may go (not with `-r`, since a jar is a file), a glob only when its text before or after the wildcards ends in an extension other than an image's, so `cookies-*.txt` goes and `cookies.*` does not; the denial names the route for the rest, a move into the run's `discarded` directory), a `cat` with no file, nothing piped in and no here-doc, here-string or `<` input, which waits on stdin until the call times out (one in a function body reads what the call feeds it, one in a subshell, group, loop or `if` reads a pipe into it or input given to it, as in `{ cat; } < f`, and the script of `bash -c` reads the input given to `bash`; `3< f` feeds descriptor 3, not the cat), and a backtick span in an unquoted here-doc body (`<<EOF`, `<<-EOF`), which the shell runs as a command, so a Markdown code span in a PR body runs (an escaped `` \` ``, `$(…)` and a quoted `<<'EOF'` pass). It also **denies** a CI or merge wait in the foreground (`gh pr checks --watch`, `gh run watch`, or a loop that runs `gh pr`, `gh run` or a read-only `gh api` call and sleeps; `gh api` reads with no method and no fields, with GET named last (fields then go into the query string), or as a GraphQL query, not a mutation; zsh's one-line `for x (…) cmd` and `foreach x (…) cmd; …; end` count as loops; a `for` over at most three literal items, holding no loop, that reads only the merge state, `gh pr view --json` with `mergeable` or `mergeStateStatus` and without `statusCheckRollup`, and sleeps at most 5 s is a retry, not a wait), which blocks the session until it returns; the same command started with `run_in_background` passes. It **asks** before rewriting or deleting `pre-main`, before a push to the current branch when it cannot tell which branch that is (`cd "$WT" && git push` resolves only with `WT` set to a path earlier in the call, and it, the `cd` and the push outside `$(…)`, subshells, `if`, loops, functions and anything else that may not run, with no `git checkout` or `switch` before the push; after a `git checkout`, `git switch` or `gh pr checkout` whose branch it cannot read, such as `-`, a variable or `--detach`, it asks too), and before `dk-gc --workspace` (or a `$` word that may hold it) with `--yes` or piped input, so the one yes for every repo stays the human's (`dk-gc --yes` in one repo passes). Piped `gh pr view --comments` gets a hint that the body is missing, and a Postgres server started by `docker run` (detached or without `--rm`) and without a `dk.issue` label gets a hint to use `dk-pg`, and `git worktree remove` inside a `for`, `while` or `until` loop gets a hint to use `dk-gc`. The rules match on the command's words, split once as the shell reads them (quotes, here-docs, redirections, substitutions and `bash -c` scripts included); a command it cannot split gets the raw-string checks. The hook has 30 s and fails closed (`onFailure: block`). Every hook starts with the interpreter `scripts/find-python.sh` names: where the first `python3` on `PATH` is pyenv's shim, the one pyenv would pick, started directly, which saves the shim's 80 ms per call; the Bash guard runs from its bytecode cache, compiles each pattern on its first use and imports `subprocess` only to ask git for a branch, so a call no rule matches compiles about ten. `bin/dk-pg` is on the agent's PATH: `dk-pg up <issue>` starts a throwaway Postgres (`--rm`, tmpfs, labels `dk.repo`, `dk.root` and `dk.issue`) on a free port and prints its URL, `dk-pg url <issue>` reprints it, `dk-pg status <issue>` prints it or that none runs and exits 0 either way (the teardown check), `dk-pg down <issue>` removes it. `dk-gc` lists the worktrees and local and remote branches of merged PRs and the `dk-pg` databases of closed issues of the repo it runs in (`--workspace`: every repo under `~/workspace`, grouped by repo; outside a repo it stops and names that flag), asking GitHub in parallel, then removes them after one yes (`--dry-run` only lists); it never removes `pre-main`, `verify-assets/*`, the base of any PR, a branch with an open PR, a worktree with uncommitted changes, or a worktree with ignored files outside a regenerable list (`node_modules/`, `dist/`, `build/`, `.next/`, `.output/`, `target/`, `.venv/`, `__pycache__/`, `test-results/`, `.api-port`, `.tanstack/`, `*.tsbuildinfo`, `*.gen.*`, `.env*`, matched at any depth, so `frontend/.tanstack/tmp/` counts, but not on a folder that holds tracked files), which its "keep" line names, since `git worktree remove` deletes ignored files without asking, or a worktree a process still runs in (its working directory inside, as `lsof` reports it; an agent's background loop, a dev server), which its "keep" line names with the process and pid, keeping the worktree too when `lsof` cannot tell; both worktree checks run again just before each removal, and `dk-gc --in-use <worktree>` runs the process check alone, for a worktree removed by hand. `dk-assets push <issue> <file>…` pushes verify screenshots from the session's scratch directory as an orphan commit to `verify-assets/<issue>` (a rerun replaces it) and prints the commit SHA and one embeddable URL per file. `dk-runs` prints the last run of `dk:retro` and `dk:verify-doc-check` per repo from the run record both skills write with `dk-runs record <skill> <outcome>` (`~/.claude/plugins/data/dk-guard-dk-agent-kit/runs.jsonl`), and `dk-runs due <skill>` exits 0 once this repo's last run is 28 days old or none is recorded, which a scheduled run checks first. `dk-comment-edit <comment id> <file>` replaces the body of an issue or PR comment, a thread reply included, and prints its URL: only a comment the `gh` user wrote that opens with `dk:issue-flow`'s agent marker (or the visible note it replaced), and only with a body that opens with the marker. Its PATCH runs inside it, so its command line matches none of the product repos' ask rules on `gh api` PATCH, PUT and DELETE, and a correction needs no approval. `dk-gate` runs the checkout's executable `.claude/gate.sh` and keeps a pass: before a run it hashes the committed tree, the tracked changes, the untracked files that are not ignored, the gate script (and the script it links to), the root lockfiles and the merge base with `origin/pre-main`, `origin/main` and `origin/master`, and when that key matches the worktree's last pass it reports the pass as cached and runs nothing (`--fresh` runs it anyway). Only a pass is kept, and only when the tree did not change while the gate ran; the cache lives outside the repo, one entry per worktree, in `~/.claude/plugins/data/dk-guard-dk-agent-kit/gate-cache/`. At most two gates run at once on the machine, hand runs and push runs alike, whatever each session's Claude config directory: a run that needs the gate takes a slot (a `flock` on a file in `~/.claude/plugins/data/dk-guard-dk-agent-kit/gate-slots/`, which the kernel frees when its holder dies, so a killed run leaves no stale slot), waits up to 240 s for one when both are held, and otherwise stops with a message that the gates are busy (exit 3) and does not run; a cached pass takes no slot. One gate runs per checkout at a time (a `flock` per checkout beside the slots): a second run on the same checkout waits for the first, holding no slot, then reuses its pass on the same tree or runs the gate (`--fresh` always runs), so an overlapping run can leave no stale pass; that wait counts against the same 240 s, and a checkout whose run outlasts it stops with exit 3, naming that run. The gate runs with `DK_GATE_WORKERS` (default 4) in its environment, for its script to pass to its tools (`go test -p`, `vitest --maxWorkers`, `golangci-lint --concurrency`); a gate that ignores it runs as before. `DK_GATE_SLOTS`, `DK_GATE_WAIT` and `DK_GATE_WORKERS`, set in the environment (`env` in `settings.json`), change the slot count, the wait and the limit; the defaults suit two gates on a 12-core machine (#149). A second PreToolUse hook gates pushes: before a `git push` it runs `dk-gate` in the checkout being pushed (the `cd` or `git -C` target, so a push from a worktree runs that worktree's gate wherever the session started), so a pass by hand or at an earlier push of the same tree is reused, and denies the push when the gate fails, with its last lines, or when the gate did not run, with a message that says why and to push again: no gate slot freed in time, the checkout's own run (by hand, say) outlasted the wait, or less of the push's 540 s was left once the tree was hashed than the checkout's last pass took, so a gate the push would kill never starts; the waits count against the 540 s. The gate runs at the push and by hand, not when a turn ends: sessions sit in the clean main checkout, so a gate on uncommitted changes there ran in 6 of 2,055 stops and blocked none (#148). Pushes of `verify-assets/*`, branch deletes and pushes the guard denies anyway run no gate; a push whose directory is known only at run time (as in the ask above), or does not exist before the call, runs none either, nor does one after a switch earlier in the call to another branch's tree, since the gate runs before the call, on the tree the checkout holds then (a new branch at the current commit, `git checkout -b <name>`, keeps the tree and is gated); the agent is told so. A gate still running after 540 s is killed and the push goes through with a message to you; the hook fails open. A PreToolUse hook on the Agent tool denies a forked subagent that is asked to implement an issue, to commit, push or open a PR, or to run `git worktree add` (see Session hooks), and one on the MCP tools that create or update a PR denies the same attribution line in their `body`. |
++| `plugins/dk-guard` | PreToolUse hook on Bash. It **denies** `docker`/`podman prune`, mass removal without a label or name filter, pushes to `main`/`master` (explicit, `HEAD:main`, or a bare push while on main, or on the branch a `git checkout` or `git switch` earlier in the call names; one that may not have run leaves both branches possible, and `git checkout <name>` counts only when `<name>` is a local branch, since it may name paths), plain force pushes (`--force-with-lease` and `verify-assets/*` are fine), `git push --mirror`, `git clean -x`, reading `~/.sentryclirc`, `~/.aws/credentials`, `~/.netrc` or a private SSH key (`ls`, `stat` or `[ -e ]` pass when their output feeds no other command, and the name in the pattern or script of `sed`, `grep`, `rg` or `awk` is text, not a read, unless the script reads files itself, as sed's `r` or awk's `getline` do; Sentry events come from the Sentry helper named in the repo's `docs/agents/observability.md`), a zsh special parameter such as `path` (tied to `PATH`), `status` or `argv` as a `for`, `read` or assigned variable, which leaves every later command "not found" (`PATH=…`, `path+=(…)` and `path=(… $path)` pass), three more zsh shapes that break a call (`$name:` before a modifier letter, as in `$c:refs`, which loses `:r`; a variable holding a command with spaces, set in the same call or as a quoted item of a `for`, `foreach` or `select` list, used as the command, which zsh does not split (`${=name}` or an array passes); a function named like one of your zsh aliases, such as `g(){ … }` when `g` is an alias, which zsh refuses to define; the names come from the list `bootstrap.sh` writes, and without it this rule denies nothing), `gh issue view --comments` without `--json`, which drops the body when piped, a `gh issue create` whose body, a here-doc of the same call or its `--body`, opens with `Found while working on #N` (after the agent marker or a one-line note) and has no `Not folded in: <test>: <why>` line naming one of `dk:issue-flow`'s fold-in tests or `near compaction`, so each side finding says why it was filed (a body file the call does not write is not read, nor are the call's here-docs when each issue carries its body as plain text in `--body`), `rm` inside a `dk:verify` run directory (`verify.XXXXXX`, named by its path, a variable the same call sets, a `cd` into one, or a session already there), since a rerun takes a new one and the earlier runs stay as evidence (a file inside the control checkout `$RUN/base/` and a cookie jar may go (not with `-r`, since a jar is a file), a glob only when its text before or after the wildcards ends in an extension other than an image's, so `cookies-*.txt` goes and `cookies.*` does not; the denial names the route for the rest, a move into the run's `discarded` directory), a `cat` with no file, nothing piped in and no here-doc, here-string or `<` input, which waits on stdin until the call times out (one in a function body reads what the call feeds it, one in a subshell, group, loop or `if` reads a pipe into it or input given to it, as in `{ cat; } < f`, and the script of `bash -c` reads the input given to `bash`; `3< f` feeds descriptor 3, not the cat), and a backtick span in an unquoted here-doc body (`<<EOF`, `<<-EOF`), which the shell runs as a command, so a Markdown code span in a PR body runs (an escaped `` \` ``, `$(…)` and a quoted `<<'EOF'` pass). It also **denies** a CI or merge wait in the foreground (`gh pr checks --watch`, `gh run watch`, or a loop that runs `gh pr`, `gh run` or a read-only `gh api` call and sleeps; `gh api` reads with no method and no fields, with GET named last (fields then go into the query string), or as a GraphQL query, not a mutation; zsh's one-line `for x (…) cmd` and `foreach x (…) cmd; …; end` count as loops; a `for` over at most three literal items, holding no loop, that reads only the merge state, `gh pr view --json` with `mergeable` or `mergeStateStatus` and without `statusCheckRollup`, and sleeps at most 5 s is a retry, not a wait), which blocks the session until it returns; the same command started with `run_in_background` passes. It **asks** before rewriting or deleting `pre-main`, before a push to the current branch when it cannot tell which branch that is (`cd "$WT" && git push` resolves only with `WT` set to a path earlier in the call, and it, the `cd` and the push outside `$(…)`, subshells, `if`, loops, functions and anything else that may not run, with no `git checkout` or `switch` before the push; after a `git checkout`, `git switch` or `gh pr checkout` whose branch it cannot read, such as `-`, a variable or `--detach`, it asks too), and before `dk-gc --workspace` (or a `$` word that may hold it) with `--yes` or piped input, so the one yes for every repo stays the human's (`dk-gc --yes` in one repo passes). Piped `gh pr view --comments` gets a hint that the body is missing, and a Postgres server started by `docker run` (detached or without `--rm`) and without a `dk.issue` label gets a hint to use `dk-pg`, and `git worktree remove` inside a `for`, `while` or `until` loop gets a hint to use `dk-gc`. The rules match on the command's words, split once as the shell reads them (quotes, here-docs, redirections, substitutions and `bash -c` scripts included); a command it cannot split gets the raw-string checks. The hook has 30 s and fails closed (`onFailure: block`). Every hook starts with the interpreter `scripts/find-python.sh` names: where the first `python3` on `PATH` is pyenv's shim, the one pyenv would pick, started directly, which saves the shim's 80 ms per call; the Bash guard runs from its bytecode cache, compiles each pattern on its first use and imports `subprocess` only to ask git for a branch, so a call no rule matches compiles about ten. `bin/dk-pg` is on the agent's PATH: `dk-pg up <issue>` starts a throwaway Postgres (`--rm`, tmpfs, labels `dk.repo`, `dk.root` and `dk.issue`) on a free port and prints its URL, `dk-pg url <issue>` reprints it, `dk-pg status <issue>` prints it or that none runs and exits 0 either way (the teardown check), `dk-pg down <issue>` removes it. `dk-gc` lists the worktrees and local and remote branches of merged PRs and the `dk-pg` databases of closed issues of the repo it runs in (`--workspace`: every repo under `~/workspace`, grouped by repo; outside a repo it stops and names that flag), asking GitHub in parallel, then removes them after one yes (`--dry-run` only lists); it never removes `pre-main`, `verify-assets/*`, the base of any PR, a branch with an open PR, a worktree with uncommitted changes, or a worktree with ignored files outside a regenerable list (`node_modules/`, `dist/`, `build/`, `.next/`, `.output/`, `target/`, `.venv/`, `__pycache__/`, `test-results/`, `.api-port`, `.tanstack/`, `*.tsbuildinfo`, `*.gen.*`, `.env*`, matched at any depth, so `frontend/.tanstack/tmp/` counts, but not on a folder that holds tracked files), which its "keep" line names, since `git worktree remove` deletes ignored files without asking, or a worktree a process still runs in (its working directory inside, as `lsof` reports it; an agent's background loop, a dev server), which its "keep" line names with the process and pid, keeping the worktree too when `lsof` cannot tell; both worktree checks run again just before each removal, and `dk-gc --in-use <worktree>` runs the process check alone, for a worktree removed by hand. `dk-assets push <issue> <file>…` pushes verify screenshots from the session's scratch directory as an orphan commit to `verify-assets/<issue>` (a rerun replaces it) and prints the commit SHA and one embeddable URL per file. `dk-runs` prints the last run of `dk:retro` and `dk:verify-doc-check` per repo from the run record both skills write with `dk-runs record <skill> <outcome>` (`~/.claude/plugins/data/dk-guard-dk-agent-kit/runs.jsonl`), and `dk-runs due <skill>` exits 0 once this repo's last run is 28 days old or none is recorded, which a scheduled run checks first. `dk-comment-edit <comment id> <file>` replaces the body of an issue or PR comment, a thread reply included, and prints its URL: only a comment the `gh` user wrote that opens with `dk:issue-flow`'s agent marker (or the visible note it replaced), and only with a body that opens with the marker. Its PATCH runs inside it, so its command line matches none of the product repos' ask rules on `gh api` PATCH, PUT and DELETE, and a correction needs no approval. `dk-gate` runs the checkout's executable `.claude/gate.sh` and keeps a pass: before a run it hashes the committed tree, the tracked changes, the untracked files that are not ignored, the gate script (and the script it links to), the root lockfiles and the merge base with `origin/pre-main`, `origin/main` and `origin/master`, and when that key matches the worktree's last pass it reports the pass as cached and runs nothing (`--fresh` runs it anyway). Only a pass is kept, and only when the tree did not change while the gate ran; the cache lives outside the repo, one entry per worktree, in `~/.claude/plugins/data/dk-guard-dk-agent-kit/gate-cache/`. At most two gates run at once on the machine, hand runs and push runs alike, whatever each session's Claude config directory: a run that needs the gate takes a slot (a `flock` on a file in `~/.claude/plugins/data/dk-guard-dk-agent-kit/gate-slots/`, which the kernel frees when its holder dies, so a killed run leaves no stale slot), waits up to 240 s for one when both are held, and otherwise stops with a message that the gates are busy (exit 3) and does not run; a cached pass takes no slot. One gate runs per checkout at a time (a `flock` per checkout beside the slots): a second run on the same checkout waits for the first, holding no slot, then reuses its pass on the same tree or runs the gate (`--fresh` always runs), so an overlapping run can leave no stale pass; that wait counts against the same 240 s, and a checkout whose run outlasts it stops with exit 3, naming that run. The gate runs with `DK_GATE_WORKERS` (default 4) in its environment, for its script to pass to its tools (`go test -p`, `vitest --maxWorkers`, `golangci-lint --concurrency`); a gate that ignores it runs as before. `DK_GATE_SLOTS`, `DK_GATE_WAIT` and `DK_GATE_WORKERS`, set in the environment (`env` in `settings.json`), change the slot count, the wait and the limit; the defaults suit two gates on a 12-core machine (#149). A second PreToolUse hook gates pushes: before a `git push` it runs `dk-gate` in the checkout being pushed (the `cd` or `git -C` target, so a push from a worktree runs that worktree's gate wherever the session started), so a pass by hand or at an earlier push of the same tree is reused, and denies the push when the gate fails, with its last lines, or when the gate did not run, with a message that says why and to push again: no gate slot freed in time, the checkout's own run (by hand, say) outlasted the wait, or less of the push's 540 s was left once the tree was hashed than the checkout's last pass took, so a gate the push would kill never starts; the waits count against the 540 s. The gate runs at the push and by hand, not when a turn ends: sessions sit in the clean main checkout, so a gate on uncommitted changes there ran in 6 of 2,055 stops and blocked none (#148). Pushes of `verify-assets/*`, branch deletes and pushes the guard denies anyway run no gate; a push whose directory is known only at run time (as in the ask above), or does not exist before the call, runs none either, nor does one after a switch earlier in the call to another branch's tree, since the gate runs before the call, on the tree the checkout holds then (a new branch at the current commit, `git checkout -b <name>`, keeps the tree and is gated); the agent is told so. A gate still running after 540 s is killed and the push goes through with a message to you; the hook fails open. A PreToolUse hook on the Agent tool denies a forked subagent that is asked to implement an issue, to commit, push or open a PR, or to run `git worktree add` (see Session hooks). |
+ | `plugins/dk` | The skills, called as `/dk:<name>`. You start: `triage`, `implement`, `implement-spec`, `batch-pr`, `to-spec`, `to-tickets`, `research-codebase`, `grill-with-docs`, `improve-codebase-architecture`, `teach`, `prototype`, `retro`, `verify-doc-check`, `handoff`, `modernize`, `setup`. Other skills call: `issue-flow`, `verify`, `diagnosing-bugs`, `post-deploy-check`, `tdd`, `code-review`, `pr`, `blast-radius`, `ordering-check`, `research`, `grilling`, `domain-modeling`, `codebase-design`, `writing-for-agents`. Agents: the read-only reviewers `reviewer`, `comment-reviewer` and `proof-reviewer`, and HumanLayer's `codebase-locator`, `codebase-analyzer`, `codebase-pattern-finder`. Each repo supplies its facts in adapter files that `/dk:setup` writes. |
+ | `upstream/` | `UPSTREAM.md` records the commit every adapted file was taken from and whether it is `as-is` or `adapted`; `sync.sh` shows what mattpocock/skills, pstack, HumanLayer and tstack changed since in those files. |
+ | `settings/user.fragment.json` | What a plugin cannot ship: permission allow (the sanctioned pushes, `dk-assets push` and `dk-comment-edit`), deny and ask rules, an `autoMode.allow` line that lets comment and label writes on issues and PRs in the maintainer's own repos past the auto-mode classifier, loops included, `autoMode.hard_deny` lines, the Bash timeouts (10 minutes for a call that names none, up to 30 for one that does), and `attribution.pr` set empty, so no PR body gets the "Generated with Claude Code" line. Merged into `~/.claude/settings.json` by `bootstrap.sh`. |
+ | `bootstrap.sh` | Stops on a user skill in `~/.claude/skills` named like a dk skill, naming the path to remove. Otherwise shows the settings diff, the zsh options block for `~/.zshenv`, the zsh alias-name list for `dk-guard` and the `--isolated` change to the `playwright` MCP server; `--apply` backs both files up, writes them and the list, installs the plugins from this checkout and re-registers the server. |
+-| `tests/` | The guard's case matrix (taken from real incidents), fixture repos for `dk-gate`, the push gate and the session hooks, every hook command started against a fixture pyenv, a `dk-pg` run against Docker, a `dk-gc` run against fixture repos with stubbed `gh` and `docker`, a `dk-assets` run against a local origin, a `dk-runs` run against fixture repos and a temp run record, a run of `dk:post-deploy-check`'s `due` script against fixture issues with a stubbed `gh`, a `dk-comment-edit` run against the stubbed `gh` and the product repos' ask rules, a bootstrap test with a stubbed `claude` and `zsh`, an `upstream/sync.sh` run against fixture upstream repos, a check of the skill-eval fixtures, a run of the `dk:retro` extraction script against fixture transcripts, runs of the `dk:batch-pr` collection, review and finish scripts against a fixture repo with the stubbed `gh`, `coderabbit` and `dk-gc`, a run of `dk:issue-flow`'s `pr-wait` watcher against a stubbed `gh`, a run of `dk:issue-flow`'s `repo-owner` check against the stubbed `gh` and fixture remotes (forks and upstreams of another owner), a run of `dk:code-review`'s `tier` script against fixture repos, a run of `dk:writing-for-agents`' `probe` against a stubbed `claude`, fixtures for the fork guard and the MCP PR hook, `run.py`, the runner that picks the checks a change needs, and `replay_history.py` for checking the guard against past transcripts. |
++| `tests/` | The guard's case matrix (taken from real incidents), fixture repos for `dk-gate`, the push gate and the session hooks, every hook command started against a fixture pyenv, a `dk-pg` run against Docker, a `dk-gc` run against fixture repos with stubbed `gh` and `docker`, a `dk-assets` run against a local origin, a `dk-runs` run against fixture repos and a temp run record, a run of `dk:post-deploy-check`'s `due` script against fixture issues with a stubbed `gh`, a `dk-comment-edit` run against the stubbed `gh` and the product repos' ask rules, a bootstrap test with a stubbed `claude` and `zsh`, an `upstream/sync.sh` run against fixture upstream repos, a check of the skill-eval fixtures, a run of the `dk:retro` extraction script against fixture transcripts, runs of the `dk:batch-pr` collection, review and finish scripts against a fixture repo with the stubbed `gh`, `coderabbit` and `dk-gc`, a run of `dk:issue-flow`'s `pr-wait` watcher against a stubbed `gh`, a run of `dk:issue-flow`'s `repo-owner` check against the stubbed `gh` and fixture remotes (forks and upstreams of another owner), a run of `dk:code-review`'s `tier` script against fixture repos, a run of `dk:writing-for-agents`' `probe` against a stubbed `claude`, fixtures for the fork guard, `run.py`, the runner that picks the checks a change needs, and `replay_history.py` for checking the guard against past transcripts. |
+ | `THIRD_PARTY/` | Licenses and commits of the projects material is adapted from. |
+ 
+ Every rule traces back to something that went wrong in a real session: a
+@@ -202,13 +202,6 @@ conversation, so the deny tells the agent to relaunch it as a plain subagent
+ with the brief. Sweep forks that work a slice of files and leave commits to the
+ parent, and every plain subagent, go through. It fails open.
+ 
+-A PreToolUse hook on the MCP tools that create or update a PR (names ending
+-`pull_request_create`, `pull_request_update`, `create_pull_request` or
+-`update_pull_request`, on any server) denies a call whose `body` holds
+-`Generated with [Claude Code]` outside a code span or fenced block, as the Bash
+-guard does for `gh pr create` and `gh pr edit`: `dk:pr` ends a PR body on its
+-`Closes #N` or `Refs #N` line, whatever the harness asks for. It fails open.
+-
+ ## Install
+ 
+ ```sh
+diff --git a/docs/agents/workflow.md b/docs/agents/workflow.md
+index b75b0e9..ab5b586 100644
+--- a/docs/agents/workflow.md
++++ b/docs/agents/workflow.md
+@@ -17,7 +17,6 @@ This repo's parameters for the sequence in the `dk:issue-flow` skill. The kit di
+ - A guard change shows the failing case from `tests/hooks/guard_bash_cases.json` before and after, and its replay against past transcripts. A replay or mutation sweep over a month of transcripts names its `timeout` (`dk:issue-flow` step 4).
+ - A push gate or `dk-gate` change shows its case in `tests/hooks/test_push_gate.py` or `tests/test_dk_gate.py` before and after, and a headless session (`claude -p --plugin-dir plugins/dk-guard`) with and without the change.
+ - A session hook change (`require-worktree`, `session-baseline`) shows its fixture case in `tests/hooks/test_require_worktree.py` or `tests/hooks/test_session_baseline.py` before and after, and a headless session (`claude -p --plugin-dir plugins/dk-guard`) with the change.
+-- A `pr-attribution` change shows its fixture case in `tests/hooks/test_pr_attribution.py` before and after, and a headless session (`claude -p --plugin-dir plugins/dk-guard`) with and without the change, calling a stand-in MCP server's `pull_request_create` so no PR opens.
+ - A `fork-guard` change shows its fixture case in `tests/hooks/test_fork_guard.py` before and after, its replay against past Agent calls (`tests/hooks/replay_history.py --agent`), and a headless session with and without the change.
+ - A skill, agent file or `AGENTS.md` change that alters behaviour shows the probe's table and verdict (`dk:writing-for-agents`, The probe), and one run of the skill on a real issue, or says why none was possible. An edit that owes no probe says which kind it is.
+ - A change to `dk:implement`, `dk:triage`, `dk:code-review`, `dk:verify` or `dk:ordering-check` also shows its eval run: `claude plugin eval plugins/dk --case '<skill>-*' --trust-plugin --scaffold --allow-tools Bash Write Edit --ablation none --no-publish`. The cases replay jetztbar #1091 and clientdata #353 on fixture repos in `plugins/dk/evals/`, a mail sender with a crash window and a test that cannot fail (#388, for the Correctness axis), a Customer rename that commits before its audit row (#394, for a second round on Correctness alone), an `activity` command that crashes on a day with no Audit Operation, against a brief that does not name that day and one that does (#397, for Spec leaving a runtime defect to Correctness unless the spec names its case), a Week Summary mailed twice by a same-key retry that nobody has reproduced (#402, for `dk:ordering-check`, whose replay tests the `gh` stand-in runs on the planted code and on the reference fix), a move of the row format that prints an empty old value differently while the tests stay green (#411, for `dk:verify`'s Refactor row), the #353 fix proved by a control that never shows the bug, beside the same fix with sound evidence (for `dk:code-review`'s Proof axis), plus the skill branches that broke before (#35: uncommitted and untracked work in a review, an issue too thin for a brief, a repo with no database), with stand-ins for `gh`, `govulncheck`, `dk-pg` and the Postgres binaries, so no run reaches GitHub or starts a database. They make paid model calls, so CI runs only `tests/test_evals.py`, which checks the fixtures are red before the fix.
+diff --git a/plugins/dk-guard/hooks/hooks.json b/plugins/dk-guard/hooks/hooks.json
+index aed779d..fe6d69e 100644
+--- a/plugins/dk-guard/hooks/hooks.json
++++ b/plugins/dk-guard/hooks/hooks.json
+@@ -1,5 +1,5 @@
+ {
+-  "description": "dk-guard: PreToolUse guard for Bash, fails closed if the script crashes or times out; a push gate on Bash that runs the pushed checkout's .claude/gate.sh before git push through dk-gate, which reuses a pass on the same tree and runs at most two gates at once and one per checkout, denies the push when the gate did not run and otherwise fails open; require-worktree on Edit|Write, fork-guard on Agent, pr-attribution on the MCP tools that create or update a PR and a SessionStart baseline, all four fail open. Every hook starts with the interpreter scripts/find-python.sh names: the one pyenv would pick, without its shim.",
++  "description": "dk-guard: PreToolUse guard for Bash, fails closed if the script crashes or times out; a push gate on Bash that runs the pushed checkout's .claude/gate.sh before git push through dk-gate, which reuses a pass on the same tree and runs at most two gates at once and one per checkout, denies the push when the gate did not run and otherwise fails open; require-worktree on Edit|Write, fork-guard on Agent and a SessionStart baseline, all three fail open. Every hook starts with the interpreter scripts/find-python.sh names: the one pyenv would pick, without its shim.",
+   "hooks": {
+     "PreToolUse": [
+       {
+@@ -33,16 +33,6 @@
+           }
+         ]
+       },
+-      {
+-        "matcher": "^mcp__.+__(?:pull_request_create|pull_request_update|create_pull_request|update_pull_request)$",
+-        "hooks": [
+-          {
+-            "type": "command",
+-            "command": ". \"${CLAUDE_PLUGIN_ROOT}\"/scripts/find-python.sh && exec \"$dk_python\" -I \"${CLAUDE_PLUGIN_ROOT}\"/scripts/pr-attribution.py",
+-            "timeout": 10
+-          }
+-        ]
+-      },
+       {
+         "matcher": "Agent",
+         "hooks": [
+diff --git a/plugins/dk-guard/scripts/guard-bash.py b/plugins/dk-guard/scripts/guard-bash.py
+index ca09726..b51af00 100755
+--- a/plugins/dk-guard/scripts/guard-bash.py
++++ b/plugins/dk-guard/scripts/guard-bash.py
+@@ -9,8 +9,7 @@ special parameter such as `path` as a loop, read or assigned variable, `$name:`
+ before a zsh modifier, a variable holding a spaced command as the command, a
+ function named like one of the user's zsh aliases) or blocked the session (a CI
+ or merge wait outside run_in_background, though not three quick reads of the
+-merge state) or dropped the issue body (`gh issue view --comments`) or put
+-the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or a
++merge state) or dropped the issue body (`gh issue view --comments`) or a
+ dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
+ control checkout and its cookie jars) or ran a Markdown code span (a backtick
+ span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
+@@ -1427,144 +1426,6 @@ def side_finding_words(segs):
+     return []
+ 
+ 
+-ATTRIBUTION = "Generated with [Claude Code]"
+-ATTRIBUTION_FINDING = ("deny", "This PR body carries the `Generated with [Claude Code]` line. dk:pr ends a PR body on "
+-                    "its `Closes #N` or `Refs #N` line with no attribution line after it, whatever the harness asks: "
+-                    "drop the line from the body and run the call again (for --body-file, edit the file in a call of its "
+-                       "own: the guard reads it before this call runs).")
+-BODY_FILE_MAX = 1 << 20
+-# a backtick fence's info text holds no backtick, and its closing fence repeats its opener's character only
+-FENCED_BLOCK = LazyPattern(r"^[ \t]{0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n.*?(?:^[ \t]{0,3}(?(1)\1`*|\2~*)[ \t]*$|\Z)",
+-                           re.M | re.S)
+-# a span ends at a blank line, and a backslash-escaped backtick opens none
+-CODE_SPAN = LazyPattern(r"(?<![`\\])(?:\\\\)*(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)
+-
+-
+-def carries_attribution(body):
+-    """Whether a PR body holds the attribution line outside its fenced blocks and code spans."""
+-    return ATTRIBUTION in CODE_SPAN.sub("", FENCED_BLOCK.sub("", body))
+-
+-
+-# the options of `gh pr create` and `gh pr edit` other than the body's that take the next word as their value
+-PR_VALUE_OPTIONS = {"-a", "--assignee", "-B", "--base", "-H", "--head", "-l", "--label", "-m", "--milestone", "-p",
+-                    "--project", "-r", "--reviewer", "-t", "--title", "-T", "--template", "-R", "--repo", "--recover",
+-                    "--attach",
+-                    *(f"--{verb}-{what}" for verb in ("add", "remove")
+-                      for what in ("assignee", "label", "project", "reviewer"))}
+-
+-
+-def body_options(args):
+-    """(the --body or -b values, the --body-file or -F values) in a gh command's words after its subcommand, each
+-    file as (path, whether it is attached to its option, where the shell expands no `~`)."""
+-    bodies, files, it = [], [], iter(args)
+-    for w in it:
+-        if w in PR_VALUE_OPTIONS:
+-            next(it, "")
+-        elif w in ("--body", "-b"):
+-            bodies.append(next(it, ""))
+-        elif w in ("--body-file", "-F"):
+-            files.append((next(it, ""), False))
+-        elif w.startswith("--body-file="):
+-            files.append((w.partition("=")[2], True))
+-        elif w.startswith("--body="):
+-            bodies.append(w.partition("=")[2])
+-        elif w.startswith("-F"):
+-            files.append((w[2:], True))
+-        elif w.startswith("-b") and not w.startswith("--"):
+-            bodies.append(w[2:])
+-    return bodies, files
+-
+-
+-def pr_body_options(words):
+-    """body_options of a `gh pr create` (or its alias `new`) or `gh pr edit`, or None for another command."""
+-    args = gh_args(words) or []
+-    return body_options(args[2:]) if args[:2] in (["pr", "create"], ["pr", "new"], ["pr", "edit"]) else None
+-
+-
+-def read_body_file(path):
+-    """The text of a body file, or "" when it is missing, unreadable, no regular file or over BODY_FILE_MAX: the
+-    rule is hygiene, so it does not block on what it cannot read."""
+-    try:
+-        if not os.path.isabs(path) or not os.path.isfile(path) or os.path.getsize(path) > BODY_FILE_MAX:
+-            return ""
+-        with open(path, encoding="utf-8", errors="replace") as f:
+-            return f.read(BODY_FILE_MAX)
+-    except OSError:
+-        return ""
+-
+-
+-def sub_heredocs(seg):
+-    """The here-doc bodies inside the segment's substitutions, at any depth: each substitution's segments hold
+-    those of the substitutions nested in it."""
+-    return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
+-
+-
+-def pr_attribution_words(segs, cwd):
+-    """A `gh pr create` or `gh pr edit` whose body holds the attribution line: in --body or -b, each variable in it
+-    read as the last value the call gave it, in effect or not; in a here-doc that feeds it (its stdin for
+-    `--body-file -`, a substitution in --body or in a variable --body names, one an earlier command writes to the
+-    body file since its last `>` there); or in the body file on disk, unless the call rewrites that file with `>`."""
+-    walk, assigned, written = Walk(cwd), {}, collections.defaultdict(list)
+-    for seg in segs:
+-        words = walk.follow(seg)
+-        for name, op, _ in assignments(seg.words):
+-            if op == "=":
+-                assigned[name] = sub_heredocs(seg)
+-        for op, target in seg.redirects:
+-            if op in (">", ">|", ">!", "&>"):
+-                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies)]
+-            elif op in (">>", "&>>"):
+-                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies))
+-        found = pr_body_options(words)
+-        if found is None:
+-            continue
+-        bodies, files = found
+-        texts = [walk.resolve(b, seg)[0] for b in bodies]
+-        if any("$" in b for b in bodies):
+-            texts += sub_heredocs(seg)
+-            texts += [h for b in bodies for m in VARIABLE.finditer(b) for h in assigned.get(m.group(1) or m.group(2), [])]
+-        for name, attached in files:
+-            if name == "-":
+-                texts += seg.heredoc_bodies
+-                continue
+-            path = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
+-            writes = written.get(path, [])
+-            texts += [b for _, bodies_ in writes for b in bodies_]
+-            if not any(op in (">", ">|", ">!", "&>") for op, _ in writes):
+-                texts.append(read_body_file(path))
+-        if any(map(carries_attribution, texts)):
+-            return [ATTRIBUTION_FINDING]
+-    return []
+-
+-
+-def check_pr_attribution(cmd, cwd):
+-    """pr_attribution_words for a command the splitter cannot read: the raw text from the call on when it carries
+-    --body, since a quoted body may span lines the raw words stop at, and its body files. Which here-doc feeds what
+-    is not known here, so every here-doc body of the call counts when the body may come from one: stdin, a `$` in
+-    --body, or a body file the raw text redirects into, which is then not read from disk."""
+-    raw = strip_heredocs(cmd)
+-    heredocs = "\n".join(line for line, expands in heredoc_lines(cmd) if expands is not None)
+-    for offset, words, path in raw_invocations(raw, cwd, "gh"):
+-        found = pr_body_options(words)
+-        if found is None:
+-            continue
+-        bodies, files = found
+-        texts = [raw[offset:]] if bodies else []
+-        fed = any("$" in b for b in bodies)
+-        for name, attached in files:
+-            if name == "-" or re.search(r">[|!]?\s*['\"]?" + re.escape(name) + r"(?![\w./-])", raw):
+-                fed = True
+-            elif not RUN_TIME.search(name):
+-                target = name if attached else os.path.expanduser(name)
+-                texts.append(read_body_file(target if os.path.isabs(target) else os.path.join(path, target)
+-                                            if path else ""))
+-        if fed:
+-            texts.append(heredocs)
+-        if any(map(carries_attribution, texts)):
+-            return [ATTRIBUTION_FINDING]
+-    return []
+-
+-
+ def postgres_words(segs):
+     return next(filter(None, (postgres_findings(w) for _, w in map(command, segs) if is_docker(w))), [])
+ 
+@@ -2332,14 +2193,13 @@ def decide(cmd, cwd, background=False):
+         findings = check_docker(raw) + check_git(raw, cwd) + check_credentials(raw) + check_gh(raw) \
+             + check_postgres(raw) + check_dk_gc(raw) + check_zsh_names(raw) + check_waits(raw) \
+             + check_modifiers(raw) + check_command_variable(raw) + check_function_names(raw) \
+-            + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw) \
+-            + check_pr_attribution(cmd, cwd)
++            + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw)
+     else:
+         findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
+             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
+             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
+             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
+-            + side_finding_words(segs) + pr_attribution_words(segs, cwd)
++            + side_finding_words(segs)
+     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
+     if background:  # the same wait started with run_in_background blocks nothing
+         findings = [f for f in findings if f is not FOREGROUND_WAIT]
+diff --git a/plugins/dk-guard/scripts/pr-attribution.py b/plugins/dk-guard/scripts/pr-attribution.py
+deleted file mode 100644
+index 60a7621..0000000
+--- a/plugins/dk-guard/scripts/pr-attribution.py
++++ /dev/null
+@@ -1,45 +0,0 @@
+-#!/usr/bin/env python3
+-"""dk-guard PreToolUse hook: no attribution line in a PR body sent through an MCP tool (#234).
+-
+-dk:pr ends a PR body on its `Closes #N` or `Refs #N` line, with no attribution
+-line after it, whatever the harness asks. The Bash guard checks `gh pr create`
+-and `gh pr edit`; the host's PR tools never reach it. This hook takes the MCP
+-tools that create or update a PR, on any server (hooks.json's matcher), and
+-denies a call whose `body` holds `Generated with [Claude Code]` outside a code
+-span or fenced block, by the Bash guard's own test of the text. Every other
+-call passes, and so does every call when the hook itself fails: it fails open.
+-"""
+-import importlib.util
+-import json
+-import os
+-import re
+-import sys
+-
+-PR_TOOL = re.compile(r"^mcp__.+__(?:pull_request_create|pull_request_update|create_pull_request|update_pull_request)$")
+-
+-
+-def decide(data):
+-    """The deny reason for a hook payload, or None to let it through."""
+-    tool_input = data.get("tool_input")
+-    if not PR_TOOL.match(str(data.get("tool_name"))) or not isinstance(tool_input, dict) \
+-            or not isinstance(tool_input.get("body"), str):
+-        return None
+-    spec = importlib.util.spec_from_file_location(
+-        "guard_bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard-bash.py"))
+-    guard = importlib.util.module_from_spec(spec)
+-    spec.loader.exec_module(guard)
+-    return guard.ATTRIBUTION_FINDING[1] if guard.carries_attribution(tool_input["body"]) else None
+-
+-
+-def main():
+-    try:
+-        reason = decide(json.load(sys.stdin))
+-    except Exception:
+-        return
+-    if reason:
+-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+-                                                 "permissionDecisionReason": "dk-guard: " + reason}}))
+-
+-
+-if __name__ == "__main__":
+-    main()
+diff --git a/tests/hooks/guard_bash_cases.json b/tests/hooks/guard_bash_cases.json
+index 016a3e6..277ebfe 100644
+--- a/tests/hooks/guard_bash_cases.json
++++ b/tests/hooks/guard_bash_cases.json
+@@ -127,45 +127,6 @@
+   {"cmd": "gh issue create --title t --body-file - <<'EOF'\nFound while working on #12.\nEOF", "expect": "deny"},
+   {"why": "PR #220 review: a here-doc opened before a substitution on its line takes its body after the line, as bash and zsh read it", "cmd": "cat > notes.md <<'A'; gh issue create --title t --body \"$(cat <<'B'\nFound while working on #12.\nB\n)\"\nouter\nA", "expect": "deny"},
+   {"cmd": "cat > notes.md <<'A'; gh issue create --title t --body \"$(cat <<'B'\nFound while working on #12.\n\nNot folded in: known cause: unclear\nB\n)\"\nouter\nA", "expect": "allow"},
+-  {"why": "#234: a PR body ends on its Closes line, with no attribution line after it (dk:pr); the admission command, #212's", "cmd": "cd ~/workspace/dk-agent-kit-204 && git push -u origin feat/204-scope-intake-by-reach 2>&1 | tail -2 && gh pr create -R kaminski-dev/dk-agent-kit --base main --head feat/204-scope-intake-by-reach --title \"A finding folds in by its reach, and findings on one surface share one issue and one PR (#204)\" --body-file ~/scratch/204/pr.md", "files": {"scratch/204/pr.md": "## Summary\n\nScope intake by reach.\n\nCloses #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny", "says": ["dk:pr", "Closes #N"]},
+-  {"why": "#234: the line in --body or -b, in a here-doc that feeds the body, or in the file --body-file or -F names", "cmd": "gh pr create --title t --body \"Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\"", "process": true, "expect": "deny", "says": ["dk:pr"]},
+-  {"cmd": "gh pr create -t t -b 'Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'", "expect": "deny"},
+-  {"cmd": "gh pr create --title t --body='Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'", "expect": "deny"},
+-  {"cmd": "gh pr create --title t --body-file - <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF", "expect": "deny"},
+-  {"cmd": "gh pr create --title t --body \"$(cat <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\"", "expect": "deny"},
+-  {"cmd": "B=$(cat <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\ngh pr create --title t --body \"$B\"", "expect": "deny"},
+-  {"cmd": "S=~/scratch/9; cat > $S/pr.md <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ngh pr create --title t --body-file $S/pr.md", "expect": "deny"},
+-  {"cmd": "gh pr edit 12 --body-file ~/scratch/12/pr.md", "files": {"scratch/12/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
+-  {"cmd": "cd ~/w && gh pr edit 12 -F pr.md", "files": {"w/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
+-  {"cmd": "gh pr edit 12 --body-file=~/scratch/12/pr.md", "files": {"scratch/12/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "allow"},
+-  {"cmd": "cd ~/w && gh pr create --title t -Fpr.md", "files": {"w/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
+-  {"cmd": "gh pr create --title t --body 'Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'\necho 'unterminated", "expect": "deny"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/12/pr.md; echo 'unterminated", "files": {"scratch/12/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
+-  {"why": "PR #234 review: gh's alias `pr new`; on the raw path a here-doc counts only when it may feed the body", "cmd": "gh pr new -t t -b 'Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'", "expect": "deny"},
+-  {"cmd": "git commit -m \"$(cat <<'EOF'\nAdd X\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\" && gh pr create --title t --body-file ~/scratch/9/pr.md; echo 'unterminated", "repo": "feature", "files": {"scratch/9/pr.md": "Closes #9\n"}, "expect": "allow"},
+-  {"cmd": "cat > ~/scratch/9/pr.md <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\ngh pr create --title t --body-file ~/scratch/9/pr.md; echo 'unterminated", "expect": "deny"},
+-  {"why": "#234: a body without the line, a body file the guard cannot read, a stale file the call rewrites, and the line quoted as code pass", "cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "## Summary\n\nA change.\n\nCloses #9\n"}, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/404/pr.md", "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch", "files": {"scratch/9/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/big.md", "files": {"scratch/big.md": ["🤖 Generated with [Claude Code](https://claude.com/claude-code)\n", 20000]}, "expect": "allow"},
+-  {"cmd": "cat ~/scratch/9/pr.md | gh pr create --title t --body-file -", "files": {"scratch/9/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "allow"},
+-  {"cmd": "cat > ~/scratch/9/pr.md <<'EOF'\n## Summary\n\nA change.\n\nCloses #9\nEOF\ngh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "Closes #204\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "The guard denies a body that carries this line:\n\n```\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n```\n\nCloses #234\n"}, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "The guard denies `🤖 Generated with [Claude Code](https://claude.com/claude-code)` after the Closes line.\n\nCloses #234\n"}, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file - <<'EOF'\nThe guard denies this line:\n\n~~~\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n~~~\n\nCloses #234\nEOF", "expect": "allow"},
+-  {"cmd": "gh issue create --title t --body 'A finding.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'", "expect": "allow"},
+-  {"cmd": "gh pr comment 12 --body 'Fixed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'", "expect": "allow"},
+-  {"cmd": "git commit -m \"$(cat <<'EOF'\nAdd X\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\" && gh pr create --title t --body-file ~/scratch/9/pr.md", "repo": "feature", "files": {"scratch/9/pr.md": "## Summary\n\nA change.\n\nCloses #9\n"}, "expect": "allow"},
+-  {"why": "PR #238 CodeRabbit round 1: a line of backticks that closes on itself is a code span, not a fence; a closing fence repeats its opener's character; an escaped backtick opens no span", "cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "```example```\n\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"}, "expect": "deny"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "```\n```~\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n```\n\nCloses #9\n"}, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "Closes #9\n\n\\`🤖 Generated with [Claude Code](https://claude.com/claude-code)\\`\n"}, "expect": "deny"},
+-  {"why": "PR #238 CodeRabbit round 1: another option's value is no body; a variable --body names is read; a later `>` replaces what an earlier one wrote, `>>` adds to it", "cmd": "gh pr create --title '-bGenerated with [Claude Code]' --body 'Closes #9'", "expect": "allow"},
+-  {"cmd": "B='Closes #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'\ngh pr create --title t --body \"$B\"", "expect": "deny"},
+-  {"cmd": "B='Closes #9'\ngh pr create --title t --body \"$B\"", "expect": "allow"},
+-  {"cmd": "cat > ~/scratch/9/pr.md <<'A'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nA\ncat > ~/scratch/9/pr.md <<'B'\nCloses #9\nB\ngh pr create --title t --body-file ~/scratch/9/pr.md", "expect": "allow"},
+-  {"cmd": "cat > ~/scratch/9/pr.md <<'A'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nA\ncat >> ~/scratch/9/pr.md <<'B'\nMore.\nB\ngh pr create --title t --body-file ~/scratch/9/pr.md", "expect": "deny"},
+-  {"why": "PR #238 CodeRabbit round 1: nested substitutions are scanned once each, not once per enclosing one", "cmd": "B=$(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo x)))))))))))))))))))))))))", "max_seconds": 1, "expect": "allow"},
+-  {"cmd": "gh pr create --title t --body \"$(echo \"$(cat <<'EOF'\nCloses #9\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\")\"", "expect": "deny"},
+   {"why": "redirection is not a refspec", "cmd": "cd /tmp && git push -q -f origin \"${c}:refs/heads/verify-assets/1010\" 2>&1 | tail -1", "repo": "feature", "expect": "allow"},
+   {"cmd": "git push origin fix/1047 >/dev/null 2>&1", "repo": "feature", "expect": "allow"},
+   {"why": "#30 review: a push that goes to the current branch asks when the branch is unknown (a cd or -C target known only at run time, no checkout)", "cmd": "for w in 224 246; do cd ~/workspace/clientdata-$w && git push -q; done", "repo": "main", "expect": "ask"},
+diff --git a/tests/hooks/test_guard_bash.py b/tests/hooks/test_guard_bash.py
+index 8964f4c..a69620b 100644
+--- a/tests/hooks/test_guard_bash.py
++++ b/tests/hooks/test_guard_bash.py
+@@ -10,14 +10,11 @@ hook call instead: the command hooks.json names for the Bash guard, through
+ `sh -c` as the harness starts it, JSON on stdin to the answer on stdout, so the
+ wiring stays covered; a `max_seconds` case fails when the hook takes longer, and
+ a case with `says` when the reason leaves out any of its phrases. The process
+-cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case. A
+-case's `files` ({path under HOME: text, or [text, times]}) are on disk while it
+-runs, for a rule that reads a file the command names (`~/scratch/1/pr.md`).
++cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case.
+ """
+ import importlib.util
+ import json
+ import os
+-import shutil
+ import subprocess
+ import sys
+ import tempfile
+@@ -50,23 +47,6 @@ def make_repo(root, name, branch):
+     return path
+ 
+ 
+-def place_files(home, files):
+-    """Write the case's files under its HOME; returns the top-level paths to remove after it."""
+-    tops = set()
+-    for rel, text in files.items():
+-        path = os.path.join(home, rel)
+-        os.makedirs(os.path.dirname(path), exist_ok=True)
+-        with open(path, "w") as f:
+-            f.write(text if isinstance(text, str) else text[0] * text[1])
+-        tops.add(os.path.join(home, rel.split("/")[0]))
+-    return tops
+-
+-
+-def remove(paths):
+-    for path in paths:
+-        shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+-
+-
+ def load_guard():
+     spec = importlib.util.spec_from_file_location("guard_bash", GUARD)
+     module = importlib.util.module_from_spec(spec)
+@@ -134,14 +114,10 @@ def main():
+         for case in cases:
+             cwd, home = repos[case.get("repo", "none")], homes[case.get("aliases", True)]
+             background = case.get("background", False)
+-            placed = place_files(home, case.get("files", {}))
+-            try:
+-                if by_process(case):
+-                    got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"))
+-                else:
+-                    got, reason = decide(guard, case["cmd"], cwd, home, background)
+-            finally:
+-                remove(placed)
++            if by_process(case):
++                got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"))
++            else:
++                got, reason = decide(guard, case["cmd"], cwd, home, background)
+             ok = got == case["expect"] and all(phrase in reason for phrase in case.get("says", []))
+             failed += not ok
+             mark = "ok  " if ok else "FAIL"
+diff --git a/tests/hooks/test_hook_start.py b/tests/hooks/test_hook_start.py
+index 964d7de..9c9e011 100644
+--- a/tests/hooks/test_hook_start.py
++++ b/tests/hooks/test_hook_start.py
+@@ -114,8 +114,6 @@ def main():
+                                                  "new_string": "b"}, project),
+             "fork-guard": payload("Agent", {"subagent_type": "general-purpose", "description": "look",
+                                             "prompt": "Read the file."}, project),
+-            "pr-attribution": payload("mcp__t3-code__pull_request_create", {"title": "t", "body": "Closes #1"},
+-                                      project),
+             "session-baseline": {"session_id": "test", "cwd": project, "hook_event_name": "SessionStart",
+                                  "source": "startup"},
+         }
+@@ -124,7 +122,7 @@ def main():
+             name, = [n for n in calls if n in hook["command"]]
+             return name, calls[name]
+ 
+-        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 6, len(hooks))
++        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 5, len(hooks))
+ 
+         # Which interpreter starts, and in how many processes.
+         for hook in hooks:
+diff --git a/tests/hooks/test_pr_attribution.py b/tests/hooks/test_pr_attribution.py
+deleted file mode 100644
+index 4aa4d51..0000000
+--- a/tests/hooks/test_pr_attribution.py
++++ /dev/null
+@@ -1,124 +0,0 @@
+-#!/usr/bin/env python3
+-"""Runs pr-attribution.py as a real PreToolUse hook on MCP pull request payloads (#234).
+-
+-The host's PR tools (`mcp__t3-code__pull_request_create`, `mcp__github__update_pull_request` and the like) never
+-reach the Bash guard. The hook denies a create or update whose `body` holds the `Generated with [Claude Code]` line
+-outside a code span or fenced block, prints nothing otherwise, and fails open. The matcher hooks.json gives it
+-takes the PR tools of any server and no other tool.
+-"""
+-import json
+-import os
+-import re
+-import shutil
+-import subprocess
+-import sys
+-import tempfile
+-
+-HERE = os.path.dirname(os.path.abspath(__file__))
+-PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
+-HOOK = os.path.join(PLUGIN, "scripts", "pr-attribution.py")
+-LINE = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+-BODY = "## Summary\n\nA change.\n\nCloses #9"
+-PR_TOOLS = ("mcp__t3-code__pull_request_create", "mcp__t3-code__pull_request_update",
+-            "mcp__github__create_pull_request", "mcp__github__update_pull_request",
+-            "mcp__plugin_x_github__create_pull_request")
+-OTHER_TOOLS = ("mcp__github__add_issue_comment", "mcp__github__create_pull_request_review",
+-               "mcp__t3-code__pull_request_respond", "mcp__github__pull_request_read", "Bash", "Agent",
+-               "create_pull_request")
+-
+-
+-def run(tool_input=None, tool="mcp__t3-code__pull_request_create", raw=None, hook=HOOK):
+-    payload = {"session_id": "test", "cwd": HERE, "hook_event_name": "PreToolUse",
+-               "tool_name": tool, "tool_input": tool_input}
+-    out = subprocess.run([sys.executable, "-I", hook], input=raw if raw is not None else json.dumps(payload),
+-                         capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+-    return out.returncode, json.loads(out.stdout) if out.stdout.strip() else None, out.stderr
+-
+-
+-def assert_denied(result):
+-    code, out, err = result
+-    assert code == 0, (code, err)
+-    spec = (out or {}).get("hookSpecificOutput", {})
+-    assert spec.get("hookEventName") == "PreToolUse" and spec.get("permissionDecision") == "deny", out
+-    reason = spec.get("permissionDecisionReason", "")
+-    assert "dk:pr" in reason and "Closes #N" in reason and reason.startswith("dk-guard: "), reason
+-
+-
+-def assert_allowed(result):
+-    assert result == (0, None, ""), result
+-
+-
+-def matcher():
+-    groups = json.load(open(os.path.join(PLUGIN, "hooks", "hooks.json")))["hooks"]["PreToolUse"]
+-    found = [g["matcher"] for g in groups for h in g["hooks"] if "pr-attribution.py" in h["command"]]
+-    assert len(found) == 1, found
+-    return found[0]
+-
+-
+-def case_a_create_call_whose_body_holds_the_line_is_denied():
+-    assert_denied(run({"title": "t", "body": BODY + "\n\n" + LINE}))
+-    assert_denied(run({"title": "t", "body": LINE + "\n\n" + BODY}))
+-
+-
+-def case_an_update_call_whose_body_holds_the_line_is_denied():
+-    assert_denied(run({"number": 12, "body": BODY + "\n\n" + LINE}, tool="mcp__t3-code__pull_request_update"))
+-
+-
+-def case_the_pr_tools_of_any_server_are_read():
+-    for tool in PR_TOOLS:
+-        assert_denied(run({"title": "t", "body": BODY + "\n\n" + LINE}, tool=tool))
+-
+-
+-def case_a_body_without_the_line_or_with_it_as_code_is_allowed():
+-    assert_allowed(run({"title": "t", "body": BODY}))
+-    assert_allowed(run({"title": "t", "body": f"The guard denies this line:\n\n```\n{LINE}\n```\n\n{BODY}"}))
+-    assert_allowed(run({"title": "t", "body": f"The guard denies `{LINE}`.\n\n{BODY}"}))
+-    assert_denied(run({"title": "t", "body": f"Intro `a` and ``b`\n\n{LINE}\n\n{BODY} `c`"}))
+-    assert_allowed(run({"number": 12, "title": "Only the title"}, tool="mcp__t3-code__pull_request_update"))
+-
+-
+-def case_malformed_input_fails_open():
+-    assert_allowed(run(raw="not json"))
+-    assert_allowed(run(raw='["a list"]'))
+-    assert_allowed(run(tool_input="a string"))
+-    assert_allowed(run(tool_input=None))
+-    assert_allowed(run({"title": "t", "body": 3}))
+-    assert_allowed(run({"title": "t", "body": [LINE]}))
+-
+-
+-def case_a_crash_fails_open():
+-    with tempfile.TemporaryDirectory() as root:  # the hook alone, without the guard it reads the rule from
+-        hook = os.path.join(root, "pr-attribution.py")
+-        shutil.copy(HOOK, hook)
+-        assert_allowed(run({"title": "t", "body": BODY + "\n\n" + LINE}, hook=hook))
+-
+-
+-def case_a_tool_that_is_no_pr_tool_is_not_matched():
+-    rx = matcher()
+-    hook = open(HOOK).read()
+-    assert f're.compile(r"{rx}")' in hook, "the hook's own PR_TOOL pattern differs from the hooks.json matcher"
+-    for tool in PR_TOOLS:
+-        assert re.search(rx, tool), (rx, tool)
+-    for tool in OTHER_TOOLS:
+-        assert not re.search(rx, tool), (rx, tool)
+-        assert_allowed(run({"title": "t", "body": BODY + "\n\n" + LINE}, tool=tool))
+-
+-
+-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
+-
+-
+-def main():
+-    failed = 0
+-    for case in CASES:
+-        try:
+-            case()
+-            print(f"ok   {case.__name__[5:]}")
+-        except Exception as e:
+-            failed += 1
+-            print(f"FAIL {case.__name__[5:]}: {e!r}")
+-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
+-    sys.exit(1 if failed else 0)
+-
+-
+-if __name__ == "__main__":
+-    main()
+diff --git a/tests/run.py b/tests/run.py
+index a4884bb..e12c765 100644
+--- a/tests/run.py
++++ b/tests/run.py
+@@ -63,9 +63,6 @@ CHECKS = [
+     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
+                                                    AWAITING, BIN + "dk-runs"]),
+     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
+-    # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
+-    Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON],
+-          fast=True),
+     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
+                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
+     skill("batch-pr"),

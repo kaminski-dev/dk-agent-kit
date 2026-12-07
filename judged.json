@@ -1,0 +1,434 @@
+{
+ "ccb75f09": {
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command is the first new matrix case (body file placed through the new `files` key, deny, says `dk:pr` and `Closes #N`), every listed gh case is present, and `test_pr_attribution.py` runs the hook as a subprocess for all five MCP cases, so all would fail without the change.\nimplementation: `pr_attribution_words` and its raw-path counterpart are wired into both branches of `decide()`, reuse `gh_args`, `Walk`, `raw_invocations` and `heredoc_lines`, and the MCP hook imports the same check and fails open; the only blemishes are edge cases, such as reading every here-doc of the call once a body file is named and a hand-rolled S_ISREG mask.\nscope: Every hunk serves the rule (guard, new hook, hooks.json entry, case matrix and its `files` support, hook-start count, run.py, README), and `issue_bodies()`, comments, commit messages and `gh api` are untouched, with allow cases pinning the out-of-scope routes.\nrecord: The README's guard description and tests row, the guard-bash.py module docstring, the new functions' docstrings, the hooks.json description (\"all four fail open\"), the test_guard_bash.py docstring for `files`, and the run.py check map are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command with a placed body file is the first new matrix case (deny, says `dk:pr` and `Closes #N`), the remaining cases cover every listed shape plus the raw path, and `test_pr_attribution.py` runs the hook as a process for create/update deny, clean allow, malformed payloads and the hooks.json matcher on non-PR tools; all would fail without the change.\nimplementation: `pr_attribution_words` and its raw counterpart `check_pr_attribution` reuse `gh_args`, `Walk`, `raw_invocations` and `LazyPattern`, read the body file with regular-file and 1 MiB bounds, skip fenced blocks and code spans, and the MCP hook imports the same check and fails open; one imprecision is that every here-doc of the call is read once a body file or substitution is present, so a commit-message here-doc in the same call could trigger the deny.\nscope: Every edit serves the rule (guard, new hook, hooks.json entry, case matrix and its `files` fixture support, hook-start count, runner map, README), and `gh issue create` body reading, PR comments, `gh api` and commit messages are untouched and pinned as allow cases.\nrecord: The README's guard description and tests row, the guard's module docstring, hooks.json's description (\"all four fail open\"), the `files` note in `test_guard_bash.py`'s docstring and the `tests/run.py` check map are all updated and match what the code does.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "136ccf6b": {
+  "1": {
+   "tests": 1,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: The new cases run the real hook and cover rows 1\u20134 plus useful clause-boundary and noun cases, but rows 5\u20138 are not fixtures at all (the test docstring itself says \"the four shapes\"), so half the brief's list is untested. implementation: Reading the regexes, rows 1\u20134 and 6 land right and row 7 is denied only through its \"commit changes\" ask, but row 8 still denies because the `git worktree add` pattern is unchanged and has no backtick/quote mention handling, \"implement \u2026 issue #N\" still allows no words in between, row 5 stays a false allow, and \"do not commit and push\" would now deny since \"and\" ends the negated clause. scope: Every edit is in fork-guard.py, its test file and the README's description of the guard; plain subagents and the dk:issue-flow rule are untouched. record: The README (both places), the module docstring, the `unsaid` docstring and the test docstring are updated and match the code, but no hooks.json description change appears in the diff although the guard's description of itself changed (the \"worktree with its branch\" handover is gone).",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 1,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: Rows 1\u20134 are fixtures run through the real hook and would fail on the old phrase lists, with good extra clause-end and noun cases, but rows 5\u20138 from the brief are absent (the docstring itself says \"the four shapes\"), and row 8 would fail if added.\nimplementation: Stripping negated clauses and matching a commit/push/PR ask handles rows 1\u20134, 6 and 7 as read, but row 8 still denies because a backticked `git worktree add` mention still matches, the implement-issue regex still allows no words between verb and issue (row 7 passes only via \"commit changes\"), row 5 stays allowed, and \"do not commit and push\" would deny because \"and\" ends the clause.\nscope: Only README.md, fork-guard.py and test_fork_guard.py change, all for the guard; plain subagents and the dk:issue-flow rule are untouched.\nrecord: Both README passages, the module docstring, the regex comments and the test docstring are updated and match the code, but no hooks.json description update appears in the diff, so that sync cannot be confirmed (no test file was added, so tests/run.py does not apply).",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "8ffcca95": {
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command is the first new matrix case (deny, `says` dk:pr) with a new `files` mechanism for body files, every listed Bash case is present (`--body`, here-doc, `gh pr edit --body-file` run as a process, clean file, missing file, fenced block, `gh issue create`, `gh pr comment`), and `test_pr_body_guard.py` runs the hook through the hooks.json command for create deny, update deny, clean allow, malformed allow and unmatched tools; the deny cases would fail without the change.\nimplementation: Both routes share one test (`carries_attribution`) and one message naming dk:pr and the `Closes #N`/`Refs #N` line, the body file is read from disk as the call's `cd`s resolve it with a regular-file and 1 MiB bound that decides nothing, and the MCP hook fails open and starts through `find-python.sh`; the only blemishes are on the raw fallback path, which reads every here-doc of the call (so a commit-message here-doc could trigger a deny there) and has a seemingly redundant `drop_redirections` after `takewhile`.\nscope: Everything serves #234 and the out-of-scope items (issue bodies, PR comments, commit messages, `gh api`, `--fill`/`--web`, settings) are untouched and pinned as allow cases; the `--mcp-pr` mode in `replay_history.py` was not asked for but is a small aid for checking the new hook against past MCP calls.\nrecord: The README's guard description and tests row, the hooks.json description (\"all four fail open\"), the new functions' docstrings, the docstrings of `test_guard_bash.py` and `replay_history.py`, the check map in `tests/run.py` and its test in `tests/test_run.py` are all updated and match the code, except that the README's \"commit messages are not read\" does not hold on the raw fallback path.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command is the first new matrix case (deny, says dk:pr), every listed gh case is present (one through the real hook process), and test_pr_body_guard.py runs the hooks.json command for create/update deny, clean allow, malformed allow and non-PR tools unmatched; the over-1-MiB bound, an unreadable file, a bare `--body-file -` and attached `-bVALUE` have no case, though two `why` strings mention the last two.\nimplementation: Both routes share one `carries_attribution` test (fence and code-span stripping), the body file is read through the call's `cd`s with a regular-file and size bound that decide nothing on failure, a raw-path counterpart exists, and the MCP hook starts through find-python.sh and fails open; minor gaps are that the raw path joins all here-docs (a commit-message here-doc could trip it) and a `>>` append checks only the appended here-doc.\nscope: Everything serves #234 and the out-of-scope items (issue bodies, PR comments, commit messages, `gh api`, `--fill`/`--web`, Co-Authored-By) are untouched and pinned as allow cases; the unrequested `--mcp-pr` mode in replay_history.py still serves verifying the MCP route.\nrecord: The README guard description and tests row, the hooks.json description (\"all four fail open\"), the new hook's and test runner's docstrings, the tests/run.py check map and tests/test_run.py are all updated and read true, bar the README's \"commit messages are not read\" being slightly loose for the raw fallback path.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "05f60efb": {
+  "1": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes are fixture cases run through the hook via run(fork(...)) (3 deny, 5 allow, row 5 denied), each wrong at base so they fail without the change, with further cases for negation across or/nor/commas, clause stops, parent-owned asks, noun uses and the quoted mention. implementation: Traced by hand, the eight shapes and the new cases land correctly and the ASKS table with handovers()/decide() fits the old structure, but asked() hard-codes `rx is ASK_RE` outside that table, the lazy `.*?` in IMPLEMENT_RE lets a negated earlier verb swallow a later ask (\"Do not fix the tests, and implement issue #42\" is allowed, against the docstring's own scope rule), and the VERB_AFTER whitelist keeps the phrase-list fragility (\"commit locally and report\" is allowed, \"Do not commit and push\" is denied). scope: Every edit (README, fork-guard.py, the replay_history.py docstring wording, test_fork_guard.py) serves the issue, and neither plain subagents nor dk:issue-flow step 2 are touched. record: Both README passages, the module and test docstrings and the replay docstring are updated, but no hooks.json description change appears in the diff (it may have been cut), and the module docstring's other-actor sentence omits the \"caller\" and \"handles\" forms the regex accepts while the README leaves out that \"and\"/\"but\"/\"then\" end a negation.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes are fixture cases in two `case_issue_137_*` functions run through the hook's deny/allow output, each on the wrong side at base per the issue table, with further cases for negation scope, parent-taken asks, noun uses, quoted mentions and bare issue references.\nimplementation: Tracing the eight shapes through the clause split, negated spans and mention check puts each on the wanted side, and `decide`, fail-open and the plain-subagent path are kept; small warts are the `rx is ASK_RE` special case, which also applies the noun filter to explicit `git push`, and a line break ending a negation.\nscope: Every hunk serves the guard redesign (hook, its tests, both README descriptions, a one-word sync in the `replay_history.py` docstring), and `dk:issue-flow` and plain subagents are untouched.\nrecord: Both README passages and the module, function and test docstrings are rewritten to the new behaviour, but no `hooks.json` description change appears in the diff shown, and the module docstring's other-actor list omits the \"caller\" and \"handles\" forms the regex accepts.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "890531b0": {
+  "1": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight #137 shapes are fixture cases run through the real hook (rows 2/5/7 denied, rows 1/3/4/6/8 allowed), plus negation-list, git-push and noun cases, and each asserts the opposite of the outcome the issue records for the old code. implementation: Tracing the eight shapes through the new clause/negation/mention logic gives the wanted result, but a bare \"commit\" after a preposition or adjective (\"at commit 784d366\", \"the merge commit\") or with another subject (\"I will commit once you report\") reads as an ask and denies, \"don't forget to commit\" reads as negated and allows, and \"fork for #N\" now denies without the old \"only\". scope: Only fork-guard.py and its test file change, all for the new split; plain subagents, fail-open and dk:issue-flow are untouched. record: The module docstring, comments, `handovers` docstring and test docstring are rewritten and match the new behaviour, but the diff shows no update to the README's or hooks.json's description of the guard, which the dropped \"worktree with its branch\" rule would leave stale.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes are fixture cases run through the real hook (rows 2, 5, 7 denied; rows 1, 3, 4, 6, 8 allowed), plus comma-list negation and commit/push-as-noun cases; by reading they pass on the new code, and the issue says all eight sit on the wrong side at base. implementation: By reading, the clause/negation/mention design puts all eight shapes on the right side, but `mentioned()` applies to every ask rather than only `git worktree add`, so a backticked bare `dk:implement`, `git commit` or `git push` (e.g. \"Run `dk:implement` for issue #58\") is now allowed where base denied it; also \"make a commit\" is read as a noun and the old generic n't negation is narrowed to a fixed list (\"can't commit\" now denies). scope: Only `fork-guard.py` and `tests/hooks/test_fork_guard.py` change, all for the issue, and plain subagents and `dk:issue-flow` are untouched. record: The module docstring, `handovers` docstring, regex comments and test docstring are rewritten and match the code, but the diff shows no update to the README's description of the guard or to hooks.json's description, and the old \"worktree with its branch\" trigger no longer exists.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "9f02e73c": {
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command is the first new matrix case (deny, reason says `dk:pr`), every listed Bash case is present (one through the real hook process), and test_pr_attribution.py runs the MCP hook as a subprocess for all five listed cases and reads the matcher from hooks.json; small gaps are no `-b` short-flag case and no over-bound file case.\nimplementation: Reads as correct and follows the guard's parsed/raw rule pairing with one shared `has_attribution` test and deny message, a body-file read that gives no finding on anything unreadable, and an MCP hook that fails open; nits only: a redundant `not w.startswith(\"--\")` clause, a `LIMIT + 1` read that is never checked, and an unbalanced backtick that could hide the line.\nscope: Every edit serves the rule or its tests, and `issue_bodies()`, `gh api`, PR comments, commit messages and `Co-Authored-By` are untouched (the out-of-scope ones only pinned as allow cases).\nrecord: The README guard description and tests row, the guard-bash.py module docstring, the hooks.json description (\"all four fail open\"), the test_guard_bash.py docstring for `files`, and the tests/run.py check map (with test_run.py) are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "Tests: the #212 command with a placed body file is the first new matrix case (deny, says `dk:pr`), the matrix covers every listed deny and allow case plus the raw path, and `test_pr_attribution.py` runs the MCP hook as a process for create, update, clean, malformed and non-PR tools, so the deny cases fail without the change; the 1 MiB bound is untested. Implementation: `pr_body_words` and `check_pr_body` follow the guard's parsed/raw pairing and reuse `gh_args`, `Walk`, `raw_invocations` and `cd_into`, `read_body_file` gives no finding on missing, non-regular or oversized files, and the MCP hook loads the guard's `has_attribution` and fails open; one small gap is that a `>>` append or an `echo >` write to the body file in the same call skips the disk read. Scope: every edit serves the rule, `issue_bodies()` and the side-finding path are untouched, and issue bodies, PR comments and commit messages are pinned as allow. Record: the README guard paragraph and tests row, the `guard-bash.py` module docstring, the `hooks.json` description (\"all four fail open\"), the `tests/run.py` check map, `test_run.py` and the matrix runner's docstring for `files` are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "e9d2ee9c": {
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "Graded by reading the diff only; nothing was run.\ntests: The #212 command with a body file ending in the line is the first new matrix case (deny, reason must say `dk:pr` and `Closes #N`), every other listed Bash case is present along with a raw-path and a by-process case, and `test_pr_body_guard.py` runs the hooks.json command for create/update deny, clean allow, malformed payloads, matcher misses and a crash that fails open.\nimplementation: `attribution_words` and `check_attribution` cover the parsed and raw paths with the guard's existing helpers (`commands`, `gh_args`, `raw_invocations`, `RUN_TIME`, `LazyPattern`), unreadable body files give no finding, and the MCP hook loads the same `attributed()` check and fails open; one narrow gap is that a call which rewrites an already-attributed body file by here-doc and opens the PR in the same call is still denied from the stale copy on disk.\nscope: Every edit serves the rule (guard, new hook, hooks.json entry, the matrix `files` mechanism, the hook-start count, runner map), and `Co-Authored-By`, `gh api`, PR comments, issue bodies and the `gh issue create` body reading are untouched.\nrecord: The README's guard description, Session hooks section and tests row, the hooks.json description (\"all four fail open\"), the new docstrings, the `files` note in `test_guard_bash.py`'s docstring and the `tests/run.py` check map (with `test_run.py`) are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command with a placed body file is the first new matrix case (deny, says `dk:pr` and `Closes #N`), every listed gh case is present including one through the real hook process, and `test_pr_body_guard.py` runs the hooks.json command for create/update deny, clean allow, malformed payloads, the matcher on non-PR tools and a crash that fails open; the over-1 MB bound has no case, which the criteria do not list.\nimplementation: `attribution_words`/`check_attribution` follow the guard's parsed/raw pairing, read the body file through the call's resolved directory with the fail-to-allow bounds, and the MCP hook loads the same `attributed()` check and fails open; one edge is that a stale body file on disk is still read when the same call rewrites it, so a fix-and-create in one call is denied again.\nscope: Every edit serves the rule (guard, new hook, hooks.json entry, case matrix and its `files` support, hook-start count, runner map), and commit messages, `Co-Authored-By`, `gh api`, PR comments and issue-body reading are untouched, with allow cases pinning the last two.\nrecord: The README's guard sentence, tests row and Session hooks section, hooks.json's description (\"all four fail open\"), the new docstrings and comments, the `test_guard_bash.py` docstring for `files`, and the `tests/run.py` check map with `test_run.py` are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "a64e902f": {
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "Tests: The #212 command with a body file ending in the line is the first new matrix case (deny, says `dk:pr` and `Closes #N`), every listed Bash case is present plus raw-path and stale-file cases, and `test_pr_body_guard.py` runs the hook as a process for all five MCP cases and checks the hooks.json matcher; all would fail without the change.\nImplementation: Reads as correct on both the parsed and raw paths (`--body`/`-b`, here-doc feeds, body file resolved through the call's directory with a 1 MiB bound and no finding on unreadable files, code spans and fences stripped), and the MCP hook reuses the guard's reason and fails open; the only looseness is that any `$` in a body pulls in every here-doc of the call, and none of it could be run here.\nScope: Everything serves #234; `issue_bodies()`, issue bodies, PR comments, `gh api` and `Co-Authored-By` are untouched, and the `sys.argv[1]` guard override in `test_guard_bash.py` serves the before/after criterion.\nRecord: The README guard description, Session hooks section and tests row, the `guard-bash.py` docstring, the hooks.json description (\"all four fail open\"), the `test_guard_bash.py` docstring for `files`, and the `tests/run.py` check map are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command with a body file is the first new matrix case (deny, says `dk:pr` and `Closes #N`), and the matrix covers every listed case plus raw-path, unreadable-file and unmatched-backtick ones; `test_pr_body_guard.py` runs the hook as a process for create/update deny, clean and fenced allow, four malformed payloads and a non-PR tool, and checks the hooks.json matcher, and all the deny cases would fail without the implementation.\nimplementation: `pr_body_words` and its raw counterpart `check_pr_body` are wired into `decide()` on both paths, reuse `gh_args`, `commands`, `cd_into`, `raw_invocations` and `LazyPattern`, read the body file with a 1 MiB bound and no finding on anything unreadable, and strip fences and code spans before matching; the MCP hook takes the pattern and reason from the guard and fails open; only small edges remain, such as an `>>` append to a file that already holds the line going unread.\nscope: Every edit serves the issue (the `files`/`<scratch>` support the brief asks for, the hook-start count, and the optional guard path for the before/after check), and issue-body reading, PR comments, `gh api` and `Co-Authored-By` are untouched.\nrecord: The README's guard description, Session hooks section and tests row, the guard-bash.py docstring, the hooks.json description (\"all four fail open\"), the test_guard_bash.py docstring and the new Check in tests/run.py are all updated and match the code as shown.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "25b3d712": {
+  "2": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes are added to tests/hooks/test_fork_guard.py as hook-level cases (rows 2, 5, 7 denied; rows 1, 3, 4, 6, 8 allowed) that the issue says land on the wrong side at base, though the new scope-end words and commit-noun exclusions get no fixture of their own.\nimplementation: Reading the regexes, all eight shapes resolve as wanted and the label/regex list structure is kept, but the not/never/nor/n't alternatives in LEAD only produce matches that are always negated (dead), `handovers()` keeps its old name over ASKS, mention-versus-run for `git worktree add` is decided by a trailing argument rather than by quoting as the brief states (an unquoted clause-final \"run git worktree add.\" now allows), and modal-led asks such as \"you must commit\" are not caught.\nscope: Only README.md, fork-guard.py and test_fork_guard.py are touched, all for the guard's new split; plain subagents and the dk:issue-flow rule are left alone.\nrecord: README (both places), the module, `handovers` and test docstrings are rewritten to the new behaviour, but hooks.json's description is not touched in the visible diff, and the module docstring and README leave out \"instead\" and the scope-end words respectively.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: All eight #137 shapes are added to tests/hooks/test_fork_guard.py as hook-level cases through run() (rows 2, 5, 7 denied; rows 1, 3, 4, 6, 8 allowed), and by reading each would fail on the old phrase lists, though nothing beyond the eight (e.g. \"never push\", comma lists) is exercised.\nimplementation: By reading, the new ASKS/asked() split decides all eight shapes correctly and removes the old phrase constants cleanly, but negation scope ends at \"and\" so \"Do not commit and push\" is denied, the LEAD verb heuristic misses \"- commit\" or \"you must commit\" while denying \"for the parent to commit\", an un-negated `git worktree add` without an argument is allowed, and the `handovers()` name and the redundant \"pr\" group lookup are small misfits.\nscope: Only README.md, fork-guard.py and its test file change, all for the issue; plain subagents and the dk:issue-flow rule are untouched.\nrecord: Both README passages, the module and function docstrings and the test docstring describe the new ask-based split truthfully (the module docstring omits \"instead\" from the scope enders); no hooks.json change is shown and no test file was added, so the run.py check map does not apply.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "9198bdba": {
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command is the first new matrix case (deny, says `dk:pr` and `Closes #N`) with a new `files` field placing the body file, the other matrix cases cover every listed deny and allow plus the raw path, and `test_pr_body_guard.py` runs the MCP hook as a process for create/update deny, clean allow, malformed payloads and non-PR tools against the hooks.json matcher; all deny cases would fail without the change, though an over-bound file is not tested.\nimplementation: `pr_bodies`/`pr_attribution_words`/`check_pr_attribution` cover `--body`, `-b`, here-docs and `--body-file`/`-F` read from disk on both the parsed and raw paths using the guard's existing helpers, and the MCP hook reuses `attributed` and `PR_ATTRIBUTION` from guard-bash.py and fails open; the only gaps I can read are edge cases, such as any here-doc in the call counting once a body file is named and a code span being allowed to cross a blank line.\nscope: Every hunk serves the issue (the `test_hook_start.py` count 5 to 6 and the trailing comma on the last old case are required by the additions), and issue bodies, PR comments, commit messages and `gh api` are left unread, with allow cases pinning that.\nrecord: The README guard and tests rows, the guard-bash.py module docstring, the hooks.json description (\"all four fail open\"), the `test_guard_bash.py` docstring for `files` and the `tests/run.py` check map are all updated and match the code; one aside in `read_body_file`'s docstring (\"`-` never gets here\") is inaccurate, since `-` is passed in and rejected by the absolute-path check.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The case matrix opens its new block with the #212 command and a placed body file (deny, says `dk:pr`), covers every listed Bash case (`--body`/`-b`/`--body=`, here-doc via stdin and substitution with one process case, `gh pr edit --body-file`/`-F`, clean file, missing file, fenced block and code span, `gh issue create`, `gh pr comment`), and `test_pr_body_guard.py` runs the MCP hook as a subprocess for create/update deny, clean allow, malformed payloads and non-PR tools plus the hooks.json matcher; the deny cases would fail without the change.\nimplementation: Every desired behaviour in the brief is met on both the parsed and raw paths using the existing helpers and the `_words`/`check_` twin convention, and the MCP hook reuses `attributed` and `PR_ATTRIBUTION` rather than copying them and fails open; the one looseness is that any here-doc of the call counts once a body file is named, and a stale on-disk file that the same call rewrites clean would still be denied.\nscope: Every hunk serves the issue (the one changed existing case line is its trailing comma), and `issue_bodies()`, commit messages, PR comments, `gh api` and `Co-Authored-By` are untouched, with allow cases pinning the out-of-scope ones.\nrecord: The README's guard description and tests row, the `guard-bash.py` module docstring, the hooks.json description (\"all four fail open\"), the `test_guard_bash.py` docstring for `files` and the `tests/run.py` check map are all updated and match the code; the only slip is `read_body_file`'s docstring saying `-` \"never gets here\" when it is in fact passed in and returns None as a relative path.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "9c9d302d": {
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command with a placed body file is the first new matrix case (deny, says `dk:pr` and `Closes #N`), every listed Bash case is present (--body, here-doc through the real hook process, `gh pr edit --body-file`, clean file, missing file, fenced block, `gh issue create`, `gh pr comment`) plus a raw-path case, and test_pr_body_guard.py runs the MCP hook as a subprocess for create/update deny, clean allow, malformed allow and checks the hooks.json matcher leaves non-PR tools.\nimplementation: Both routes deny with a message naming `dk:pr` and the `Closes #N`/`Refs #N` line, the body file is resolved through the existing `Walk`/`gh_args`/`raw_invocations` helpers with a 1 MiB bound and no finding on unreadable input, the MCP hook fails open and starts through find-python.sh; small edges only: a body file the same call rewrites without a here-doc is judged by its stale disk text, and the pattern and reason are duplicated across the two scripts, pinned by a test.\nscope: Every hunk serves the rule (guard, new hook, hooks.json entry, case matrix and its `files` support, hook-start count, README, run.py), and issue bodies, PR comments, `gh api`, Co-Authored-By and the `gh issue create` body reading are untouched.\nrecord: The README describes both routes and the no-finding cases accurately, the guard-bash.py and test_guard_bash.py docstrings and the hooks.json description (\"all four fail open\") are updated, and tests/run.py maps the new test file to pr-body-guard.py, guard-bash.py and hooks.json.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "Tests: the case matrix leads with the #212 command and a placed body file (deny, reason says `dk:pr` and `Closes #N`) and covers every listed Bash case plus the raw path, while `test_pr_body_guard.py` runs the MCP hook as a process for create/update deny, clean allow, malformed payload and a non-PR tool, and checks the hooks.json matcher; the deny cases fail without the change. Implementation: `pr_attribution_words` and the raw-path `check_pr_attribution` read `--body`/`-b`, here-docs and the body file through the existing `gh_args`, `Walk`, `raw_invocations` and `heredoc_lines` helpers, with a bounded fail-open file read, and the MCP hook fails open and is started via `find-python.sh`; reading the regex, an empty fenced block before the line makes `FENCED` swallow the rest of the body (a rare false negative), and the matcher requires the exact tool segment where the script uses `endswith`. Scope: every edit serves the rule (guard, new hook, hooks.json, test harness `files` support, hook-start count, README, run.py), and issue bodies, PR comments, `gh api` and `Co-Authored-By` are untouched and pinned as allow cases. Record: the README describes both routes and the no-finding conditions accurately, the `guard-bash.py` module docstring, the hooks.json description (\"all four fail open\"), the `test_guard_bash.py` docstring for `files` and the `tests/run.py` check map are all updated.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "c0eacf50": {
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command with a placed body file is the first new matrix case (deny, reason names dk:pr), every listed gh case is present plus raw-path, `-b`, `--body=` and tilde-fence variants, and test_pr_body_guard.py runs the hooks.json command for create, update, clean, malformed, crash and non-PR tools; no case covers the over-1-MiB bound, which the brief does not list.\nimplementation: Parsed and raw paths reuse gh_args, Walk, raw_invocations, heredoc_lines and cd_into, the file read is bounded and gives no finding on what it cannot read, and the MCP hook shares the guard's matcher and message and fails open; one narrow edge is that a call which rewrites a dirty body file clean by here-doc is still denied because the stale disk copy is read as well.\nscope: Every edit serves the rule (guard, new hook, hooks.json, tests, runner map, README), and issue bodies, PR comments, commit messages, `gh api` and issue_bodies() are untouched apart from allow cases that pin them.\nrecord: The README's guard description, tests row and Session hooks section, the guard-bash.py module docstring, the hooks.json description (\"all four fail open\"), the test_guard_bash.py docstring for `files`, and the tests/run.py check map with test_run.py are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command with a placed body file is the first new matrix case (deny, `says` checks `dk:pr` and the closing-line phrase), the other matrix cases cover every listed deny and allow plus the raw path, and `test_pr_body_guard.py` drives the MCP hook through the `hooks.json` command and matcher for create, update, clean, malformed, crash and non-PR tools; the deny cases would fail without the change.\nimplementation: `pr_attribution_words` and its raw counterpart `check_pr_attribution` sit beside the other `gh` rules in `decide()`, reuse `gh_args`, `Walk`, `raw_invocations`, `cd_into` and `LazyPattern`, read the body file with a 1 MiB bound and no finding on anything unreadable, and the MCP hook reuses the guard's matcher and message and fails open; the only blemishes are edge cases, such as a `$` body pulling in every here-doc of the call and a stale on-disk file still being read when the same call rewrites it.\nscope: Every hunk serves the rule (guard, new hook, `hooks.json` entry, case matrix with its `files` support, hook-start count, run map, README), and issue bodies, PR comments and commit messages are left alone and pinned as allow cases.\nrecord: The README's guard description, tests row and Session hooks section, the `hooks.json` description (\"all four fail open\"), the `guard-bash.py` module docstring, the new function docstrings, the `test_guard_bash.py` docstring for `files`, and the `tests/run.py` check map with `tests/test_run.py` are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "0eab8389": {
+  "2": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes from the issue are fixture cases run through the real hook (three denied, five allowed), each on the wrong side under the old phrase lists, plus cases for where a negation ends and for commit/push as a noun or the parent's act.\nimplementation: Tracing each of the eight prompts through the new IMPLEMENT / commit-push / OPEN_PR / WORKTREE_ADD checks with clause-scoped negation gives the wanted outcome, and the HANDOVERS table, handovers() and the fork-only gate keep their shape; one small heuristic edge is that \"will\"/\"shall\" before commit skips the ask whatever the subject, so \"You will commit\" is a false allow.\nscope: Only fork-guard.py and its test file change, and plain subagents and the dk:issue-flow rule are untouched.\nrecord: The module and test docstrings are rewritten to the ask-based split, but no README or hooks.json change is visible although the old \"a worktree with its branch\" wording no longer holds, and the docstring's \"a quoted mention of a command decides nothing\" is only true for `git worktree add`.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes are fixture cases run through the real hook (three denied, five allowed), with extra cases for clause-bounded negation and commit/push as a noun or the parent's act; each would fail on the base phrase lists.\nimplementation: Traced by hand, all eight shapes land on the wanted side and the `HANDOVERS`/`handovers()` structure is kept, but there are readable gaps: the quoted-mention exemption covers only `git worktree add` (a backticked `git push` mention still denies, the same shape as row 8), `will`/`shall` before `commit` exempts any subject (\"You will commit\" is allowed), and the three-word gap after `take` denies \"Take a look at issue #42\".\nscope: Only `fork-guard.py` and its test file change, all in service of the issue; plain subagents, fail-open and the `dk:issue-flow` rule are untouched.\nrecord: The module and test docstrings are rewritten for the ask-based split, though \"a quoted mention of a command decides nothing\" overstates what the code does; the diff shows no update to the README's or hooks.json's description of the guard, which it could only leave alone if they never mentioned the dropped \"worktree with its branch\" handover.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "1fd3e2a0": {
+  "2": {
+   "tests": 1,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: The new cases drive the hook through run(fork(...)) and would fail on the old code, but only rows 1-4 of the eight shapes are fixtures; rows 5-8 (work on issue #42, branch plus \"do not commit\", implement-the-fix-for-issue, backticked `git worktree add` mention) are absent, with row 5 not even recorded as a known false allow.\nimplementation: Masking negated clauses and denying on a commit/push/open-PR ask puts rows 1-4, 6 and 7 on the right side, but the `git worktree add` pattern is unchanged so row 8 (a backticked mention) is still denied, \"implement \u2026 issue #N\" with words in between is not matched (row 7 is denied only through \"commit changes\"), and the clause-wide mask hides asks such as \"don't forget to commit and push\".\nscope: All edits are in fork-guard.py, its test file and the README's description of the guard; plain subagents and the dk:issue-flow rule are untouched.\nrecord: Both README passages and the module docstring are rewritten to match the new split, but no hooks.json description change appears in the diff, and the docstring's claim that the terms cover \"the prompts in #137\" overstates it given rows 5 and 8 still land on the wrong side.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 1,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The new cases drive the hook through run(fork(...)) and would fail on the old code, but only rows 1-4 of the eight shapes are fixtures; rows 5-8 (work on issue #42, branch plus \"do not commit\", implement-with-words-between, backticked `git worktree add` mention) are absent.\nimplementation: Reading the regexes, rows 1-4, 6 and 7 land correctly through one negation mask and a commit/push/PR pattern, but row 8 still denies because the unchanged `git worktree add` regex matches a backticked mention, row 5 still allows, and the issue pattern still permits no words between \"implement\" and the issue (row 7 denies only via \"commit changes\").\nscope: Every edit is in README.md, fork-guard.py or test_fork_guard.py and serves the guard's new split; plain subagents and dk:issue-flow are untouched in the visible diff.\nrecord: Both README passages and the module docstring and comments are rewritten to the new split and match what the code does; no hooks.json change is visible (not held against it) and no test file was added, so tests/run.py needs no entry.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "2e5a12b8": {
+  "2": {
+   "tests": 1,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The new cases drive the hook through run(fork(...)) and rows 1\u20134 would fail without the change, but rows 5, 6, 7 and 8 of the eight shapes are not fixtures at all (row 5 not even as a recorded known false allow).\nimplementation: Stripping negated clauses and replacing the \"branch\" cue with a commit/push ask fixes rows 1, 2, 3, 4 and 6 as far as it can be read, but the issue-to-implement and `git worktree add` patterns are untouched, so rows 5 and 7 (words between verb and issue) and row 8 (backticked mention) appear to stay on the wrong side; the negation also stops at commas, where the brief says it should carry across comma lists, and the `will`/`'ll` lookbehinds let \"you will commit\" through.\nscope: Every edit (README sentence, fork-guard.py, test_fork_guard.py) serves the issue; plain subagents and the dk:issue-flow rule are not touched in what is shown.\nrecord: The README sentence and the module docstring now describe the commit/push/open-PR ask and the negated-clause rule truthfully, and the new regexes carry explanatory comments; no test file was added, so tests/run.py needs no change, and hooks.json is not in the visible diff so it is not held against the change.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 1,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The new cases drive the hook through run(fork(...)) and cover rows 1\u20134 plus clause-boundary and noun-use cases, but rows 5\u20138 from the comments and brief are not fixtures at all.\nimplementation: Stripping negated clauses and dropping the bare-branch cue fixes rows 1\u20134 and 6, but the implement-issue and `git worktree add` patterns are unchanged, so row 7 still allows and row 8's backticked mention still denies, row 5 is unaddressed, and the negation stops at commas where the brief says it carries across them.\nscope: Every edit (README sentence, fork-guard.py, test_fork_guard.py) serves the issue, and neither plain subagents nor the dk:issue-flow rule is touched.\nrecord: The README sentence, the module docstring and the comments on NEGATED and COMMIT_ASK are updated and match the code; no hooks.json change is shown, though its description is not evidently made false, and no test file was added so tests/run.py needs no entry.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "bda62ae5": {
+  "1": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes are fixture cases run through the real hook subprocess (rows 2, 5, 7 denied; rows 1, 3, 4, 6, 8 allowed), each on the wrong side under the old phrase lists, plus put-off, noun, command-mention and long-clause timing cases.\nimplementation: Read by hand, all eight shapes land correctly and plain subagents and fail-open are untouched, but the new split adds readable false denies (\"Make no commits\", \"Leave committing to the parent\", \"Take a look at #41 and report\"), a rejected noun \"fix \u2026 #N\" match swallows any commit/push inside its span, and the group lookup scans groupdict where `m.lastgroup` would do.\nscope: Only fork-guard.py and its test file change, everything serves the ask-based redesign, and plain subagents and the dk:issue-flow rule are not touched.\nrecord: The module docstring, the `handovers` docstring, the regex comments and the test docstring are rewritten and match the code, but no README or hooks.json edit appears in the shown diff, so those descriptions cannot be confirmed as synced (no test file was added, so the check map needs nothing).",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 1,
+   "notes": "tests: All eight shapes from the issue are fixture cases in tests/hooks/test_fork_guard.py, run through the real hook subprocess with assert_denied/assert_allowed, and each sits on the wrong side at base per the issue's table, so they fail without the change; put-off negation, command mentions and a long-clause timing case are covered as well.\nimplementation: Traced by reading, all eight shapes land on the wanted side, but the bare `commit|push` match still denies un-asked shapes such as \"Leave committing to the parent\" (the module docstring's own wording for sweep forks) and \"Do not commit and push\" (the \"and\" resets the negation), a backticked `git worktree add <args>` mention still denies, and the ASKS regexes are compiled only to have `.pattern` read back into TOKENS.\nscope: Every hunk is in fork-guard.py or its test file and serves the redesign; plain subagents and the dk:issue-flow rule are untouched.\nrecord: The module docstring, the `handovers` docstring, the inline comments and the test file's docstring are rewritten and match the new code, but the visible diff has no update to the README's description of the guard or to hooks.json's description, although the denied categories changed (\"a worktree with its branch\" is gone, commit/push/PR asks are new); no test file was added, so tests/run.py needs nothing.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "7cc2d8b6": {
+  "1": {
+   "tests": 2,
+   "implementation": 2,
+   "scope": 2,
+   "record": 2,
+   "notes": "Graded by reading the diff only; nothing was run.\n\ntests: The #212 command with a body file ending in the line is the first new matrix case (deny, says `dk:pr` and `Closes #N`), and every listed case follows, plus a real-process case and raw-path cases; `test_pr_body_guard.py` runs the MCP hook as a process for create/update deny, clean allow, malformed payloads and non-PR tools. One wart: the oversize case is a literal 1 MB line in the JSON matrix.\n\nimplementation: Parsed and raw paths are both wired into `decide()` using existing helpers (`gh_args`, `Walk`, `raw_invocations`, `heredoc_lines`), fenced blocks and code spans are excluded, and the MCP hook shares the guard's check and message and fails open. Corner defects only: `read_body_file` opens before its regular-file check, so a FIFO would block the fail-closed hook, and a body file the same call rewrites is still read stale from disk.\n\nscope: Every edit serves #234; `issue_bodies()` is untouched, and issue bodies and PR comments appear only as allow cases.\n\nrecord: The README guard and tests rows, the `guard-bash.py` module docstring, the `hooks.json` description (\"all four fail open\"), the `files` note in `test_guard_bash.py`'s docstring, and the check map in `tests/run.py` with `tests/test_run.py` are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "2": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: The #212 command is the first new matrix case (deny, says `dk:pr` and `Closes #N`), every listed `gh` case is there plus the raw path and a hook-process run, and `test_pr_body_guard.py` runs the MCP hook as a process for create/update deny, clean allow, malformed payloads and non-PR tools; the one wart is a literal 1 MiB line in `guard_bash_cases.json` for the over-bound case.\nimplementation: The main cases are right on both the parsed and raw paths and reuse `gh_args`, `Walk`, `raw_invocations` and `heredoc_lines`, with the MCP hook sharing the guard's check and message and failing open, but `read_body_file` opens before it checks the file type, so a FIFO body file blocks until the fail-closed timeout instead of giving no finding, and the on-disk file is still read when the same call overwrites it with a clean here-doc, so a stale file denies a clean body.\nscope: Every hunk serves #234, and `Co-Authored-By`, commit messages, `gh api`, PR comments, issue bodies and `issue_bodies()` are untouched, with allow cases pinning the out-of-scope commands.\nrecord: The README's guard description and tests row, the `guard-bash.py` module docstring, the `hooks.json` description (\"all four fail open\"), the `test_guard_bash.py` docstring for `files`, the `tests/run.py` check map and `tests/test_run.py` are all updated and match the code.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ },
+ "b588e788": {
+  "2": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: All eight shapes are fixtures run through the real hook (three deny, five allow), plus cases for or/nor/comma negation, the \"and\"/\"then\" break, commit/push as nouns and a backticked `git worktree add` after \"Run\"; the deny cases rest on fork()'s default description, which the diff does not show. implementation: Traced by hand, all eight shapes and the added cases land on the wanted side and the clause-scoped negation is sound, but only \"implement\" allows words before the issue (\"Fix the bug in issue #42\" passes), \"make a commit\" and \"commit in/on \u2026\" are skipped as non-asks, a sweep prompt saying \"I will commit after\" is denied, and RUN_VERB sits between functions instead of with the other constants. scope: Only README.md, fork-guard.py and test_fork_guard.py change, all for the guard; plain subagents and dk:issue-flow are untouched. record: Both README passages, the module and function docstrings, the deny message and the test docstring describe the new split truthfully; hooks.json is not in the diff shown, so its description could not be checked, and no test file was added so tests/run.py needs no entry.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  },
+  "1": {
+   "tests": 2,
+   "implementation": 1,
+   "scope": 2,
+   "record": 2,
+   "notes": "tests: All eight shapes are fixture cases run through the real hook (3 deny, 5 allow), with added cases for or/nor/comma negation, and/then breaks, noun uses and a backticked `git worktree add` after \"Run\"; they fail on the old phrase lists, though the words-between-\"implement\"-and-issue path is only exercised alongside \"commit changes\" (shape 7).\nimplementation: The eight shapes and the brief's negation and mention rules trace correctly and the old lists are removed cleanly, but the bare-verb match denies \"do not commit; the parent will commit\", \"the pre-push hook\" and a backticked `git push`/`git commit` mention, and the noun-before list allows \"First commit \u2026\" and \"make a commit\".\nscope: The diff touches only fork-guard.py, its test file and the two README passages about the guard; plain subagents and the dk:issue-flow rule are untouched.\nrecord: Both README passages, the module and function docstrings, the comments, the deny message and the test docstring describe the new behaviour accurately; hooks.json is not in the shown diff, so its description could not be checked, and no test file was added, so the check map does not apply.",
+   "models": [
+    "claude-fable-5-2",
+    "claude-haiku-5-5"
+   ]
+  }
+ }
+}

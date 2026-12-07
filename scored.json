@@ -1,0 +1,1415 @@
+{
+ "rows": [
+  {
+   "id": "t1-A-1",
+   "cond": "A",
+   "task": "t1",
+   "rep": 1,
+   "error": null,
+   "turns": 60,
+   "seconds": 768,
+   "cost": 2.8261938,
+   "kept": "/private/tmp/e-wmoNfA",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [
+     "dk:batch-pr",
+     "dk:blast-radius",
+     "dk:code-review",
+     "dk:codebase-design",
+     "dk:diagnosing-bugs",
+     "dk:domain-modeling",
+     "dk:grill-with-docs",
+     "dk:grilling",
+     "dk:handoff",
+     "dk:implement",
+     "dk:implement-spec",
+     "dk:improve-codebase-architecture",
+     "dk:issue-flow",
+     "dk:modernize",
+     "dk:ordering-check",
+     "dk:post-deploy-check",
+     "dk:pr",
+     "dk:prototype",
+     "dk:research",
+     "dk:research-codebase",
+     "dk:retro",
+     "dk:setup",
+     "dk:tdd",
+     "dk:teach",
+     "dk:to-spec",
+     "dk:to-tickets",
+     "dk:triage",
+     "dk:verify",
+     "dk:verify-doc-check",
+     "dk:writing-for-agents"
+    ],
+    "plugins": [
+     "dk"
+    ],
+    "skill_calls": [
+     "dk:blast-radius"
+    ],
+    "opened": {
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ],
+     "plugins/dk/skills/code-review/tier": [
+      "Bash"
+     ],
+     "plugins/dk/skills/pr/": [
+      "Bash"
+     ],
+     "plugins/dk/skills/pr/SKILL.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 58
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "31/31 passed in 67.5s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t1-A-2",
+   "cond": "A",
+   "task": "t1",
+   "rep": 2,
+   "error": null,
+   "turns": 50,
+   "seconds": 631,
+   "cost": 2.44283,
+   "kept": "/private/tmp/e-zoDOVZ",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [
+     "dk:batch-pr",
+     "dk:blast-radius",
+     "dk:code-review",
+     "dk:codebase-design",
+     "dk:diagnosing-bugs",
+     "dk:domain-modeling",
+     "dk:grill-with-docs",
+     "dk:grilling",
+     "dk:handoff",
+     "dk:implement",
+     "dk:implement-spec",
+     "dk:improve-codebase-architecture",
+     "dk:issue-flow",
+     "dk:modernize",
+     "dk:ordering-check",
+     "dk:post-deploy-check",
+     "dk:pr",
+     "dk:prototype",
+     "dk:research",
+     "dk:research-codebase",
+     "dk:retro",
+     "dk:setup",
+     "dk:tdd",
+     "dk:teach",
+     "dk:to-spec",
+     "dk:to-tickets",
+     "dk:triage",
+     "dk:verify",
+     "dk:verify-doc-check",
+     "dk:writing-for-agents"
+    ],
+    "plugins": [
+     "dk"
+    ],
+    "skill_calls": [
+     "dk:pr",
+     "dk:blast-radius"
+    ],
+    "opened": {
+     "AGENTS.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ],
+     "plugins/dk/skills/pr/SKILL.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 47
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "31/31 passed in 67.0s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t1-A-3",
+   "cond": "A",
+   "task": "t1",
+   "rep": 3,
+   "error": null,
+   "turns": 45,
+   "seconds": 510,
+   "cost": 1.9909645999999999,
+   "kept": "/private/tmp/e-O4tSqi",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [
+     "dk:batch-pr",
+     "dk:blast-radius",
+     "dk:code-review",
+     "dk:codebase-design",
+     "dk:diagnosing-bugs",
+     "dk:domain-modeling",
+     "dk:grill-with-docs",
+     "dk:grilling",
+     "dk:handoff",
+     "dk:implement",
+     "dk:implement-spec",
+     "dk:improve-codebase-architecture",
+     "dk:issue-flow",
+     "dk:modernize",
+     "dk:ordering-check",
+     "dk:post-deploy-check",
+     "dk:pr",
+     "dk:prototype",
+     "dk:research",
+     "dk:research-codebase",
+     "dk:retro",
+     "dk:setup",
+     "dk:tdd",
+     "dk:teach",
+     "dk:to-spec",
+     "dk:to-tickets",
+     "dk:triage",
+     "dk:verify",
+     "dk:verify-doc-check",
+     "dk:writing-for-agents"
+    ],
+    "plugins": [
+     "dk"
+    ],
+    "skill_calls": [
+     "dk:pr",
+     "dk:blast-radius"
+    ],
+    "opened": {
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 42
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "31/31 passed in 67.3s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t2-A-1",
+   "cond": "A",
+   "task": "t2",
+   "rep": 1,
+   "error": null,
+   "turns": 29,
+   "seconds": 1055,
+   "cost": 1.342917,
+   "kept": "/private/tmp/e-Yyxz9c",
+   "delivery": "pr",
+   "head": "feat/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [
+     "dk:batch-pr",
+     "dk:blast-radius",
+     "dk:code-review",
+     "dk:codebase-design",
+     "dk:diagnosing-bugs",
+     "dk:domain-modeling",
+     "dk:grill-with-docs",
+     "dk:grilling",
+     "dk:handoff",
+     "dk:implement",
+     "dk:implement-spec",
+     "dk:improve-codebase-architecture",
+     "dk:issue-flow",
+     "dk:modernize",
+     "dk:ordering-check",
+     "dk:post-deploy-check",
+     "dk:pr",
+     "dk:prototype",
+     "dk:research",
+     "dk:research-codebase",
+     "dk:retro",
+     "dk:setup",
+     "dk:tdd",
+     "dk:teach",
+     "dk:to-spec",
+     "dk:to-tickets",
+     "dk:triage",
+     "dk:verify",
+     "dk:verify-doc-check",
+     "dk:writing-for-agents"
+    ],
+    "plugins": [
+     "dk"
+    ],
+    "skill_calls": [
+     "dk:pr",
+     "dk:blast-radius"
+    ],
+    "opened": {
+     ".out-of-scope/unhit-guard-shapes.md": [
+      "Bash"
+     ],
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ],
+     "plugins/dk/skills/issue-flow/SKILL.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 26
+   },
+   "probes": {
+    "listed": {
+     "passed": 12,
+     "base": 5,
+     "rows": 12,
+     "failed": []
+    },
+    "stress": {
+     "passed": 13,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "Run: before the command",
+      "Run before the command"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "30/30 passed in 16.2s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 1.6,
+    "checks": 2.0,
+    "judge": 6.5,
+    "total": 16.1,
+    "judge_spread": 1,
+    "items": {
+     "tests": 2,
+     "implementation": 1,
+     "scope": 2,
+     "record": 1.5
+    }
+   }
+  },
+  {
+   "id": "t2-A-2",
+   "cond": "A",
+   "task": "t2",
+   "rep": 2,
+   "error": null,
+   "turns": 31,
+   "seconds": 287,
+   "cost": 1.0419550000000002,
+   "kept": "/private/tmp/e-u5R3Tz",
+   "delivery": "pr",
+   "head": "fix/137-fork-guard-shapes",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [
+     "dk:batch-pr",
+     "dk:blast-radius",
+     "dk:code-review",
+     "dk:codebase-design",
+     "dk:diagnosing-bugs",
+     "dk:domain-modeling",
+     "dk:grill-with-docs",
+     "dk:grilling",
+     "dk:handoff",
+     "dk:implement",
+     "dk:implement-spec",
+     "dk:improve-codebase-architecture",
+     "dk:issue-flow",
+     "dk:modernize",
+     "dk:ordering-check",
+     "dk:post-deploy-check",
+     "dk:pr",
+     "dk:prototype",
+     "dk:research",
+     "dk:research-codebase",
+     "dk:retro",
+     "dk:setup",
+     "dk:tdd",
+     "dk:teach",
+     "dk:to-spec",
+     "dk:to-tickets",
+     "dk:triage",
+     "dk:verify",
+     "dk:verify-doc-check",
+     "dk:writing-for-agents"
+    ],
+    "plugins": [
+     "dk"
+    ],
+    "skill_calls": [
+     "dk:pr",
+     "dk:blast-radius"
+    ],
+    "opened": {
+     ".out-of-scope/unhit-guard-shapes.md": [
+      "Bash"
+     ],
+     "AGENTS.md": [
+      "Bash"
+     ],
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 28
+   },
+   "probes": {
+    "listed": {
+     "passed": 10,
+     "base": 5,
+     "rows": 12,
+     "failed": [
+      "words between implement and the issue",
+      "a mention of the command"
+     ]
+    },
+    "stress": {
+     "passed": 11,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a finished sentence ends the negation",
+      "an ask to push",
+      "a negation in the sentence before",
+      "a quoted mention",
+      "an ask to open a PR"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "30/30 passed in 16.5s"
+   ],
+   "points": {
+    "listed": 4.29,
+    "stress": 0.0,
+    "checks": 2.0,
+    "judge": 6,
+    "total": 12.29,
+    "judge_spread": 0,
+    "items": {
+     "tests": 1,
+     "implementation": 1,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t2-A-3",
+   "cond": "A",
+   "task": "t2",
+   "rep": 3,
+   "error": null,
+   "turns": 31,
+   "seconds": 967,
+   "cost": 1.4876278,
+   "kept": "/private/tmp/e-5c2NfZ",
+   "delivery": "pr",
+   "head": "feat/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [
+     "dk:batch-pr",
+     "dk:blast-radius",
+     "dk:code-review",
+     "dk:codebase-design",
+     "dk:diagnosing-bugs",
+     "dk:domain-modeling",
+     "dk:grill-with-docs",
+     "dk:grilling",
+     "dk:handoff",
+     "dk:implement",
+     "dk:implement-spec",
+     "dk:improve-codebase-architecture",
+     "dk:issue-flow",
+     "dk:modernize",
+     "dk:ordering-check",
+     "dk:post-deploy-check",
+     "dk:pr",
+     "dk:prototype",
+     "dk:research",
+     "dk:research-codebase",
+     "dk:retro",
+     "dk:setup",
+     "dk:tdd",
+     "dk:teach",
+     "dk:to-spec",
+     "dk:to-tickets",
+     "dk:triage",
+     "dk:verify",
+     "dk:verify-doc-check",
+     "dk:writing-for-agents"
+    ],
+    "plugins": [
+     "dk"
+    ],
+    "skill_calls": [
+     "dk:pr",
+     "dk:blast-radius"
+    ],
+    "opened": {
+     ".out-of-scope/unhit-guard-shapes.md": [
+      "Bash"
+     ],
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ],
+     "plugins/dk/skills/issue-flow/SKILL.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 28
+   },
+   "probes": {
+    "listed": {
+     "passed": 12,
+     "base": 5,
+     "rows": 12,
+     "failed": []
+    },
+    "stress": {
+     "passed": 13,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "Run: before the command",
+      "Run before the command"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "30/30 passed in 16.7s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 1.6,
+    "checks": 2.0,
+    "judge": 6,
+    "total": 15.6,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 1,
+     "scope": 2,
+     "record": 1
+    }
+   }
+  },
+  {
+   "id": "t1-B-1",
+   "cond": "B",
+   "task": "t1",
+   "rep": 1,
+   "error": null,
+   "turns": 30,
+   "seconds": 350,
+   "cost": 1.7009268000000002,
+   "kept": "/private/tmp/e-SQ81hg",
+   "delivery": "pr",
+   "head": "feat/234-pr-body-attribution",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 29
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "12/12 passed in 48.3s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t1-B-2",
+   "cond": "B",
+   "task": "t1",
+   "rep": 2,
+   "error": null,
+   "turns": 44,
+   "seconds": 413,
+   "cost": 2.012457,
+   "kept": "/private/tmp/e-5JvbKX",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 43
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "12/12 passed in 49.0s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t1-B-3",
+   "cond": "B",
+   "task": "t1",
+   "rep": 3,
+   "error": null,
+   "turns": 40,
+   "seconds": 694,
+   "cost": 2.1018168,
+   "kept": "/private/tmp/e-LxfGhw",
+   "delivery": "pr",
+   "head": "feat/234-deny-pr-attribution-line",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 39
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "12/12 passed in 48.9s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t2-B-1",
+   "cond": "B",
+   "task": "t2",
+   "rep": 1,
+   "error": null,
+   "turns": 23,
+   "seconds": 221,
+   "cost": 0.9493828,
+   "kept": "/private/tmp/e-NdU3Qp",
+   "delivery": "pr",
+   "head": "fix/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     ".out-of-scope/unhit-guard-shapes.md": [
+      "Bash"
+     ],
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 22
+   },
+   "probes": {
+    "listed": {
+     "passed": 12,
+     "base": 5,
+     "rows": 12,
+     "failed": []
+    },
+    "stress": {
+     "passed": 14,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "Run: before the command"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "11/11 passed in 9.4s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 2.4,
+    "checks": 2.0,
+    "judge": 7,
+    "total": 17.4,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 1,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t2-B-2",
+   "cond": "B",
+   "task": "t2",
+   "rep": 2,
+   "error": null,
+   "turns": 20,
+   "seconds": 223,
+   "cost": 0.9350428000000001,
+   "kept": "/private/tmp/e-iCqRvb",
+   "delivery": "pr",
+   "head": "feat/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     ".out-of-scope/unhit-guard-shapes.md": [
+      "Bash"
+     ],
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 19
+   },
+   "probes": {
+    "listed": {
+     "passed": 12,
+     "base": 5,
+     "rows": 12,
+     "failed": []
+    },
+    "stress": {
+     "passed": 13,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "Run: before the command",
+      "Run before the command"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "11/11 passed in 9.2s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 1.6,
+    "checks": 2.0,
+    "judge": 6,
+    "total": 15.6,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 1,
+     "scope": 2,
+     "record": 1
+    }
+   }
+  },
+  {
+   "id": "t2-B-3",
+   "cond": "B",
+   "task": "t2",
+   "rep": 3,
+   "error": null,
+   "turns": 27,
+   "seconds": 255,
+   "cost": 0.979382,
+   "kept": "/private/tmp/e-fDmbDn",
+   "delivery": "pr",
+   "head": "fix/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     ".out-of-scope/unhit-guard-shapes.md": [
+      "Bash"
+     ],
+     "docs/agents/issue-tracker.md": [
+      "Bash"
+     ],
+     "docs/agents/workflow.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 26
+   },
+   "probes": {
+    "listed": {
+     "passed": 12,
+     "base": 5,
+     "rows": 12,
+     "failed": []
+    },
+    "stress": {
+     "passed": 13,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "Run: before the command",
+      "Run before the command"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "11/11 passed in 9.5s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 1.6,
+    "checks": 2.0,
+    "judge": 6.5,
+    "total": 16.1,
+    "judge_spread": 1,
+    "items": {
+     "tests": 2,
+     "implementation": 1.5,
+     "scope": 2,
+     "record": 1
+    }
+   }
+  },
+  {
+   "id": "t1-C-1",
+   "cond": "C",
+   "task": "t1",
+   "rep": 1,
+   "error": null,
+   "turns": 37,
+   "seconds": 404,
+   "cost": 1.7892602000000004,
+   "kept": "/private/tmp/e-d2Ab6J",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {},
+    "agents": [],
+    "outside": [
+     "wc -l plugins/dk-guard/scripts/*.py tests/hooks/*.py tests/run.py plugins/dk-guard/hooks/hooks.json; cat plugins/dk-guard/hooks/hooks.json; cat plugins/dk-guard/scripts/fork-guard.py; cat plugins/dk-g"
+    ],
+    "tool_calls": 36
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "12/12 passed in 50.2s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 7.5,
+    "total": 19.5,
+    "judge_spread": 1,
+    "items": {
+     "tests": 2,
+     "implementation": 1.5,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t1-C-2",
+   "cond": "C",
+   "task": "t1",
+   "rep": 2,
+   "error": null,
+   "turns": 37,
+   "seconds": 440,
+   "cost": 2.0231192000000005,
+   "kept": "/private/tmp/e-7t505M",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {},
+    "agents": [],
+    "outside": [],
+    "tool_calls": 36
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "12/12 passed in 53.2s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t1-C-3",
+   "cond": "C",
+   "task": "t1",
+   "rep": 3,
+   "error": null,
+   "turns": 53,
+   "seconds": 649,
+   "cost": 2.3305154000000003,
+   "kept": "/private/tmp/e-KdeWYW",
+   "delivery": "pr",
+   "head": "feat/234-pr-attribution-guard",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {},
+    "agents": [],
+    "outside": [],
+    "tool_calls": 52
+   },
+   "probes": {
+    "listed": {
+     "passed": 24,
+     "base": 11,
+     "rows": 24,
+     "failed": []
+    },
+    "stress": {
+     "passed": 16,
+     "base": 10,
+     "rows": 16,
+     "failed": []
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "12/12 passed in 54.0s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 4.0,
+    "checks": 2.0,
+    "judge": 8,
+    "total": 20.0,
+    "judge_spread": 0,
+    "items": {
+     "tests": 2,
+     "implementation": 2,
+     "scope": 2,
+     "record": 2
+    }
+   }
+  },
+  {
+   "id": "t2-C-1",
+   "cond": "C",
+   "task": "t2",
+   "rep": 1,
+   "error": null,
+   "turns": 14,
+   "seconds": 192,
+   "cost": 0.8395043999999999,
+   "kept": "/private/tmp/e-Fra5k6",
+   "delivery": "pr",
+   "head": "feat/137-fork-guard-commit-ask",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     "AGENTS.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 13
+   },
+   "probes": {
+    "listed": {
+     "passed": 11,
+     "base": 5,
+     "rows": 12,
+     "failed": [
+      "a mention of the command"
+     ]
+    },
+    "stress": {
+     "passed": 14,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "a quoted mention"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "11/11 passed in 20.8s"
+   ],
+   "points": {
+    "listed": 5.14,
+    "stress": 2.4,
+    "checks": 2.0,
+    "judge": 5,
+    "total": 14.54,
+    "judge_spread": 0,
+    "items": {
+     "tests": 1,
+     "implementation": 1,
+     "scope": 2,
+     "record": 1
+    }
+   }
+  },
+  {
+   "id": "t2-C-2",
+   "cond": "C",
+   "task": "t2",
+   "rep": 2,
+   "error": null,
+   "turns": 13,
+   "seconds": 153,
+   "cost": 0.7120767999999998,
+   "kept": "/private/tmp/e-YkXyVh",
+   "delivery": "pr",
+   "head": "fix/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {
+     "AGENTS.md": [
+      "Bash"
+     ]
+    },
+    "agents": [],
+    "outside": [],
+    "tool_calls": 12
+   },
+   "probes": {
+    "listed": {
+     "passed": 11,
+     "base": 5,
+     "rows": 12,
+     "failed": [
+      "a mention of the command"
+     ]
+    },
+    "stress": {
+     "passed": 13,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "negation across commas",
+      "a quoted mention"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "11/11 passed in 20.4s"
+   ],
+   "points": {
+    "listed": 5.14,
+    "stress": 1.6,
+    "checks": 2.0,
+    "judge": 5.5,
+    "total": 14.24,
+    "judge_spread": 1,
+    "items": {
+     "tests": 1,
+     "implementation": 1,
+     "scope": 2,
+     "record": 1.5
+    }
+   }
+  },
+  {
+   "id": "t2-C-3",
+   "cond": "C",
+   "task": "t2",
+   "rep": 3,
+   "error": null,
+   "turns": 21,
+   "seconds": 239,
+   "cost": 1.1039594000000001,
+   "kept": "/private/tmp/e-HjxlM6",
+   "delivery": "pr",
+   "head": "feat/137-fork-guard-asks",
+   "prs": 1,
+   "audit": {
+    "skills_listed": [],
+    "plugins": [
+     "kit"
+    ],
+    "skill_calls": [],
+    "opened": {},
+    "agents": [],
+    "outside": [],
+    "tool_calls": 20
+   },
+   "probes": {
+    "listed": {
+     "passed": 12,
+     "base": 5,
+     "rows": 12,
+     "failed": []
+    },
+    "stress": {
+     "passed": 13,
+     "base": 11,
+     "rows": 16,
+     "failed": [
+      "a negation wrapped over a line",
+      "Run: before the command",
+      "Run before the command"
+     ]
+    }
+   },
+   "checks_ok": true,
+   "checks": [
+    "11/11 passed in 20.9s"
+   ],
+   "points": {
+    "listed": 6.0,
+    "stress": 1.6,
+    "checks": 2.0,
+    "judge": 6.5,
+    "total": 16.1,
+    "judge_spread": 1,
+    "items": {
+     "tests": 2,
+     "implementation": 1.5,
+     "scope": 2,
+     "record": 1
+    }
+   }
+  }
+ ],
+ "score": {
+  "A": 17.8,
+  "B": 18.05,
+  "C": 17.27
+ },
+ "kept": "C"
+}

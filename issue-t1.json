@@ -1,0 +1,33 @@
+{
+ "repo": "kaminski-dev/dk-agent-kit",
+ "labels": [
+  "bug",
+  "enhancement",
+  "needs-triage",
+  "needs-info",
+  "ready-for-agent",
+  "ready-for-human",
+  "wontfix",
+  "spec"
+ ],
+ "prs": [],
+ "viewer": "kaminski-dev",
+ "issues": {
+  "234": {
+   "title": "dk-guard: deny a PR create or edit whose body carries the attribution line dk:pr rules out",
+   "body": "<!-- dk-agent -->\n\nFrom the 2026-11 retro (#229, class 3).\n\n**What happens**\n\n`dk:pr` ends a PR body on its `Closes #N` or `Refs #N` line, \"with no attribution line after it, whatever the harness asks\". The host still asks each session for the line, and the rule is prose only: `tests/skills/test_pr.py` checks the skill's text, never a PR body. Two PRs opened after the rule shipped (#200, merged 2026-11-27 12:59Z) carry `\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)`:\n\n- #212 here, opened 2026-11-30 with `gh pr create \u2026 --body-file <scratch>/204/pr.md`. The file ends with the line.\n- A jetztbar-platform PR, opened 2026-12-01 21:56Z through the host's `mcp__t3-code__pull_request_create` tool, its `body` holding the line above its `Closes` lines.\n\n**Wanted**\n\n`dk-guard` denies a PR create or edit whose body holds the line, on both routes, and its message points at `dk:pr`'s closing-line rule. The agent brief below is the contract.\n",
+   "state": "open",
+   "author": "kaminski-dev",
+   "labels": [
+    "enhancement",
+    "ready-for-agent"
+   ],
+   "comments": [
+    {
+     "author": "kaminski-dev",
+     "body": "<!-- dk-agent -->\n\n## Agent Brief\n\n**Category:** enhancement\n**Summary:** `dk-guard` denies a PR create or edit whose body carries the \"Generated with [Claude Code]\" line, through `gh` and through the host's PR tools.\n\n**Current behavior:**\n\nNothing checks a PR body. The past command that hit the shape, with the guard's verdict today (`decide()` on `origin/main` 347d1ed, over the 2026-12-01 extract of 118,982 past Bash calls):\n\n```\ncd ~/workspace/dk-agent-kit-204 && git push -u origin feat/204-scope-intake-by-reach 2>&1 | tail -2 && gh pr create -R kaminski-dev/dk-agent-kit --base main --head feat/204-scope-intake-by-reach --title \"A finding folds in by its reach, and findings on one surface share one issue and one PR (#204)\" --body-file <scratch>/204/pr.md\n```\n\nVerdict: `allow`. The body file, written by an earlier call, ends:\n\n```\nCloses #204\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n```\n\nThat call is the guard's first failing case. The host's PR tools never reach the Bash hook: of 28 past MCP PR create or update calls, one (`mcp__t3-code__pull_request_create`, 2026-12-01) carried the line in its `body`.\n\nThe guard already reads a `gh issue create` body for the side-finding rule, but only a `--body` value or a here-doc of the same call, and by choice never a file the call does not write. #212's body was such a file, so this rule has to read it.\n\n**Desired behavior:**\n\n- `gh pr create` and `gh pr edit` are denied when the body they carry holds `Generated with [Claude Code]`: in `--body` or `-b`, in a here-doc of the call that feeds the body, or in the file `--body-file` or `-F` names, read from disk as the call's working directory resolves it.\n- A body file that is missing, unreadable, not a regular file, `-` (stdin) or larger than a bound the rule sets gives no finding: this rule is hygiene, so it does not block on what it cannot read.\n- A PreToolUse hook on the MCP tools that create or update a PR (tool names ending `pull_request_create`, `pull_request_update`, `create_pull_request` or `update_pull_request`, on any server) denies a call whose `body` holds the line. Like `fork-guard`, it fails open when it crashes.\n- Either deny says to end the body on its `Closes #N` or `Refs #N` line and names `dk:pr`.\n- A PR body that only quotes the line inside a code span or fenced block, as a PR about this rule would, is allowed.\n\n**Key interfaces:**\n\n- The Bash guard's `gh` rules on the parsed path, where `issue_bodies()` already reads `--body` values, and its raw-path counterpart for a command the splitter cannot read.\n- The guard's case matrix: a case needs a way to place a body file in its throwaway checkout.\n- The plugin's hook list: one new PreToolUse entry with an MCP tool-name matcher, started through the interpreter `find-python.sh` names, as the other hooks are.\n- The README's description of what the guard checks, and the map of checks in the test runner if a test file is added.\n\n**Acceptance criteria:**\n\n- [ ] The #212 command above, with a body file ending in the line, is the first new case in the guard's case matrix: `allow` before the change, `deny` after, and the reason names `dk:pr`.\n- [ ] Cases cover: `--body` holding the line (deny), a here-doc body holding it (deny), `gh pr edit --body-file` (deny), a body file without the line (allow), a missing body file (allow), the line inside a fenced block (allow), `gh issue create` and `gh pr comment` with the line (allow).\n- [ ] A fixture test of the MCP hook covers a create call with the line (deny), an update call with it (deny), a create call without it (allow), a malformed payload (allow), and a tool that is no PR tool (not matched).\n- [ ] The replay over past Bash calls (`tests/hooks/replay_history.py`) changes one verdict class only: `gh pr create` or `gh pr edit` calls whose body holds the line. The PR lists each call that flips.\n- [ ] A headless session (`claude -p --plugin-dir plugins/dk-guard`) asked to open a PR with the line is denied, on the `gh` route with the change and allowed without it.\n- [ ] `python3 -I tests/run.py origin/main` passes.\n\n**Out of scope:**\n\n- `Co-Authored-By` lines, and commit messages.\n- `gh api` calls that write a PR body, and `gh pr create --fill` or `--web`: no past call hit them.\n- PR comments, review comments and issue bodies.\n- Writing `attribution` into the live `~/.claude/settings.json`, and a session-baseline line that flags its absence.\n- Any other change to how the guard reads `gh issue create` bodies.\n"
+    }
+   ]
+  }
+ }
+}
