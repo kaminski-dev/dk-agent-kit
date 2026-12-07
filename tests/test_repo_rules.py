@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks the rules about this repo's own changes that a diff or a file listing can hold, so AGENTS.md does not
 carry them: a changed hook or command comes with a change to one of its checks, a changed vendored file is not
-`as-is`, each HumanLayer file keeps its "Modified" notice, and the README names every skill and agent.
+`as-is`, each HumanLayer file keeps its "Modified" notice, the README names every skill and agent, and no script
+enters a temp directory it may have failed to make.
 
 The diff rules read the paths changed since the merge base with origin/main (committed, staged, unstaged and
 untracked, as tests/run.py reads them) and run against fixture diffs first. Without an origin/main they fail and
@@ -136,6 +137,13 @@ for kind, text, on_disk in (
     check(f"README: its plugins/dk row names each {kind} on disk once", sorted(named) == on_disk,
           {"missing": sorted(set(on_disk) - set(named)), "not on disk": sorted(set(named) - set(on_disk)),
            "twice": sorted({n for n in named if named.count(n) > 1})})
+
+# `cd "$(mktemp -d)"` stays in the current directory when mktemp fails, so a cleanup trap then removes the checkout:
+# an eval session's sandbox, where the temp directory was read-only, lost its repo to tests/test_dk_gc.sh (#242).
+unsafe = [f"{p.relative_to(ROOT)}:{n}" for d in ("tests", "plugins", "upstream") for p in sorted((ROOT / d).rglob("*"))
+          if p.is_file() and p.name != "test_repo_rules.py" and p.suffix in ("", ".sh", ".py")
+          for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1) if 'cd "$(mktemp' in line]
+check("no script enters a temp directory it may have failed to make", not unsafe, unsafe)
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

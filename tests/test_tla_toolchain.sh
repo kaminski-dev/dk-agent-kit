@@ -15,7 +15,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 PSTACK=bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7
 JDK_TAG=21.0.9_10
-tmp=$(cd "$(mktemp -d)" && pwd -P)
+tmp=$(mktemp -d)  # alone, so a failed mktemp stops the run: `cd ""` stays put, and the trap would remove the repo
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp/tmpdir"
 mkdir -p "$HOME" "$TMPDIR" "$tmp/serve" "$tmp/stubs" "$tmp/sys"

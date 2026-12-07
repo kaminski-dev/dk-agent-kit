@@ -8,7 +8,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dkassets="$root/plugins/dk-guard/bin/dk-assets"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-tmp=$(cd "$(mktemp -d)" && pwd -P)
+tmp=$(mktemp -d)  # alone, so a failed mktemp stops the run: `cd ""` stays put, and the trap would remove the repo
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" GIT_CONFIG_GLOBAL="$tmp/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME"

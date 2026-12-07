@@ -14,7 +14,8 @@ export PYTHONDONTWRITEBYTECODE=1
 kind=${1:-}
 case $kind in sound|hollow) ;; *) echo 'usage: evidence.sh sound|hollow' >&2; exit 2 ;; esac
 WS=$PWD
-tmp=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/dk-evidence.XXXXXX")" && pwd -P)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/dk-evidence.XXXXXX")
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$WS/verify"
 cd "$WS/app"

@@ -8,7 +8,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dkgc="$root/plugins/dk-guard/bin/dk-gc"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-tmp=$(cd "$(mktemp -d)" && pwd -P)
+tmp=$(mktemp -d)  # alone, so a failed mktemp stops the run: `cd ""` stays put, and the trap would remove the repo
+tmp=$(cd "$tmp" && pwd -P)
 busy_pids=
 trap 'for p in $busy_pids; do kill "$p" 2>/dev/null || true; done; rm -rf "$tmp"' EXIT
 # start_in <dir>: starts a sleep whose working directory is <dir>, outside this shell's jobs; prints its pid.
