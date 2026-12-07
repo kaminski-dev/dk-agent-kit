@@ -98,7 +98,7 @@ def git(cwd, *args):
 
 def changed(base, cwd=ROOT, deleted=True):
     """Repo-relative paths changed since the merge base of base and HEAD: committed, staged, unstaged, untracked.
-    With deleted=False, only those the index or the working tree still holds."""
+    With deleted=False, only those where the index or the working tree holds a changed or new file."""
     merge_base = git(cwd, "merge-base", base, "HEAD").strip()
     names = ["--name-only", "--no-renames", "-z"] + ([] if deleted else ["--diff-filter=d"])
     diff = git(cwd, "diff", *names, merge_base, "--")

@@ -95,7 +95,8 @@ if subprocess.run(["git", "rev-parse", "--verify", "--quiet", BASE + "^{commit}"
     check(f"diff: {BASE} resolves", False, f"fetch it (git fetch origin main); the diff rules read the changes since {BASE}")
 else:
     paths = run.changed(BASE)
-    # Deleted is what neither the index nor the working tree holds: a staged edit whose file is gone still owes.
+    # Deleted is a changed path with no changed or new file in the index or the working tree: a staged edit whose
+    # file is gone still owes.
     for path, proof in untested(paths, set(paths) - set(run.changed(BASE, deleted=False))).items():
         check(f"diff: {path} changed with one of its checks", False,
               "a guard change lands with the case or test that fails without it; change one of " + ", ".join(proof))
