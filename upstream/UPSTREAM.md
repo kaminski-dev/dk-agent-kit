@@ -14,7 +14,7 @@ Each vendored or ported file, the commit it was taken from, and whether it was c
 | dk skill | Upstream path | Changes |
 |---|---|---|
 | code-review | skills/engineering/code-review | adapted |
-| codebase-design | skills/engineering/codebase-design | as-is |
+| codebase-design | skills/engineering/codebase-design | adapted |
 | diagnosing-bugs | skills/engineering/diagnosing-bugs | adapted |
 | domain-modeling | skills/engineering/domain-modeling | adapted |
 | grill-with-docs | skills/engineering/grill-with-docs | adapted |
@@ -28,7 +28,7 @@ Each vendored or ported file, the commit it was taken from, and whether it was c
 | research | skills/engineering/research | adapted |
 | retro | skills/engineering/retro | adapted |
 | tdd | skills/engineering/tdd | adapted |
-| teach | skills/productivity/teach | as-is |
+| teach | skills/productivity/teach | adapted |
 | to-spec | skills/engineering/to-spec | adapted |
 | to-tickets | skills/engineering/to-tickets | adapted |
 | triage | skills/engineering/triage | adapted |

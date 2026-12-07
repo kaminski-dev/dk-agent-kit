@@ -82,7 +82,7 @@ You win twice: fewer tokens, and a sharper hook for the agent to hang its thinki
 
 ## The probe
 
-An edit meant to change what agents do is a claim, and the **probe** tests it against a control: fresh headless sessions with the edit and on the base without it. Run it in the checkout holding the edit, with three prompts that should trigger the instruction and an observable in the session's record (a tool call, a command, a file written):
+An edit meant to change what agents do is a claim, and the **probe** tests it against a control: fresh headless sessions with the edit and on the base without it. Run it in the checkout holding the edit, with prompts that should trigger the instruction:
 
 ```sh
 python3 -I <base directory>/probe --base "$(git merge-base HEAD origin/main)" --prompts <prompts file> --observable '<TOOL:REGEX>'
@@ -90,9 +90,8 @@ python3 -I <base directory>/probe --base "$(git merge-base HEAD origin/main)" --
 
 `<base directory>` is the one this skill's header names, and `<prompts file>` a file of yours, both written out literally; `--help` gives the observable forms, the defaults, the exact thresholds and the bound to set as the call's `timeout`. Its table ends on one verdict:
 
-- **keep**: sessions with the edit show the behaviour more often than the base, which shows it in at most half its sessions, so ship it.
-- **no-op**: the base already shows it, so delete the line.
-- **not followed**: sessions with the edit skip it, so reword it or turn it into a check.
-- **no result**: a side has no completed session, so rerun with `--keep` and read their traces.
+- **keep**: ship it.
+- **no-op**: delete the line.
+- **not followed**: reword it or turn it into a check.
 
 An edit that changes no behaviour owes no probe: a rewording that keeps the meaning, a moved pointer, a pruned line that was already a no-op.

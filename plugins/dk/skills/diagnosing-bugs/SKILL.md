@@ -38,7 +38,7 @@ Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give
 7. **Property / fuzz loop.** If the bug is "sometimes wrong output", run 1000 random inputs and look for the failure mode.
 8. **Bisection harness.** If the bug appeared between two known states (commit, dataset, version), automate "boot at state X, check, repeat" so you can `git bisect run` it.
 9. **Differential loop.** Run the same input through old-version vs new-version (or two configs) and diff outputs.
-10. **HITL bash script.** Last resort. If a human must click, drive _them_ with your copy of `scripts/hitl-loop.template.sh` so the loop is still structured. The user runs it in their own terminal, since your shell has none on stdin, and pastes back the `KEY=VALUE` lines it prints.
+10. **HITL bash script.** Last resort. If a human must click, drive _them_ with your copy of `scripts/hitl-loop.template.sh` so the loop is still structured.
 
 Build the right feedback loop, and the bug is 90% fixed.
 

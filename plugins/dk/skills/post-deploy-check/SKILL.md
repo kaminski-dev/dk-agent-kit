@@ -11,7 +11,7 @@ An `awaiting-verification` issue is merged and deployed; one time-boxed check on
 
 `gh issue view N --json number,title,body,labels,comments,state`. From the comments take the exact query, its source, the deploy time, the due date and any pass rule. A later comment that moves the due date or corrects the query wins.
 
-The due date comes from `python3 -I <base directory>/due N`, run in the checkout, with `<base directory>` the one this skill's header names, written out literally. It reads the date's fixed form (**Due date and schedule** below) and prints one of `overdue`, `verdict posted`, `not yet due`, `no such date` or `no due line`; `no such date` means the line names a day the calendar lacks, so a new comment fixes it, and `no due line` means an older comment wrote the date in prose, so read it there. Without an issue number, `due` with no argument lists every open `awaiting-verification` issue: run each one it prints as `overdue`, and each `no due line` issue whose prose date has passed.
+The due date comes from `python3 -I <base directory>/due N`, run in the checkout, with `<base directory>` the one this skill's header names, written out literally. `no such date` means the line names a day the calendar lacks, so a new comment fixes it, and `no due line` means an older comment wrote the date in prose, so read it there. Without an issue number, `due` with no argument lists every open `awaiting-verification` issue: run each one it prints as `overdue`, and each `no due line` issue whose prose date has passed.
 
 **Scheduled run.** A run the host's scheduler started (its prompt says so) has nobody to answer it. When `due N` prints `verdict posted` or `not yet due`, it stops with nothing posted: a verdict already settled this date, or a later comment moved it and its own run is scheduled. Every question it would ask goes into its comment instead.
 
@@ -72,11 +72,9 @@ For the comment that sets a due date (`dk:issue-flow`'s after-merge step, which 
 Due: 2026-10-21T15:40Z
 ```
 
-The last such line across the issue's comments is the due date. `due` reads this form, and so does the session baseline, which lists the open `awaiting-verification` issues past their date with no verdict since.
-
 **Schedule.** The check has to run where the repo's observability access lives, so it needs a scheduler that outlives the session and starts the run on the maintainer's machine:
 
 - **Qualifies:** T3 Code's scheduled tasks. Load `schedule_task` with ToolSearch, then create one task in the repo's T3 project: `schedule: {type: "once", runAt: "<the due date>"}`, title `post-deploy check <owner>/<repo>#N`, prompt `Scheduled run: call the Skill tool with dk:post-deploy-check for issue #N of <owner>/<repo>, due <the due date>.`
 - **Does not qualify:** Claude Code's `CronCreate` (its jobs end with the session) and cloud scheduled tasks (`/schedule`: a cloud agent has none of the repo's observability access).
 
-The comment's last line names the path that applies: `Scheduled: a T3 Code task runs dk:post-deploy-check at the due date.`, or `Not scheduled: <host> has no scheduler that outlives the session; the session baseline lists this issue once it is overdue.` A moved date gets its own task; the task for the old date finds `not yet due` or `verdict posted` and stops.
+The comment's last line names the path that applies: `Scheduled: a T3 Code task runs dk:post-deploy-check at the due date.`, or `Not scheduled: <host> has no scheduler that outlives the session; the session baseline lists this issue once it is overdue.` A moved date gets its own task.

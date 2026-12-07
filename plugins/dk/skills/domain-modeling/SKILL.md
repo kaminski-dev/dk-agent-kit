@@ -59,7 +59,7 @@ When the user states how something works, check whether the code agrees. If you 
 
 ### Record glossary changes by the repo's rule
 
-When a term is resolved, capture it right there, never batched, by the change rule in `docs/agents/domain.md`. Some repos edit `GLOSSARY.md` in the implementing PR; others record the delta on the issue as `_Planned (#N)_` entries that the implementing PR turns into definitions. With no `domain.md`, edit `GLOSSARY.md` directly. Use the format in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
+When a term is resolved, capture it right there, never batched, by the change rule in `docs/agents/domain.md`. With no `domain.md`, edit `GLOSSARY.md` directly. Use the format in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
 
 `GLOSSARY.md` should be totally devoid of implementation details. Do not treat `GLOSSARY.md` as a spec, a scratch pad, or a repository for implementation decisions. It is a glossary and nothing else.
 

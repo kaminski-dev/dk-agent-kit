@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Batch PR
 
-The batch PR takes everything merged into `pre-main` since the last batch into `main`, and its merge deploys. It carries every merged PR's `Closes #N` or `Refs #N` line, for the reason the `dk:issue-flow` skill gives in step 6. Before it opens, one local CodeRabbit review of the batch lets you fix what it finds, so the review bot on the PR sees a mostly clean diff. This skill opens the PR; the maintainer merges it, and step 5 then brings `pre-main` level with `main`.
+This skill opens the PR; the maintainer merges it, and step 5 then brings `pre-main` level with `main`.
 
 ## 1. Collect
 
@@ -16,12 +16,12 @@ From the repo's checkout, with `<base directory>` the one this skill's header na
 python3 -I <base directory>/batch.py
 ```
 
-It reads origin and opens nothing. Act on its exit code:
+Act on its exit code:
 
-- **0**: it printed `## PRs` (merged into `pre-main`, not yet in `main`), `## Lines` (one `Closes` or `Refs` line per issue) and, when a PR names no issue, `## Without a line`. Go on to step 2.
-- **3**: a batch PR is already open. Give the user the URL it printed, and stop.
-- **4**: nothing to batch (`pre-main` holds nothing that `main` lacks, or origin has no `pre-main`). When the user asked to finish a merged batch, go to step 5; otherwise pass its line on, and stop.
-- **1**: `git` or `gh` failed, origin is no github.com repo, a merged PR's merge commit is missing from the clone (it names the PRs), or `pre-main` holds merge commits of branches but no PR merged in the repo it names. Show its message, and stop.
+- **0**: go on to step 2.
+- **3**: give the user the URL it printed, and stop.
+- **4**: when the user asked to finish a merged batch, go to step 5; otherwise pass its line on, and stop.
+- **1**: show its message, and stop.
 
 Done when you hold the PR list and the lines.
 
@@ -39,9 +39,9 @@ Act on its exit code:
   - `push`: the k-th finding's worktree takes `batch-review-<k>` for `<N>`, and the pushed commit's SHA is the fix's record, kept for the body in place of a thread reply.
   - `pr`: one fix PR into `pre-main` for the findings. Give the user its URL and hold step 4 until they say it is merged, so the fixes are on `pre-main` before the batch PR opens. Once it is merged, run step 1 again and write step 3's body from its new output, since the first collection predates the fix PR.
   - A finding you skip, or that fails a fold-in test and is filed, keeps its reason for the body.
-- **3**: this batch was reviewed in this session already; work the file it names as under **0**, if that is not done.
-- **4**: the `coderabbit` CLI is not on PATH. Tell the user there is no local review, and go on with the body.
-- **1**: `git` or the CLI failed (a rate limit, a login). Show its message and ask the user whether to run it once more later or open the PR without it.
+- **3**: work the file it names as under **0**, if that is not done.
+- **4**: tell the user there is no local review, and go on with the body.
+- **1**: show its message and ask the user whether to run it once more later or open the PR without it.
 
 Done when every finding is fixed on `pre-main` (a pushed SHA, or a merged fix PR that a second run of step 1 lists), filed as an issue, or skipped with a reason, or when the review did not run and the user knows why.
 
@@ -76,9 +76,9 @@ Runs once the batch PR has merged: when step 4's watcher prints `merged`, or whe
 python3 -I <base directory>/finish.py
 ```
 
-It brings `pre-main` level with `main`, runs the **Fresh-worktree setup** line of `docs/agents/workflow.md` in the checkouts that hold them, and prints the cleanup list; `--help` says how. Act on its exit code:
+Act on its exit code:
 
 - **0**: give the user the cleanup list as printed, and remove it with `dk-gc --yes` in the same checkout on their word (`dk:issue-flow` step 7).
-- **1**: show its message and stop. A message ending `Nothing was changed.` names a branch that cannot fast-forward (the batch PR still open or merged by squash or rebase, a local commit, or a change in its checkout in the way) or a setup line written as prose; moving that branch or rewriting that line is the maintainer's call. One ending `The branches have moved.` names the setup command that failed: show its output too.
+- **1**: show its message and stop. A message ending `Nothing was changed.` names a branch or a setup line; moving that branch or rewriting that line is the maintainer's call. One ending `The branches have moved.` names the setup command that failed: show its output too.
 
 Done when `finish.py` exited 0 and the user holds the cleanup list.

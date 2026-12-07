@@ -9,9 +9,7 @@ description: "Prove a change works by driving it in a stack you started, against
 
 This skill is the protocol. The repo's facts live in its `docs/agents/verify.md` (contents listed under [The repo's verify doc](#the-repos-verify-doc)); read it before step 1. When a repo has none, take the start command from its README or `AGENTS.md` and name each fact you had to discover in the PR, so the doc can be written from it.
 
-`<N>` is the issue number, `$SCRATCH/<N>/` your scratch directory from `dk:issue-flow`.
-
-Each run starts in a fresh **run directory**: `mkdir -p "$SCRATCH/<N>" && mktemp -d "$SCRATCH/<N>/verify.XXXXXX"`. Shell variables last one Bash call, so write the path it prints literally in every later command; `$RUN` below stands for it. Everything the run writes goes in `$RUN`, and a rerun makes a new one, so earlier runs stay where they are and nothing needs deleting.
+Each run starts in a fresh **run directory**: `mkdir -p "$SCRATCH/<N>" && mktemp -d "$SCRATCH/<N>/verify.XXXXXX"`. Shell variables last one Bash call, so write the path it prints literally in every later command; `$RUN` below stands for it. Everything the run writes goes in `$RUN`.
 
 ## 1. Owe the proof
 
@@ -33,7 +31,7 @@ A change no row covers (docs, CI, tooling) owes what the Evidence section of the
 
 ## 2. Start the stack
 
-- **Database**: the repo doc says whether the stack needs one. For Postgres, `dk-pg up <N>` starts a throwaway Postgres on a free port, waits until it accepts connections and prints its URL (`--db NAME` when the repo expects a database name); `dk-pg url <N>` prints it again. Point the stack and the integration suite at that URL. It starts empty every time, so seeding is the repo doc's step.
+- **Database**: the repo doc says whether the stack needs one. For Postgres, `dk-pg up <N>` starts a throwaway Postgres and prints its URL; its header lists the other commands and options. Point the stack and the integration suite at that URL.
 - **Ports**: before starting a process, `lsof -iTCP:<port> -sTCP:LISTEN` shows the port free; a stale process from an earlier run answers with old code. Use the repo doc's way of moving to a free port.
 - **External services**: stub them or leave them absent, as the repo doc says per service. The stack never talks to a production service.
 - **Files**: logs, cookie jars, stub output and builds go in `$RUN`.
@@ -52,7 +50,7 @@ Drive one scenario twice, with the same input and the same steps:
 1. **Control**: the pre-fix state, built in a throwaway worktree (`git worktree add --detach "$RUN/base" <base>`), with `<base>` the branch's base from `workflow.md` by default, or the branch's last pre-fix commit when the bug came in on this branch: the parent (`<fix sha>^`) of the fix's first commit, which still has the bug. It shows the bug, or the feature's absence.
 2. **Change**: your branch, which shows the fix.
 
-For a fix, a control that already behaves correctly means the scenario misses the bug: rework the scenario until the control fails, then run the change. A refactor drives each scenario of its list this way and compares the two outputs (step 1's Refactor row). Keep the output of both runs; they are the before and after of the PR's evidence.
+For a fix, a control that already behaves correctly means the scenario misses the bug: rework the scenario until the control fails, then run the change. Keep the output of both runs; they are the before and after of the PR's evidence.
 
 ## 5. Browser
 
@@ -60,7 +58,7 @@ A change that owes a screenshot or the UI row reads [browser.md](browser.md) bef
 
 ## 6. Evidence
 
-Each proof owed in step 1 appears in the PR's Evidence section (`dk:pr`) as a before and after: control and change output, test runs, screenshots. Write it first to `$RUN/evidence.md`, with the rows owed and the commit each side ran on: `dk:code-review` hands that file to its Proof axis. The screenshots in `$RUN/shots/` go on `verify-assets/<N>` as `dk:issue-flow` step 5 describes. A proof that runs only in CI waits for it as `dk:issue-flow` step 6 says.
+Each proof owed in step 1 appears in the PR's Evidence section (`dk:pr`) as a before and after: control and change output, test runs, screenshots. Write it first to `$RUN/evidence.md`, with the rows owed and the commit each side ran on: `dk:code-review` hands that file to its Proof axis. A proof that runs only in CI waits for it as `dk:issue-flow` step 6 says.
 
 ## 7. Tear down
 

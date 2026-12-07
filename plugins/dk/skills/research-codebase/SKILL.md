@@ -68,6 +68,6 @@ Dispatch ONE `general-purpose` subagent in the foreground. Its prompt is the bri
 ## 3. Check and report (this session)
 
 1. Read the document against the issue or question. Rewrite any sentence that judges, recommends, proposes, or rates — anything that reads as an opinion or a solution — into neutral description of what the code does, or delete it.
-2. Check the completion criterion yourself: every research question has an answer with `file:line` references, or is listed under Open questions. Send the subagent back (SendMessage) for any question that has neither.
+2. Check the brief's **Done when** yourself, and send the subagent back (SendMessage) for any question that fails it.
 3. When an issue was given, comment on it as `dk:issue-flow` step 1's **Ownership.** and step 6's **Comments.** say (on a repo not your own, a draft the maintainer posts), with `<one line>: <link>`, where the link is `https://github.com/<owner>/<repo>/blob/<branch>/<output path>` (from `gh repo view --json owner,name`); note in the comment that it resolves once the branch is pushed.
 4. Tell the user the document path, a two-line summary, the open questions, and that the document is uncommitted and ready to commit.

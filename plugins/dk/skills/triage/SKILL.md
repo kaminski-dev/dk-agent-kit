@@ -64,15 +64,13 @@ Show counts and a one-line summary per item. Let the maintainer pick.
 
 ## Show what's ready
 
-The ready list is a read: open `ready-for-agent` issues with no open blocker, whether a native dependency or a `Blocked by: #n` line in the body (`owner/repo#n` for another repo's issue). From the repo's checkout, with `<base directory>` the one this skill's header names, written out literally, `<base>` the base from `dk:issue-flow` step 2 and `$SCRATCH` the session's scratchpad directory:
+From the repo's checkout, with `<base directory>` the one this skill's header names, written out literally, `<base>` the base from `dk:issue-flow` step 2 and `$SCRATCH` the session's scratchpad directory:
 
 ```sh
 python3 -I <base directory>/ready.py --base <base> --worktree $SCRATCH/triage-code
 ```
 
-It opens with `## Code`: `origin/<base>`, fetched, at its sha, and the detached worktree it put there, where triage reads code. Then `## Ready` and `## Blocked`, oldest first, each blocked issue with its open blockers; `--help` says how it decides. Present the Ready and Blocked sections as printed, one line per issue. "Is #42 blocked?" is the tracker doc's blocker read for that issue, plus any `Blocked by: #n` line in its body whose `#n` is open.
-
-Done when every open `ready-for-agent` issue appears once: under Ready, or under Blocked with its open blockers.
+Present the Ready and Blocked sections as printed, one line per issue. "Is #42 blocked?" is the tracker doc's blocker read for that issue, plus any `Blocked by: #n` line in its body whose `#n` is open.
 
 ## Triage a specific issue or PR
 
@@ -123,7 +121,3 @@ If the maintainer says "move #42 to ready-for-agent", trust them and apply the r
 ```
 
 Capture everything resolved during grilling under "established so far" so the work isn't lost. Questions must be specific and actionable, not "please provide more info".
-
-## Resuming a previous session
-
-If prior triage notes exist on the issue or PR, read them, check whether the reporter has answered any outstanding questions, and present an updated picture before continuing. Don't re-ask resolved questions.

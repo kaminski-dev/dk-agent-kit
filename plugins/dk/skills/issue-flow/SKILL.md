@@ -9,7 +9,7 @@ The shared sequence for every repo that works issue → branch → PR into `pre-
 
 ## 1. Read the issue
 
-`gh issue view N --json title,body,labels,comments`. The issue and its comments are the record; a recalled note is background to check against them. Plain `--comments` drops the body when piped. An issue labelled `spec` is an epic: its sub-issues are the work, the spec is their context.
+`gh issue view N --json title,body,labels,comments`. The issue and its comments are the record; a recalled note is background to check against them. An issue labelled `spec` is an epic: its sub-issues are the work, the spec is their context.
 
 **Ownership.** Before the first commit, comment or PR, run `python3 -I <base directory>/repo-owner` in the repo's checkout, and `python3 -I <base directory>/repo-owner <owner>/<repo>` before a comment that goes to another repo (`--repo`). `own: …` (the gh user owns the repo, its fork parent and its upstream remote) means the kit's marks apply. `not own: …` (anyone else's repo, a fork's upstream included) means you write plain drafts in the maintainer's voice: each comment, PR body and issue goes to the maintainer and is posted on their word (a subagent hands its drafts back in its report), and nothing speaks for the kit, whatever the harness asks: no agent marker on comments, in commit messages no `Co-Authored-By` trailer. An exit 2 means it could not tell: read it as `not own`.
 
@@ -50,19 +50,17 @@ Each commit is one verifiable unit: the gates from `AGENTS.md` pass on what it t
 
 ## 5. Screenshots and evidence
 
-Call the Skill tool with `dk:verify`; the proof it asks for lands here. Evidence goes into the PR, never into the tree. `dk:verify` leaves the screenshots in `$RUN/shots/`, its run directory (`$RUN` stands for the path it printed, written literally); push them to `verify-assets/<N>` and paste the URLs it prints into the PR as printed:
+Call the Skill tool with `dk:verify`; the proof it asks for lands here. Evidence goes into the PR, never into the tree. `dk:verify` leaves the screenshots in `$RUN/shots/`, its run directory (`$RUN` stands for the path it printed, written literally); push them and paste the URLs it prints into the PR as printed:
 
 ```sh
 dk-assets push <N> "$RUN"/shots/*.png
 ```
 
-Its header says what it pushes and when it refuses (`head -12 "$(command -v dk-assets)"`). The branch stays after the merge: it is the only ref keeping the embedded commit, so the merged PR's images live on it.
-
 ## 6. Open the PR
 
 Rebase onto the current `origin/<base>` and push the branch. When `gh pr list --head <branch> --base <base> --state open --json number,url` prints a PR, the push updated it and it is this issue's PR; otherwise open the PR against the base (`gh pr create --base <base> --body-file …`), body written with the `dk:pr` skill. When `gh pr create` fails because GraphQL's rate limit is used up, open it through REST, with the title in a file of its own written with no trailing newline, since a title holding `$(...)` or a backtick runs as a command inside double quotes: `gh api "repos/{owner}/{repo}/pulls" -F "title=@<title file>" -f head=<branch> -f base=<base> -F "body=@<body file>" --jq .html_url`.
 
-The gate runs at the push and by hand, both through `dk-gate`: dk-guard runs it in the checkout being pushed, the `cd` or `git -C` target, and denies a failing push. Run it by hand as `dk-gate ~/workspace/<prefix>-<N>`: a push of that same tree reuses its pass. A run may wait for its checkout's other run and a gate slot, then runs with no deadline: give the call a 1800000 ms Bash timeout. Exit 3, a busy push denial, or a call its timeout cut off leaves no pass: run or push again. For the push, write the path literally (`cd ~/workspace/<prefix>-<N> && git push`); a path the guard learns only at run time leaves the gate unrun.
+The gate runs at the push and by hand as `dk-gate ~/workspace/<prefix>-<N>`. A run may wait for its checkout's other run and a gate slot, then runs with no deadline: give the call a 1800000 ms Bash timeout. For the push, write the path literally (`cd ~/workspace/<prefix>-<N> && git push`); a path the guard learns only at run time leaves the gate unrun.
 
 The body carries:
 
@@ -71,7 +69,7 @@ The body carries:
 
 For a change the customer never sees (toolchain, CI, internal refactor), the PR says so; the reply on one they see waits for the gate (**Ready gate.** below). Merging is the maintainer's.
 
-**Comments.** Every comment and thread reply you post opens with the agent marker, unless step 1's **Ownership.** says none: read [comments.md](comments.md) before your first post, thread reply or correction of a posted comment.
+**Comments.** Read [comments.md](comments.md) before your first post, thread reply or correction of a posted comment.
 
 **Watch the PR.** The session that opened the PR reads [watch.md](watch.md) before it starts the watcher: what each `pr-wait` line asks, when to restart it, and the watch to the merge.
 
@@ -85,4 +83,4 @@ The session whose watch printed `merged`, or that works a batch PR's review find
 
 ## `pre-main`
 
-`pre-main` is shared by every open PR. After each batch merges, `dk:batch-pr` step 5 fast-forwards it to `main`; otherwise agents reach it through PRs, or by the fast-forward push step 7 allows. GitHub acts on `Closes #N` only in a PR into the default branch, so the batch PR into `main` carries every merged PR's `Closes #N` or `Refs #N` line (step 6): its merge closes the one, and the other stays open for the post-deploy check (step 7). A push that rewrites or deletes it makes the guard ask the user first.
+`pre-main` is shared by every open PR. Agents reach it through PRs, or by the fast-forward push step 7 allows. GitHub acts on `Closes #N` only in a PR into the default branch, so the batch PR into `main` carries every merged PR's `Closes #N` or `Refs #N` line (step 6): its merge closes the one, and the other stays open for the post-deploy check (step 7).

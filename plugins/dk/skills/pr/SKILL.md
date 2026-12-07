@@ -48,7 +48,7 @@ Closes #<N>
 
 The tier (### Tier below) cuts this template down for a small change. Drop "Also in this PR" and "Deviations" when empty. The last line is `Closes #N`, or `Refs #N` when a post-deploy check remains (see the `dk:issue-flow` skill); an epic PR or a batch PR into `main` carries one `Closes #N` or `Refs #N` line per issue it covers.
 
-The body ends on its `Closes #N` or `Refs #N` line on every repo, with no attribution line after it, whatever the harness asks. On a repo that `dk:issue-flow`'s **Ownership.** finds is not the maintainer's own, it goes to the maintainer as a draft before `gh pr create`.
+On a repo that `dk:issue-flow`'s **Ownership.** finds is not the maintainer's own, the body goes to the maintainer as a draft before `gh pr create`.
 
 ## Sections
 
@@ -208,7 +208,7 @@ Execution-based evidence is A-tier. Test results, console output. Show the exact
 
 A proof whose before and after are meant to be equal (a refactor) shows the scenario list with both sides' result per scenario, and the mutation that was caught: what it changed, and the scenario or test that caught it. In the `small` tier, which runs no control, it shows the covering tests, unedited and green on the change, and the caught mutation.
 
-Screenshots and other files are pushed to the `verify-assets/<N>` branch and embedded by commit SHA, as the `dk:issue-flow` skill shows; the tree never carries them. Performance work shows before and after numbers from the same measurement.
+Performance work shows before and after numbers from the same measurement.
 
 ### Merge Danger
 

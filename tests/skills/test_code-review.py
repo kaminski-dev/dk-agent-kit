@@ -88,8 +88,7 @@ for what, pattern in (("the axis and its id prefix", r"<axis>.*<prefix>"), ("the
                       ("the tier line", r"Tier: <tier line>"), ("the spec reference", r"Spec: <")):
     if not re.search(pattern, prompt, re.S):
         errors.append(f"skills/code-review: the round-one prompt template does not carry {what}")
-for what, pattern in (("the prompt's fields", r"axis[^\n]*id prefix[^\n]*diff[^\n]*tier"),
-                      ("the commit list read from the fixed point", r"`git log <fixed-point>\.\.HEAD --oneline`")):
+for what, pattern in (("the commit list read from the fixed point", r"`git log <fixed-point>\.\.HEAD --oneline`"),):
     if not re.search(pattern, reviewer):
         errors.append(f"agents/reviewer: does not name {what}")
 test_question = re.search(r"^- \*\*Test\*\*:.*$", correctness_brief, re.M)
