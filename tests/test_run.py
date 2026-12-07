@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
         pathlib.Path(tmp, path).write_text(text)
 
     git("init", "-q", "-b", "main")
-    for path in ("a.txt", "b.txt", "c.txt"):
+    for path in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"):
         write(path)
     git("add", ".")
     git("commit", "-qm", "base")
@@ -101,9 +101,18 @@ with tempfile.TemporaryDirectory() as tmp:
     git("add", "c.txt")
     write("c.txt")  # the working tree undoes the staged edit, which a commit would still carry
     write("new dir/untracked.txt")
+    write("d.txt", "staged\n")
+    git("add", "d.txt")
+    os.remove(os.path.join(tmp, "d.txt"))  # gone from the working tree only: a commit would still carry the edit
+    git("rm", "-q", "e.txt")
+    os.remove(os.path.join(tmp, "f.txt"))
     got = run.changed("main", tmp)
+    kept = ["a.txt", "b.txt", "c.txt", "committed/one.txt", "d.txt", "new dir/untracked.txt"]
     check("diff read: committed, staged, unstaged and untracked paths since the merge base",
-          sorted(got) == ["a.txt", "b.txt", "c.txt", "committed/one.txt", "new dir/untracked.txt"], got)
+          sorted(got) == sorted(kept + ["e.txt", "f.txt"]), got)
+    got = run.changed("main", tmp, deleted=False)
+    check("diff read: without the deleted ones, a staged edit whose file is gone stays and a deleted file does not",
+          sorted(got) == kept, got)
 
 # The run: each check's seconds, a failure's output, and the exit status.
 with tempfile.TemporaryDirectory() as tmp:

@@ -140,11 +140,13 @@ def git(cwd, *args):
     return out.stdout
 
 
-def changed(base, cwd=ROOT):
-    """Repo-relative paths changed since the merge base of base and HEAD: committed, staged, unstaged, untracked."""
+def changed(base, cwd=ROOT, deleted=True):
+    """Repo-relative paths changed since the merge base of base and HEAD: committed, staged, unstaged, untracked.
+    With deleted=False, only those the index or the working tree still holds."""
     merge_base = git(cwd, "merge-base", base, "HEAD").strip()
-    diff = git(cwd, "diff", "--name-only", "--no-renames", "-z", merge_base, "--")
-    staged = git(cwd, "diff", "--cached", "--name-only", "--no-renames", "-z", merge_base, "--")
+    names = ["--name-only", "--no-renames", "-z"] + ([] if deleted else ["--diff-filter=d"])
+    diff = git(cwd, "diff", *names, merge_base, "--")
+    staged = git(cwd, "diff", "--cached", *names, merge_base, "--")
     untracked = git(cwd, "ls-files", "--others", "--exclude-standard", "-z")
     return sorted({p for p in (diff + staged + untracked).split("\0") if p})
 

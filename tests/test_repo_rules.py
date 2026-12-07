@@ -31,13 +31,13 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def untested(paths, exists=lambda path: (ROOT / path).is_file()):
+def untested(paths, deleted=()):
     """Each changed dk-guard script or command none of whose checks changed with it, with the test and case files
     one of which the change owes. A deleted one owes nothing: a rename lists its old path as changed, and the map
     names only the new one."""
     paths, owed = set(paths), {}
-    for path in sorted(paths):
-        if not path.startswith((GUARD + "scripts/", GUARD + "bin/")) or not exists(path):
+    for path in sorted(paths - set(deleted)):
+        if not path.startswith((GUARD + "scripts/", GUARD + "bin/")):
             continue
         proof = sorted({r for c in run.CHECKS if c.maps(path) for r in c.reads if r.startswith("tests/")})
         if not any(fnmatch.fnmatchcase(p, r) for p in paths for r in proof):
@@ -80,7 +80,7 @@ check("fixture: another hook's test does not cover it",
 check("fixture: a command change with no test is named", list(untested([GUARD + "bin/dk-gc"])) == [GUARD + "bin/dk-gc"])
 check("fixture: a deleted script owes nothing, and its renamed copy still owes its test",
       list(untested([GUARD + "scripts/old-guard.py", GUARD + "scripts/fork-guard.py"],
-                    exists=lambda path: not path.endswith("old-guard.py"))) == [GUARD + "scripts/fork-guard.py"])
+                    deleted=[GUARD + "scripts/old-guard.py"])) == [GUARD + "scripts/fork-guard.py"])
 check("fixture: a skill change owes no guard test", untested(["plugins/dk/skills/tdd/SKILL.md"]) == {})
 for path in sorted(str(p.relative_to(ROOT)) for d in ("scripts", "bin") for p in (ROOT / GUARD / d).iterdir()
                    if p.is_file()):
@@ -113,7 +113,8 @@ if subprocess.run(["git", "rev-parse", "--verify", "--quiet", BASE + "^{commit}"
     check(f"diff: {BASE} resolves", False, f"fetch it (git fetch origin main); the diff rules read the changes since {BASE}")
 else:
     paths = run.changed(BASE)
-    for path, proof in untested(paths).items():
+    # Deleted is what neither the index nor the working tree holds: a staged edit whose file is gone still owes.
+    for path, proof in untested(paths, set(paths) - set(run.changed(BASE, deleted=False))).items():
         check(f"diff: {path} changed with one of its checks", False,
               "a guard change lands with the case or test that fails without it; change one of " + ", ".join(proof))
     for path in stale_as_is(paths, upstream):
