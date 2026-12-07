@@ -3,16 +3,6 @@ name: code-review
 description: "Review the changes since a fixed point (default origin/pre-main) along four axes: Standards (does the code follow this repo's documented coding standards and the review baseline?), Spec (does the code match what the originating issue/spec asked for?), Correctness (what breaks at runtime?) and Comments (do the comments the change adds earn their place?), plus Proof (could the evidence pass with the change broken?) once the change has evidence. Runs the reviews in parallel read-only sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ---
 
-Four-axis review of the diff between `HEAD` and a fixed point the user supplies, plus a Proof axis on its evidence:
-
-- **Standards**: does the code conform to this repo's documented coding standards?
-- **Spec**: does the code faithfully implement the originating issue / spec?
-- **Correctness**: what breaks at runtime: a crash between an effect and its commit, a failure shown as empty, an edge value, a test that cannot fail?
-- **Comments**: does each comment the diff adds earn its place?
-- **Proof**: how could the change's evidence come out the same with the change broken?
-
-The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings and, when you wrote the change, answers them.
-
 Tracker commands are in `docs/agents/issue-tracker.md`. If it is missing, tell the user to run `/dk:setup`.
 
 ## Process
@@ -27,7 +17,7 @@ Before going further, confirm the fixed point resolves to a commit (`git rev-par
 
 **Self-pass.** When you wrote the change, settle what review would otherwise spend a round on, so the tier and every reviewer see the diff after it: delete each comment that restates the code, rename a symbol where a comment explains what it holds, and update every doc line that names a symbol the change renamed or changed. Once the checks the edits touch pass, committed work gets them as its own commit; when the change holds uncommitted work, they stay uncommitted in the working tree beside it. A change someone else wrote goes straight to the tier, unedited until step 5.
 
-**Tier.** Run `python3 -I <base directory>/tier <fixed-point>`, with `<base directory>` the one this skill's header names, written out literally. Its one line starts with the tier, `small`, `standard` or `risky`, and says why (its `--help` gives the thresholds). The tier sets which sub-agents run (step 3) and the round budget (step 5); keep the line for the report.
+**Tier.** Run `python3 -I <base directory>/tier <fixed-point>`, with `<base directory>` the one this skill's header names, written out literally. The tier sets which sub-agents run (step 3) and the round budget (step 5); keep the line for the report.
 
 ### 2. Identify the spec and the evidence
 
@@ -51,7 +41,7 @@ The tier from step 1 sets the calls:
 - **Comments**, in every tier: one `dk:comment-reviewer` call, only when the diff adds a comment line (an added line holding a comment or docstring).
 - **Proof**, in the standard and risky tiers: one `dk:proof-reviewer` call, only when the change has evidence (step 2). The small tier's proof is a red and green test, which Correctness already reads for a test that cannot fail.
 
-Issue the calls together, in the foreground, and aggregate the reports they return. Every agent type here is read-only, so the reviewers can share one worktree. Each agent carries its axis's brief, finds the repo's standards and comment policy, and gives each finding its id and severity; the prompt hands its axis the id prefix, so ids stay unique across the reports: `ST` for Standards, `SP` for Spec, `CO` for Correctness, `CM` for Comments, `PF` for Proof.
+Issue the calls together, in the foreground, and aggregate the reports they return. Each agent carries its axis's brief, finds the repo's standards and comment policy, and gives each finding its id and severity; the prompt hands its axis the id prefix, so ids stay unique across the reports: `ST` for Standards, `SP` for Spec, `CO` for Correctness, `CM` for Comments, `PF` for Proof.
 
 **Prompt.** Each call's prompt is this template, filled in, and nothing more:
 

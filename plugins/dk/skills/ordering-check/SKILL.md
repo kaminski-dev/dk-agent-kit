@@ -49,7 +49,7 @@ A pass is reported only after the explorer caught a planted break in a throwaway
 
 ## 6. Leave the replay tests
 
-The explorer is deleted when the run ends, and what stays is one plain replay test per broken path. Its source goes into `$SCRATCH/<N>/ordering-check/` first, so the run can be repeated. A model, its view, its chart and TLC's output live in `$SCRATCH/<N>/ordering-check/model/`, never in the tree.
+The explorer is deleted when the run ends, and what stays is one plain replay test per broken path. Its source goes into `$SCRATCH/<N>/ordering-check/` first, so the run can be repeated.
 
 - **Inside an issue**: the replay tests stay in the test tree, uncommitted: the red step `dk:tdd` starts from when the bug is worked on.
 - **Outside an issue**: for each broken path, search issues for the same rule, closed ones included, and comment on an open one that fits, or else file a new one, labelled `bug` and `needs-triage` and naming a closed one that fits, through `docs/agents/issue-tracker.md` and after `dk:issue-flow` step 1's **Ownership.** check. Either holds the path, the replay test's source and its output. Then remove the throwaway worktree, with `git worktree remove --force` since the replay test is untracked in it.

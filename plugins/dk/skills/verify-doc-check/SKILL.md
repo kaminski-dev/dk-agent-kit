@@ -22,7 +22,7 @@ Name one in the report:
 - **changed**: drift found; each instance fixed in the PR or filed as an issue.
 - **blocked**: a step could not run for a reason outside the doc (Docker down, no network, a login only the maintainer holds). Name the step and the reason.
 
-Every run ends by recording its outcome in the repo's checkout: `dk-runs record verify-doc-check <clean|changed|blocked>`, with `--ref <PR or issue URL>` when it left one. The session baseline reads that record to name a check more than 35 days old.
+Every run ends by recording its outcome in the repo's checkout: `dk-runs record verify-doc-check <clean|changed|blocked>`, with `--ref <PR or issue URL>` when it left one.
 
 ## Scheduled run
 

@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
         pathlib.Path(tmp, path).write_text(text)
 
     git("init", "-q", "-b", "main")
-    for path in ("a.txt", "b.txt", "c.txt"):
+    for path in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"):
         write(path)
     git("add", ".")
     git("commit", "-qm", "base")
@@ -101,9 +101,18 @@ with tempfile.TemporaryDirectory() as tmp:
     git("add", "c.txt")
     write("c.txt")  # the working tree undoes the staged edit, which a commit would still carry
     write("new dir/untracked.txt")
+    write("d.txt", "staged\n")
+    git("add", "d.txt")
+    os.remove(os.path.join(tmp, "d.txt"))  # gone from the working tree only: a commit would still carry the edit
+    git("rm", "-q", "e.txt")
+    os.remove(os.path.join(tmp, "f.txt"))
     got = run.changed("main", tmp)
+    kept = ["a.txt", "b.txt", "c.txt", "committed/one.txt", "d.txt", "new dir/untracked.txt"]
     check("diff read: committed, staged, unstaged and untracked paths since the merge base",
-          sorted(got) == ["a.txt", "b.txt", "c.txt", "committed/one.txt", "new dir/untracked.txt"], got)
+          sorted(got) == sorted(kept + ["e.txt", "f.txt"]), got)
+    got = run.changed("main", tmp, deleted=False)
+    check("diff read: without the deleted ones, a staged edit whose file is gone stays and a deleted file does not",
+          sorted(got) == kept, got)
 
 # The run: each check's seconds, a failure's output, and the exit status.
 with tempfile.TemporaryDirectory() as tmp:
@@ -131,7 +140,7 @@ cli = subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "run.py"), "--l
                      capture_output=True, text=True)
 check("cli: an unknown base ref fails loud", cli.returncode != 0 and "no-such-ref" in cli.stderr, cli.stderr[-300:])
 
-# AGENTS.md names the runner in place of the command list, and the README, workflow.md and CI agree.
+# AGENTS.md names the runner in place of the command list, and the README and CI agree.
 RUNNER = "python3 -I tests/run.py"
 test_cmd = r"(?:python3 -I|bash) tests/(?:[\w-]+/)*test_[\w-]+\.(?:py|sh)"
 checks_section = re.search(r"^## Checks\n(.*?)(?=^## |\Z)", (ROOT / "AGENTS.md").read_text(), re.M | re.S)
@@ -144,7 +153,6 @@ test_block = re.search(r"^## Test\n\n```sh\n(.*?)```", readme, re.M | re.S)
 test_block = test_block.group(1) if test_block else ""
 check("README.md: its Test block names the runner", RUNNER in test_block, test_block)
 check("README.md: its Test block lists no check command", not re.search(test_cmd, test_block), test_block)
-check("docs/agents/workflow.md: names the runner", RUNNER in (ROOT / "docs/agents/workflow.md").read_text())
 ci = (ROOT / ".github/workflows/test.yml").read_text()
 check("CI: runs the runner once, with no base", re.findall(r"^\s*run: (.*tests/run\.py.*)$", ci, re.M) == [RUNNER],
       re.findall(r"run: .*", ci))

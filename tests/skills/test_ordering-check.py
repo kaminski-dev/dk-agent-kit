@@ -46,8 +46,6 @@ else:
          r"ages every timestamp the code compares[^.]*in the explorer or the model and in every replay"),
         ("a pass on a model caught breaking on a planted break in a copy of the model",
          r"copy of the model[^.]*TLC must report the rule broken"),
-        ("no model, view, chart or TLC output left in the tree",
-         r"model, its view, its chart and TLC's output[^.]*never in the tree"),
         ("the report's Tool item saying an explorer or a model was used, and why",
          r"\*\*Tool\*\*: the bounded explorer or a TLA\+ model, and why"),
         ("a model's result as pstack's report: shortest path per broken rule, rules that hold, rules not checked",

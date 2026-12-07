@@ -1,7 +1,5 @@
 # Browser
 
-Step 5 of `dk:verify`, for a change that owes the UI row or a screenshot. `$RUN` is the run directory step 1 made, written literally.
-
 Drive a browser of your own, with no state from earlier runs: a cookie left over from one run can change what the control or the change shows. The Playwright MCP server runs one browser per session, and the session's subagents share it:
 
 - **Main agent, no other verifier in the session, and the MCP server runs with `--isolated`** (`claude mcp get playwright` lists its args): the MCP browser.

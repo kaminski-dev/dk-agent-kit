@@ -12,7 +12,7 @@ Run `tla-toolchain`, the script beside this file, once, into the model folder:
 "<skill dir>/tla-toolchain" > "$SCRATCH/<N>/ordering-check/model/toolchain.env"
 ```
 
-It prints `TLA2TOOLS`, `JAVA` and `STATECHART`, one per line, which each Bash call that runs statechart exports one at a time, never through `eval`: `while IFS= read -r line; do export "$line"; done < toolchain.env`. statechart reads the first two in place of mise; `STATECHART` is its command. The first run fetches into a cache and needs the network; later runs reuse the cache. A non-zero exit prints on stderr what the machine lacks (a JavaScript runtime statechart accepts, a supported platform, a download that failed its checksum): the report then gives the rule, the harm, the tool and that message, says no pass and no finding was reached, and the run ends.
+It prints `TLA2TOOLS`, `JAVA` and `STATECHART`, one per line, which each Bash call that runs statechart exports one at a time, never through `eval`: `while IFS= read -r line; do export "$line"; done < toolchain.env`. A non-zero exit prints on stderr what the machine lacks: the report then gives the rule, the harm, the tool and that message, says no pass and no finding was reached, and the run ends.
 
 ## Write the model
 

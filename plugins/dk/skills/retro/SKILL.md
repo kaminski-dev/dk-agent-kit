@@ -20,13 +20,13 @@ The monthly task starts the retro with the prompt `/dk:retro scheduled` (`dk:set
 
 1. Call the Skill tool with `dk:writing-for-agents` for the writing style guide.
 
-2. Read the primary sources for the window the user names: one session, or a period such as the last month. Without one, take the current session. Transcripts live in `~/.claude/projects/<launch directory with / as ->/*.jsonl`, filed under the directory a session started in, so a repo's sessions can sit under its main checkout, its worktrees, or a parent directory: select them by each record's `cwd`. For a period, extract before reading. Every placeholder in this command is written out literally before it runs; none is a shell variable:
+2. Read the primary sources for the window the user names: one session, or a period such as the last month. Without one, take the current session. Transcripts live in `~/.claude/projects/<launch directory with / as ->/*.jsonl`. For a period, extract before reading. Every placeholder in this command is written out literally before it runs; none is a shell variable:
 
    ```sh
    python3 -I <base directory>/extract.py SINCE UNTIL <scratchpad>/retro/events.jsonl
    ```
 
-   `<base directory>` is the one this skill's header names. SINCE and UNTIL are UTC dates (`2026-09-13`), both inclusive. `<scratchpad>` is the session's scratchpad directory, and it is the only place the output goes: the file holds raw prompt text. Each line is one event with a `kind` (`--help` lists them). Keep the lines whose `project` is the repo's main checkout or one of its worktrees, and read the `prompt` lines for the user's **corrections** (prompts that redirect or reject the agent's work). Add the repo's reverts, fix-up commits and review comments in the same window.
+   `<base directory>` is the one this skill's header names. `<scratchpad>` is the session's scratchpad directory, and it is the only place the output goes: the file holds raw prompt text. Keep the lines whose `project` is the repo's main checkout or one of its worktrees, and read the `prompt` lines for the user's **corrections** (prompts that redirect or reject the agent's work). Add the repo's reverts, fix-up commits and review comments in the same window.
 
 3. Group the mistakes into **mistake classes**. A class counts once it has happened twice, and keeps its evidence: session and date, or commit. Then look for candidates for improvement in these categories.
 
@@ -77,4 +77,4 @@ You have access to several files in the repo:
 - `CLAUDE.md`/`AGENTS.md`: these files are pushed to the context window of any agent working in this repo. They should be used incredibly sparingly, usually only for **navigation pointers** to other files.
 - `CODING_STANDARDS.md`: this file is read during review, not implementation. Add **navigation pointers** to docs folders if the standards file gets more than 1,000 lines long.
 - Docs: use docs as references files, pointed to by other files. Look for existing docs before writing new ones.
-- Skills: use skills for docs (since their description goes into the agent's context window), or for user-invoked commands. Follow the advice in the `dk:writing-for-agents` skill.
+- Skills: use skills for docs (since their description goes into the agent's context window), or for user-invoked commands.

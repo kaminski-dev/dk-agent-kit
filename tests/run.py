@@ -97,8 +97,7 @@ CHECKS = [
     Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait"]),
     Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
-    Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", "docs/agents/workflow.md",
-                                ".github/workflows/test.yml"], fast=True),
+    Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
     Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"], fast=True),
     Check("tests/test_dk_gate.py", [HOOKS + "gate.py", BIN + "dk-gate", HOOKS + "push-gate.py"]),
     Check("tests/test_dk_pg.sh", [BIN + "dk-pg"]),
@@ -109,14 +108,16 @@ CHECKS = [
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
                                             SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
     Check("tests/test_sync.sh", ["upstream/sync.sh"]),
-    # The only expected warning is the missing `version`, once per plugin, left out so installs track commits.
-    Check("claude plugin validate .", [".claude-plugin/*", "plugins/*/.claude-plugin/*", "plugins/*/hooks/*",
-                                       SKILLS + "*/SKILL.md", "plugins/dk/agents/*"],
-          fast=True, cmd=["claude", "plugin", "validate", "."]),
+    # It fails on any warning but the missing `version`, left out so installs track commits.
+    Check("tests/test_plugin_validate.py", [".claude-plugin/*", "plugins/*/.claude-plugin/*", "plugins/*/hooks/*",
+                                            SKILLS + "*/SKILL.md", "plugins/dk/agents/*"], fast=True),
+    # The rules a diff or a listing holds: it reads the paths changed since origin/main, whatever they are.
+    Check("tests/test_repo_rules.py", ["tests/run.py", "upstream/UPSTREAM.md", "README.md"], fast=True),
 ]
 
 # Paths no check reads; they still run the always-on set.
-UNCHECKED = ["tests/hooks/replay_history.py", "CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md"]
+UNCHECKED = ["tests/hooks/replay_history.py", "CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md",
+             "docs/agents/workflow.md"]
 
 
 def unmapped(paths):
@@ -139,11 +140,13 @@ def git(cwd, *args):
     return out.stdout
 
 
-def changed(base, cwd=ROOT):
-    """Repo-relative paths changed since the merge base of base and HEAD: committed, staged, unstaged, untracked."""
+def changed(base, cwd=ROOT, deleted=True):
+    """Repo-relative paths changed since the merge base of base and HEAD: committed, staged, unstaged, untracked.
+    With deleted=False, only those where the index or the working tree holds a changed or new file."""
     merge_base = git(cwd, "merge-base", base, "HEAD").strip()
-    diff = git(cwd, "diff", "--name-only", "--no-renames", "-z", merge_base, "--")
-    staged = git(cwd, "diff", "--cached", "--name-only", "--no-renames", "-z", merge_base, "--")
+    names = ["--name-only", "--no-renames", "-z"] + ([] if deleted else ["--diff-filter=d"])
+    diff = git(cwd, "diff", *names, merge_base, "--")
+    staged = git(cwd, "diff", "--cached", *names, merge_base, "--")
     untracked = git(cwd, "ls-files", "--others", "--exclude-standard", "-z")
     return sorted({p for p in (diff + staged + untracked).split("\0") if p})
 
