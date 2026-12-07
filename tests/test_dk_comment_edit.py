@@ -20,8 +20,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-comment-edit"
-GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
-WATCHER = ROOT / "plugins" / "dk" / "skills" / "issue-flow" / "pr-wait"
+GH = ROOT / "tests" / "fixtures" / "bin" / "gh"
 ASK = json.loads((ROOT / "tests" / "fixtures" / "product_ask_rules.json").read_text())["ask"]
 NOTE = "<!-- dk-agent -->\n\n"
 LEGACY = "> [!NOTE]\n> **Claude Opus 5.5 responding on behalf of kaminski-dev**\n\n"
@@ -133,10 +132,6 @@ check("a missing file: fails and names it", r.returncode == 1 and "missing.md" i
 calls = (root / ".tracker" / "calls.log").read_text()
 check("a refusal sends no PATCH", calls.count("PATCH") == 5, calls)
 
-watcher = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', WATCHER.read_text(), re.M)
-own = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', CMD.read_text(), re.M)
-check("its MARKER pattern is pr-wait's, which tests/skills/test_issue-flow.py ties to the skill's marker",
-      bool(watcher and own and watcher.group(1) == own.group(1)), (own and own.group(1), watcher and watcher.group(1)))
 shutil.rmtree(root, ignore_errors=True)
 
 

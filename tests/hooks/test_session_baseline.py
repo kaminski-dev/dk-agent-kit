@@ -17,7 +17,6 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
-DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-check", "due")
 with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
 OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
@@ -302,20 +301,6 @@ def case_overdue_line_survives_a_full_baseline(root):
     lines = out.splitlines()
     assert len(lines) <= 15 and OVERDUE in lines and "6 linked worktrees;" in out, out
     assert "PR #3" in out and "issue #9" in out and "dk-pg #9: … 17 more" in out, out
-
-
-def case_baseline_and_due_agree_on_what_is_overdue(root):
-    """dk:post-deploy-check's `due` reads the same due-date form; both name the same overdue issues."""
-    repo = make_repo(root, "agree")
-    stubs = make_stubs(root, "agree", {"gh issue-list": awaiting()})
-    due = subprocess.run([sys.executable, "-I", DUE], cwd=repo, capture_output=True, text=True,
-                         env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"]})
-    assert due.returncode == 0, due
-    listed = {line.split()[0] for line in due.stdout.splitlines() if line.endswith(" overdue")}
-    _, out, _ = run(repo, stubs)
-    line = next((line for line in out.splitlines() if line.startswith("post-deploy checks overdue: ")), "")
-    named = set(re.findall(r"#\d+", line.partition("(")[2].partition(")")[0]))
-    assert listed and listed == named, (due.stdout, out)
 
 
 def dk_repo(root, name, docs=("workflow.md", "verify.md"), sessions=True):

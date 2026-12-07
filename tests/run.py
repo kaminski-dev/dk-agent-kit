@@ -38,14 +38,7 @@ class Check:
 HOOKS = "plugins/dk-guard/scripts/"
 HOOKS_JSON = "plugins/dk-guard/hooks/hooks.json"
 BIN = "plugins/dk-guard/bin/"
-SKILLS = "plugins/dk/skills/"
-SKILL_LIB = "tests/skills/_skills.py"
 AWAITING = "tests/fixtures/awaiting_verification.json"
-
-
-def skill(name, *reads):
-    """The prose checks of one skill, in tests/skills/test_<name>.py."""
-    return Check(f"tests/skills/test_{name}.py", [SKILL_LIB, f"{SKILLS}{name}/*", *reads], fast=True)
 
 
 CHECKS = [
@@ -59,44 +52,11 @@ CHECKS = [
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
     Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py"], fast=True),
-    # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227).
-    Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
-                                                   AWAITING, BIN + "dk-runs"]),
+    Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", AWAITING, BIN + "dk-runs"]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON],
           fast=True),
-    Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
-                                   "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
-    skill("batch-pr"),
-    skill("code-review", "plugins/dk/agents/*", SKILLS + "issue-flow/ready-gate.md", SKILLS + "verify/SKILL.md"),
-    skill("diagnosing-bugs"),
-    skill("handoff"),
-    skill("implement"),
-    skill("implement-spec", "plugins/dk/evals/_fixture/bin/gh"),
-    skill("issue-flow"),
-    skill("modernize"),
-    skill("ordering-check", "README.md", "THIRD_PARTY/*"),
-    skill("post-deploy-check", HOOKS + "session-baseline.py", SKILLS + "issue-flow/after-merge.md"),
-    skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
-    skill("retro"),
-    skill("setup"),
-    skill("triage"),
-    skill("verify"),
-    skill("verify-doc-check", BIN + "dk-runs"),
-    # It also reads every SKILL.md's disable-model-invocation line, and grades briefs on those of the skills
-    # below; another skill that changes that line alone runs it in CI only.
-    Check("tests/test_evals.py", ["tests/evals/*", "plugins/dk/evals/*", SKILLS + "issue-flow/*",
-                                  *(SKILLS + f"{s}/SKILL.md" for s in ("tdd", "verify", "code-review", "pr")),
-                                  SKILLS + "triage/ready.py", SKILLS + "setup/issue-tracker.md",
-                                  "docs/agents/issue-tracker.md"]),
-    Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md"]),
-    Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
-    Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
-    Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
-    Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait"]),
-    Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
-    Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
     Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"], fast=True),
     Check("tests/test_dk_gate.py", [HOOKS + "gate.py", BIN + "dk-gate", HOOKS + "push-gate.py"]),
@@ -104,20 +64,16 @@ CHECKS = [
     Check("tests/test_dk_gc.sh", [BIN + "dk-gc"]),
     Check("tests/test_dk_assets.sh", [BIN + "dk-assets"], fast=True),
     Check("tests/test_dk_runs.py", [BIN + "dk-runs"], fast=True),
-    Check("tests/test_tla_toolchain.sh", [SKILLS + "ordering-check/tla-toolchain"]),
-    Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
-                                            SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
-    Check("tests/test_sync.sh", ["upstream/sync.sh"]),
+    Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "tests/fixtures/bin/gh",
+                                            "tests/fixtures/product_ask_rules.json"]),
     # It fails on any warning but the missing `version`, left out so installs track commits.
-    Check("tests/test_plugin_validate.py", [".claude-plugin/*", "plugins/*/.claude-plugin/*", "plugins/*/hooks/*",
-                                            SKILLS + "*/SKILL.md", "plugins/dk/agents/*"], fast=True),
+    Check("tests/test_plugin_validate.py", [".claude-plugin/*", "plugins/*/.claude-plugin/*", "plugins/*/hooks/*"], fast=True),
     # The rules a diff or a listing holds: it reads the paths changed since origin/main, whatever they are.
-    Check("tests/test_repo_rules.py", ["tests/run.py", "upstream/UPSTREAM.md", "README.md"], fast=True),
+    Check("tests/test_repo_rules.py", ["tests/run.py"], fast=True),
 ]
 
 # Paths no check reads; they still run the always-on set.
-UNCHECKED = ["tests/hooks/replay_history.py", "CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md",
-             "docs/agents/workflow.md"]
+UNCHECKED = ["tests/hooks/replay_history.py", "CLAUDE.md", "LICENSE", "README.md"]
 
 
 def unmapped(paths):

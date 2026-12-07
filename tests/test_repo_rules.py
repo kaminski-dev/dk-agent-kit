@@ -77,33 +77,12 @@ check("fixture: a hook change with its test file passes",
 check("fixture: another hook's test does not cover it",
       list(untested([GUARD + "scripts/fork-guard.py", "tests/hooks/test_session_baseline.py"])) == [GUARD + "scripts/fork-guard.py"])
 check("fixture: a command change with no test is named", list(untested([GUARD + "bin/dk-gc"])) == [GUARD + "bin/dk-gc"])
-check("fixture: a skill change owes no guard test", untested(["plugins/dk/skills/tdd/SKILL.md"]) == {})
+check("fixture: a docs change owes no guard test", untested(["README.md"]) == {})
 for path in sorted(str(p.relative_to(ROOT)) for d in ("scripts", "bin") for p in (ROOT / GUARD / d).iterdir()
                    if p.is_file()):
     check(f"map: {path} has a check with a file under tests/", untested([path])[path] != [], path)
 
-FIXTURE = """## a/b (MIT) @ 1234567
-| dk skill | Upstream path | Changes |
-|---|---|---|
-| grilling | skills/grilling | as-is |
-| tdd | skills/tdd | adapted |
-## c/d (MIT) @ 89abcde
-| dk file | Upstream path | Changes |
-|---|---|---|
-| agents/locator, finder, skills/pr diagram rules | x, y, z | as-is |
-"""
-check("fixture: the as-is rows' paths", as_is(FIXTURE) == [
-    "plugins/dk/skills/grilling", "plugins/dk/agents/locator", "plugins/dk/agents/finder", "plugins/dk/skills/pr"],
-      as_is(FIXTURE))
-check("fixture: a change inside an as-is skill is named",
-      stale_as_is(["plugins/dk/skills/grilling/SKILL.md"], FIXTURE) == ["plugins/dk/skills/grilling"])
-check("fixture: a change to an as-is agent file is named",
-      stale_as_is(["plugins/dk/agents/locator.md"], FIXTURE) == ["plugins/dk/agents/locator"])
-check("fixture: a change to an adapted skill, or beside an as-is one, passes",
-      stale_as_is(["plugins/dk/skills/tdd/SKILL.md", "plugins/dk/skills/grilling-extra/SKILL.md"], FIXTURE) == [])
-
 # The diff rules on this checkout.
-upstream = (ROOT / "upstream" / "UPSTREAM.md").read_text()
 if subprocess.run(["git", "rev-parse", "--verify", "--quiet", BASE + "^{commit}"], cwd=ROOT,
                   capture_output=True).returncode:
     check(f"diff: {BASE} resolves", False, f"fetch it (git fetch origin main); the diff rules read the changes since {BASE}")
@@ -112,31 +91,7 @@ else:
     for path, proof in untested(paths).items():
         check(f"diff: {path} changed with one of its checks", False,
               "a guard change lands with the case or test that fails without it; change one of " + ", ".join(proof))
-    for path in stale_as_is(paths, upstream):
-        check(f"diff: {path} is not as-is", False,
-              "it changed since origin/main: turn its Changes cell in upstream/UPSTREAM.md into `adapted`")
     check(f"diff: {len(paths)} paths changed since {BASE} read", True)
-
-# Apache-2.0 asks a changed file to say so: each HumanLayer file's marker carries its "Modified" notice.
-marked = [p for p in sorted((ROOT / "plugins" / "dk").rglob("*.md")) if "Adapted from humanlayer/" in p.read_text()]
-check("HumanLayer: the marked files are found", len(marked) >= 4, [str(p.relative_to(ROOT)) for p in marked])
-for p in marked:
-    marker = re.search(r"<!-- Adapted from humanlayer/[^>]*-->", p.read_text(), re.S)
-    check(f"HumanLayer: {p.relative_to(ROOT)} says what was modified",
-          marker is not None and re.search(r"Apache-2\.0\. Modified for dk-agent-kit: \S", marker.group(0)) is not None)
-
-# The README's plugins/dk row names each skill and agent on disk once, and none that is not there.
-row = re.search(r"^\| `plugins/dk` \|(.*)$", (ROOT / "README.md").read_text(), re.M)
-row = row.group(1) if row else ""
-skills_part, _, agents_part = row.partition("Agents:")
-agents_part = agents_part.split(". ")[0]
-for kind, text, on_disk in (
-        ("skill", skills_part, sorted(p.parent.name for p in ROOT.glob("plugins/dk/skills/*/SKILL.md"))),
-        ("agent", agents_part, sorted(p.stem for p in ROOT.glob("plugins/dk/agents/*.md")))):
-    named = re.findall(r"`([a-z][a-z-]*)`", text)
-    check(f"README: its plugins/dk row names each {kind} on disk once", sorted(named) == on_disk,
-          {"missing": sorted(set(on_disk) - set(named)), "not on disk": sorted(set(named) - set(on_disk)),
-           "twice": sorted({n for n in named if named.count(n) > 1})})
 
 # `cd "$(mktemp -d)"` stays in the current directory when mktemp fails, so a cleanup trap then removes the checkout:
 # an eval session's sandbox, where the temp directory was read-only, lost its repo to tests/test_dk_gc.sh (#242).

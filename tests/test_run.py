@@ -25,9 +25,9 @@ def check(name, ok, detail=""):
 
 every = {c.name for c in run.CHECKS}
 fast = {c.name for c in run.CHECKS if c.fast}
-SLOW = {"tests/test_dk_gate.py", "tests/test_evals.py", "tests/test_batch_pr.py", "tests/test_dk_gc.sh"}
+SLOW = {"tests/test_dk_gate.py", "tests/test_dk_gc.sh"}
 check("map: the slow checks are not always-on", every >= SLOW and not fast & SLOW, sorted(fast & SLOW))
-check("map: the skill and runner checks are always-on", {"tests/test_skills.py", "tests/test_run.py"} <= fast,
+check("map: the runner check is always-on", {"tests/test_run.py"} <= fast,
       sorted(fast))
 
 
@@ -44,19 +44,7 @@ check("another hook: its tests and the always-on set", got - fast == {"tests/hoo
 got = selected("plugins/dk-guard/scripts/guard-bash.py")
 check("guard-bash: its matrix and the push gate that loads it",
       "tests/hooks/test_guard_bash.py" in got and got - fast == {"tests/hooks/test_push_gate.py"}, sorted(got - fast))
-got = selected("plugins/dk/skills/handoff/SKILL.md")
-check("one skill's prose: its test file and the always-on set",
-      "tests/skills/test_handoff.py" in got and got <= fast and fast <= got, sorted(got - fast))
-for name in ("tdd", "verify", "code-review", "pr"):
-    got = selected(f"plugins/dk/skills/{name}/SKILL.md")
-    check(f"{name}'s SKILL.md: the evals, which grade briefs on its disable-model-invocation line",
-          "tests/test_evals.py" in got, sorted(got - fast))
-got = selected("plugins/dk/skills/issue-flow/SKILL.md")
-check("issue-flow's prose: its test file, and the evals that read it",
-      "tests/skills/test_issue-flow.py" in got and got - fast == {"tests/test_evals.py"}, sorted(got - fast))
-got = selected("plugins/dk/skills/tdd/tests.md")
-check("a skill with no test file of its own: the always-on set", got == fast, sorted(got ^ fast))
-check("a path with no mapping: every check", selected("plugins/dk/skills/tdd/SKILL.md", "brand-new/thing.txt") == every)
+check("a path with no mapping: every check", selected("AGENTS.md", "brand-new/thing.txt") == every)
 check("no change: the always-on set", selected() == fast)
 
 # The map fails closed: a check file it does not name is a failure here.
@@ -64,9 +52,6 @@ on_disk = {str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("**/test_*") 
 check("map: every check file on disk is a check", not on_disk - every, sorted(on_disk - every))
 named = {c.name for c in run.CHECKS if c.name.startswith("tests/")}
 check("map: every check it names exists", named <= on_disk, sorted(named - on_disk))
-skills = {p.parent.name for p in ROOT.glob("plugins/dk/skills/*/SKILL.md")}
-own = {re.fullmatch(r"tests/skills/test_(.+)\.py", n).group(1) for n in on_disk if n.startswith("tests/skills/")}
-check("map: each tests/skills file is named for a skill", own and own <= skills, sorted(own - skills))
 
 # The diff read: committed, staged, unstaged and untracked paths since the merge base, and nothing the base gained.
 with tempfile.TemporaryDirectory() as tmp:
