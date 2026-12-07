@@ -31,12 +31,13 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def untested(paths):
+def untested(paths, exists=lambda path: (ROOT / path).is_file()):
     """Each changed dk-guard script or command none of whose checks changed with it, with the test and case files
-    one of which the change owes."""
+    one of which the change owes. A deleted one owes nothing: a rename lists its old path as changed, and the map
+    names only the new one."""
     paths, owed = set(paths), {}
     for path in sorted(paths):
-        if not path.startswith((GUARD + "scripts/", GUARD + "bin/")):
+        if not path.startswith((GUARD + "scripts/", GUARD + "bin/")) or not exists(path):
             continue
         proof = sorted({r for c in run.CHECKS if c.maps(path) for r in c.reads if r.startswith("tests/")})
         if not any(fnmatch.fnmatchcase(p, r) for p in paths for r in proof):
@@ -77,6 +78,9 @@ check("fixture: a hook change with its test file passes",
 check("fixture: another hook's test does not cover it",
       list(untested([GUARD + "scripts/fork-guard.py", "tests/hooks/test_session_baseline.py"])) == [GUARD + "scripts/fork-guard.py"])
 check("fixture: a command change with no test is named", list(untested([GUARD + "bin/dk-gc"])) == [GUARD + "bin/dk-gc"])
+check("fixture: a deleted script owes nothing, and its renamed copy still owes its test",
+      list(untested([GUARD + "scripts/old-guard.py", GUARD + "scripts/fork-guard.py"],
+                    exists=lambda path: not path.endswith("old-guard.py"))) == [GUARD + "scripts/fork-guard.py"])
 check("fixture: a skill change owes no guard test", untested(["plugins/dk/skills/tdd/SKILL.md"]) == {})
 for path in sorted(str(p.relative_to(ROOT)) for d in ("scripts", "bin") for p in (ROOT / GUARD / d).iterdir()
                    if p.is_file()):

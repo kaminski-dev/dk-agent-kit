@@ -66,8 +66,8 @@ for what, pattern in (
         errors.append(f"skills/issue-flow: step 6's **Watch the PR.** paragraph does not name {what}")
 for line in ("required check failed", "comment from", "review from", "new thread from", "thread reply from", "reviewed",
              "rate limited on", "paused on", "and touches files in this PR", "merge state is BEHIND",
-             "merge state is DIRTY", "blocked by", "merged", "closed without merging", "deadline passed",
-             "pr-wait stopped", "(not a collaborator)", "so ready is not reported on"):
+             "merge state is DIRTY", "blocked by", "merged", "closed without merging", "deadline passed", "ready on",
+             "green on", "pr-wait stopped", "(not a collaborator)", "so ready is not reported on"):
     if line not in watch:
         errors.append(f"skills/issue-flow: step 6's **Watch the PR.** paragraph does not say what to do on pr-wait's "
                       f"`{line}` line (tests/test_pr_wait.py shows it printed)")
@@ -314,6 +314,9 @@ if not step2 or not re.search(r"When the base is `main`, there is no batch PR: `
     errors.append("skills/issue-flow/SKILL.md: step 2 does not say what lapses when the base is main")
 
 # #177: a correction goes through dk-comment-edit, which the product repos' ask rules on `gh api` PATCH never reach.
+if not re.search(r"6 hours[^.]*fresh baseline", watch):
+    errors.append("skills/issue-flow: step 6 must say the watcher keeps its state 6 hours, past which a restart "
+                  "starts a fresh baseline")
 if "`dk-comment-edit <comment id> <file>`" not in note:
     errors.append("skills/issue-flow: step 6's **Comments.** paragraph must correct a posted comment with "
                   "`dk-comment-edit <comment id> <file>`")
