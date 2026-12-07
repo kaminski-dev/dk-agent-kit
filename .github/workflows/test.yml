@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tests/test_repo_rules.py reads the changes since origin/main
       - name: claude CLI for plugin validate
         run: npm install -g @anthropic-ai/claude-code@2.1.283
       - name: manifests parse

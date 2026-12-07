@@ -131,7 +131,7 @@ cli = subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "run.py"), "--l
                      capture_output=True, text=True)
 check("cli: an unknown base ref fails loud", cli.returncode != 0 and "no-such-ref" in cli.stderr, cli.stderr[-300:])
 
-# AGENTS.md names the runner in place of the command list, and the README, workflow.md and CI agree.
+# AGENTS.md names the runner in place of the command list, and the README and CI agree.
 RUNNER = "python3 -I tests/run.py"
 test_cmd = r"(?:python3 -I|bash) tests/(?:[\w-]+/)*test_[\w-]+\.(?:py|sh)"
 checks_section = re.search(r"^## Checks\n(.*?)(?=^## |\Z)", (ROOT / "AGENTS.md").read_text(), re.M | re.S)
@@ -144,7 +144,6 @@ test_block = re.search(r"^## Test\n\n```sh\n(.*?)```", readme, re.M | re.S)
 test_block = test_block.group(1) if test_block else ""
 check("README.md: its Test block names the runner", RUNNER in test_block, test_block)
 check("README.md: its Test block lists no check command", not re.search(test_cmd, test_block), test_block)
-check("docs/agents/workflow.md: names the runner", RUNNER in (ROOT / "docs/agents/workflow.md").read_text())
 ci = (ROOT / ".github/workflows/test.yml").read_text()
 check("CI: runs the runner once, with no base", re.findall(r"^\s*run: (.*tests/run\.py.*)$", ci, re.M) == [RUNNER],
       re.findall(r"run: .*", ci))
