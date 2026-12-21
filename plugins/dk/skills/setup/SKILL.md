@@ -15,8 +15,8 @@ The dk skills keep the shared process; each repo keeps only its own facts in sma
 | `docs/agents/issue-tracker.md` | `gh` recipes, sub-issues, blocking, scope amendments | every skill that touches issues |
 | `docs/agents/triage-labels.md` | label strings | triage, to-spec, to-tickets, issue-flow |
 | `docs/agents/domain.md` | glossary and ADR locations, the glossary change rule | domain-modeling, grill-with-docs, triage |
-| `docs/agents/workflow.md` | repo parameters only, the risk paths and the mock boundaries | issue-flow, code-review's `tier`, `dk-testlint` |
-| `docs/agents/verify.md` | stack start, stubs, suites, seeding, login, endpoints | verify |
+| `docs/agents/workflow.md` | repo parameters only, the risk paths, the stored-row paths and the mock boundaries | issue-flow, code-review's `tier`, dk-guard, `dk-testlint` |
+| `docs/agents/verify.md` | stack start, stubs, suites, seeding, history data, login, endpoints | verify |
 | `GLOSSARY.md` | the domain glossary (Matt's skills look for this name) | all |
 | `CODING_STANDARDS.md` | judgement calls for review | code-review |
 | `.claude/settings.json` | `env.GH_REPO` | the harness |
@@ -33,8 +33,8 @@ Draft every change, then show the user the list with one recommended answer per 
 - **Tracker and labels**: fill [issue-tracker.md](issue-tracker.md) and [triage-labels.md](triage-labels.md) from the repo's existing label table and workflow; list labels to create.
 - **Glossary**: rename `CONTEXT.md` to `GLOSSARY.md` with `git mv`, and update every reference (`git grep -n 'CONTEXT\.md'`, excluding vendored and generated code). Fill [domain.md](domain.md) with the repo's existing glossary change rule, quoted from its docs.
 - **Coding standards**: move the judgement calls from `AGENTS.md` (a "Code defaults" section or similar) into `CODING_STANDARDS.md` per [coding-standards.md](coding-standards.md). Lines that only navigate (where a module lives, which file to read first) stay in `AGENTS.md`.
-- **Workflow**: cut `docs/agents/workflow.md` down to the parameters in [workflow-parameters.md](workflow-parameters.md); the shared sequence lives in the `dk:issue-flow` skill. Keep every repo-specific fact, and drop only lines `dk:issue-flow` states equally. Add its `## Risk paths` section when the repo has none, with the repo's own risky paths added.
-- **Verify**: cut the repo's verify recipe down to `docs/agents/verify.md` with the facts the `dk:verify` skill lists under "The repo's verify doc"; the protocol lives in the skill.
+- **Workflow**: cut `docs/agents/workflow.md` down to the parameters in [workflow-parameters.md](workflow-parameters.md); the shared sequence lives in the `dk:issue-flow` skill. Keep every repo-specific fact, and drop only lines `dk:issue-flow` states equally. Add its `## Risk paths` section when the repo has none, with the repo's own risky paths added, and its `## Stored-row paths` section the same way, with the globs of the repo's own queries found by reading its code.
+- **Verify**: cut the repo's verify recipe down to `docs/agents/verify.md` with the facts `dk:verify`'s `repo-doc.md` lists (`../verify/repo-doc.md` from this skill's base directory); the protocol lives in the skill.
 - **Gate**: `.claude/gate.sh` owes two checks. Each one it lacks (both, in a repo with no gate) is a gap, listed with the diff that closes it:
   - It calls `dk-testlint` and fails when that does. `dk-testlint --help` gives the line that finds the command under the push hook.
   - It fails when a test's database cannot start, proven by a case in the gate's own self-test: with Docker unreachable and a database test in the diff, the gate exits non-zero. A repo whose tests use no database owes only the first check.

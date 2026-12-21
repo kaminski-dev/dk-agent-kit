@@ -73,5 +73,15 @@ if not re.search(r"^- \*\*Mock boundaries\*\*: .*`## Mock boundaries`.*backticke
 # The verify doc names each area's suite, so a fix's case has a place to go (#249).
 if not re.search(r"^\| `docs/agents/verify\.md` \| [^|]*\bsuites\b", setup, re.M):
     errors.append("skills/setup: its file table does not list the suites among docs/agents/verify.md's facts")
+# tier and dk-guard read the repo's stored-row paths, and dk:verify where its production-shaped rows come from (#251).
+if not re.search(r"^- \*\*Stored-row paths\*\*: [^\n]*migrations[^\n]*queries decide which stored rows a user sees[^\n]*`tier`"
+                 r"[^\n]*`dk-guard`", params, re.M):
+    errors.append("skills/setup: workflow-parameters.md has no **Stored-row paths** slot saying what it lists and who reads it")
+if not re.search(r"^## Stored-row paths\n\n- [^\n]*`\*migrations/\*`", params, re.M):
+    errors.append("skills/setup: workflow-parameters.md carries no ## Stored-row paths template that starts with the migrations")
+if not re.search(r"^- \*\*Workflow\*\*: [^\n]*`## Stored-row paths` section", setup, re.M):
+    errors.append("skills/setup: its Workflow step does not add the ## Stored-row paths section")
+if not re.search(r"^\| `docs/agents/verify\.md` \| [^|]*\bhistory data\b", setup, re.M):
+    errors.append("skills/setup: its file table does not list the history data among docs/agents/verify.md's facts")
 
 lib.finish("dk:setup")
