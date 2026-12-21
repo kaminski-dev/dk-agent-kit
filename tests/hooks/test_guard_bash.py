@@ -7,7 +7,9 @@ branch, so implicit pushes resolve the way they would in a session (`"repo":
 throwaway HOME whose zsh alias list holds ALIASES (`"aliases": false`: a HOME
 without the list). That HOME also holds the checkouts of make_rows_checkouts, in
 `~/workspace`, for the rule on a change that touches a stored-row path; `"repo":
-"rows"` starts in their main checkout. A case with `"process": true` or `max_seconds` runs as a real
+"rows"` starts in their main checkout. The HOME's gh hosts.yml logs in `acme`, and its `~/workspace` holds
+make_comment_checkouts too, for the rule on a PR whose added comment lines no comment reviewer read; `"repo":
+"remarks"` starts in the worktree whose comment lines have no record. A case with `"process": true` or `max_seconds` runs as a real
 hook call instead: the command hooks.json names for the Bash guard, through
 `sh -c` as the harness starts it, JSON on stdin to the answer on stdout, so the
 wiring stays covered; a `max_seconds` case fails when the hook takes longer, and
@@ -114,6 +116,81 @@ def make_rows_checkouts(root, workspace):
     return main
 
 
+COMMENT_REVIEW = os.path.join(PLUGIN, "scripts", "comment-review.py")
+WARM = "# Warm the cache before the first request, so a cold start stays under a second.\n"
+FILL = "    cache.fill()  # fill is idempotent: a second worker's call costs one lookup\n"
+
+
+def make_comment_checkouts(root, home):
+    """A repo of the gh user `acme` (the HOME's gh hosts.yml) at `~/workspace/remarks` on `main`, its origin holding
+    `main` and `pre-main`, with a worktree per kind of change: comment lines no reviewer read, comments read and then
+    deleted or reworded, code alone, and the batch branch; and two checkouts of repos of another owner."""
+    workspace = os.path.join(home, "workspace")
+    os.makedirs(os.path.join(home, ".config", "gh"))
+    with open(os.path.join(home, ".config", "gh", "hosts.yml"), "w") as f:
+        f.write("github.com:\n    git_protocol: ssh\n    users:\n        acme:\n    user: acme\n")
+    env = {"PATH": PATH, "HOME": home}
+
+    def git(path, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
+                       capture_output=True, env=env)
+
+    def commit(path, files):
+        for rel, text in files.items():
+            full = os.path.join(path, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            if text is None:
+                os.remove(full)
+                continue
+            with open(full, "w") as f:
+                f.write(text)
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", "x")
+
+    def reviewed(path):  # what dk:comment-reviewer's last step runs
+        subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "record", "origin/pre-main"], cwd=path, check=True,
+                       capture_output=True, env=env)
+        return path
+
+    def clone(name, url, upstream=None):
+        origin = os.path.join(root, f"{name}-origin.git")
+        path = os.path.join(workspace, name)
+        make_repo(workspace, name, "main")
+        commit(path, {"app/__init__.py": "VERSION = 1\n"})
+        subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+        git(path, "remote", "add", "origin", origin)
+        git(path, "push", "-q", "origin", "main", "main:pre-main")
+        git(path, "fetch", "-q", "origin")
+        git(path, "remote", "set-url", "origin", url)
+        git(path, "config", f"url.{origin}.insteadOf", url)
+        if upstream:
+            git(path, "remote", "add", "upstream", upstream)
+        return path
+
+    def worktree(main, name, branch, files):
+        path = os.path.join(workspace, name)
+        git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, "origin/pre-main")
+        commit(path, files)
+        return path
+
+    cache = "def warm(cache):\n" + FILL
+    main = clone("remarks", "git@github.com:acme/remarks.git")
+    worktree(main, "remarks-262", "feat/262-unreviewed", {"app/cache.py": WARM + cache})
+    worktree(main, "remarks-plain", "feat/plain", {"app/cache.py": cache.replace(FILL, "    cache.fill()\n")})
+    # the store is the repo's, so each reviewed worktree's lines live in a file of its own
+    reviewed(worktree(main, "remarks-reviewed", "feat/reviewed", {"app/reviewed.py": WARM + cache}))
+    commit(reviewed(worktree(main, "remarks-deleted", "feat/deleted", {"app/deleted.py": WARM + cache})),
+           {"app/deleted.py": cache})
+    commit(reviewed(worktree(main, "remarks-reworded", "feat/reworded", {"app/reworded.py": WARM + cache})),
+           {"app/reworded.py": WARM + cache.replace("one lookup", "a lookup")})
+    worktree(main, "remarks-batch", "pre-main", {"app/cache.py": WARM + cache})
+    for name, url, upstream in (("theirs", "https://github.com/someone/theirs.git", None),
+                                ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
+        git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
+        commit(os.path.join(workspace, name), {"app/cache.py": WARM + cache})
+    return os.path.join(workspace, "remarks-262")
+
+
 def place_files(home, files):
     """Write the case's files under its HOME; returns the top-level paths to remove after it."""
     tops = set()
@@ -198,6 +275,7 @@ def main():
         os.symlink(os.path.join(repos["feature"], ".git"), os.path.join(repos["main"], "linked"))
         homes = {True: make_home(root, "home", ALIASES), False: make_home(root, "home-no-aliases", None)}
         repos["rows"] = make_rows_checkouts(root, os.path.join(homes[True], "workspace"))
+        repos["remarks"] = make_comment_checkouts(root, homes[True])
         for case in cases:
             cwd, home = repos[case.get("repo", "none")], homes[case.get("aliases", True)]
             background, agent_type = case.get("background", False), case.get("agent_type")

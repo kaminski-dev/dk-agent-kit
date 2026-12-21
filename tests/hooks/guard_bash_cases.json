@@ -1065,5 +1065,6 @@
   {"why": "#251: a base or a checkout the guard cannot resolve gives no finding", "cmd": "cd ~/workspace/jetztbar-2334 && gh pr create --base no-such-base --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "## Summary\n\nA list.\n\nCloses #9\n"}, "expect": "allow"},
   {"cmd": "cd ~/workspace/jetztbar-2334 && gh pr create --base \"$BASE\" --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "## Summary\n\nA list.\n\nCloses #9\n"}, "expect": "allow"},
   {"cmd": "cd \"$WT\" && gh pr create --base pre-main --body-file ~/scratch/9/pr.md", "repo": "rows", "files": {"scratch/9/pr.md": "## Summary\n\nA list.\n\nCloses #9\n"}, "expect": "allow"},
-  {"cmd": "gh pr create --base pre-main --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "## Summary\n\nA list.\n\nCloses #9\n"}, "expect": "allow"}
+  {"cmd": "gh pr create --base pre-main --body-file ~/scratch/9/pr.md", "files": {"scratch/9/pr.md": "## Summary\n\nA list.\n\nCloses #9\n"}, "expect": "allow"},
+  {"why": "#262: a PR whose change adds a comment line no comment reviewer read does not open; the admission command, 2026-12-15, in a session that never started dk:comment-reviewer, for a diff that added 23 comment lines", "cmd": "gh pr create --base pre-main --title \"…\" --body-file $S/262/pr.md", "repo": "remarks", "expect": "deny", "says": ["app/cache.py:1", "app/cache.py:3", "dk:comment-reviewer"]}
 ]
