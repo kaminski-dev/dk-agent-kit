@@ -58,6 +58,11 @@ for what, pattern in (
      r"control run \(step 4[^)]*\) on the original scenario[^|]*in the test's place"),
     ("the missing seam recorded in the report and the PR", r"report and the PR name the missing seam"),
     ("the regression test owed without that record", r"with no such record, the regression test is owed"),
+    # Each fix brought a test file and seeder of its own, since no place said where the case goes (#249).
+    ("the suite the case joins, as the verify doc names it",
+     r"\*\*Where the case goes\*\*: [^|]*suite[^|]*verify doc names for the area[^|]*row of its table or a story in its harness"),
+    ("when a new test file is right, and the PR's one line on it",
+     r"new test file is right[^|]*no suite covers the area[^|]*the PR says so in one line"),
 ):
     if bugfix and not re.search(pattern, bugfix):
         errors.append(f"skills/verify: step 1's Bug fix row does not name {what}")
@@ -94,9 +99,19 @@ for what, pattern in (
     ("the small tier's refactor proof: the covering tests unedited and green, and one caught mutation",
      r"`small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, "
      r"and one caught mutation"),
+    ("the Bug fix row as the place that says where the test goes",
+     r"regression test seen red, then green, placed as the Bug fix row says"),
     ("the other tiers owing the table in full", r"`standard` and `risky` tiers owe[^\n]*in full"),
 ):
     if not re.search(pattern, tier):
         errors.append(f"skills/verify: step 1's **Tier.** paragraph does not name {what}")
+
+# The rule has one home; the tier paragraph, dk:issue-flow's commit step and the ledger's `fixed` outcome point at it (#249).
+if lib.CASE_HOME.search(tier):
+    errors.append("skills/verify: the **Tier.** paragraph says where the regression case goes; the Bug fix row owns that")
+# The suites are a fact of the repo's, listed in its verify doc and by the skills that write and check that doc (#249).
+facts = skills["verify"].read_text().partition("## The repo's verify doc")[2]
+if not re.search(r"^- \*\*Suites\*\*: per area, the suite a new case joins and how a case is added to it", facts, re.M):
+    errors.append("skills/verify: the repo doc's facts need **Suites**: per area, the suite and how a case is added to it")
 
 lib.finish("dk:verify")
