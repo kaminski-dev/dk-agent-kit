@@ -394,6 +394,21 @@ CASES = {
         polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1, UNREVIEWED, "#1 ready on"),
     "a head that adds no comment line is ready as today": (dict(
         polls=[remarks("plain")], checks=GREEN, checkout="remarks"), 0, ["ready on <plain:7>"], "comment reviewer"),
+    "a batch PR from pre-main is ready as today": (dict(
+        polls=[remarks("commented", branch="pre-main")], checks=GREEN, checkout="remarks"),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a repo of another owner is ready as today": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks", login="other"),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a PR in another owner's repo, watched from a checkout of the gh user's, is ready as today": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks", args=["--repo", "someone/ledger"]),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a machine without dk-comment-review is ready as today": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks", no_review=True),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a head the checkout does not hold is ready as today": (dict(
+        polls=[pr(base="<main>", reviews=[review(7, "x")])], checks=GREEN, checkout="remarks"),
+        0, ["ready on 1111111"], "comment reviewer"),
 }
 
 

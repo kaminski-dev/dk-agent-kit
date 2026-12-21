@@ -87,6 +87,7 @@ reports only what comes after.
 from __future__ import annotations
 
 import argparse
+import collections
 import fcntl
 import hashlib
 import html
@@ -146,6 +147,8 @@ COMMENT_CHECK_SECONDS = 30
 UNCOVERED = re.compile(r"^(.+?):(\d+): (.*)$")
 SHOWN_LINES = 10
 COMMENT_DENIAL = "no comment reviewer has read"
+SHARED = "pre-main"  # a batch PR's head, whose lines were reviewed in their own PRs
+REMOTE_URL = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/[^/]+?(?:\.git)?/*$", re.I)
 
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
@@ -226,6 +229,51 @@ def origin_repo():
     url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
     m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
     return m.group(1) if m else None
+
+
+def git_out(*args: str) -> str | None:
+    """git's stdout in the current checkout, stripped; None when it fails."""
+    proc = subprocess.run(["git", *args], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def owned(repo: str) -> bool:
+    """Whether the gh user, as gh's hosts.yml names it for origin's host, owns `repo`, origin, the upstream remote and
+    the remote gh resolved as the base repo: guard-bash.py's owned(), dk:issue-flow's **Ownership.** from local
+    files, which costs no gh call. False when it cannot tell."""
+    remotes: dict[str, dict[str, str]] = collections.defaultdict(dict)
+    for line in (git_out("config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$") or "").splitlines():
+        key, _, value = line.partition(" ")
+        name, _, field = key[len("remote."):].rpartition(".")
+        remotes[name].setdefault(field, value)
+    owners = [("github.com", repo.split("/")[0].lower())]  # (host, owner) of each repo read
+    for name, fields in remotes.items():
+        if name in ("origin", "upstream") or fields.get("gh-resolved"):
+            m = REMOTE_URL.match(fields.get("url", ""))
+            owners.append((m.group(1).lower(), m.group(2).lower()) if m else ("", ""))
+    origin = REMOTE_URL.match(remotes.get("origin", {}).get("url", ""))
+    login = origin and gh_login(origin.group(1).lower())
+    return bool(login) and all(owner == (origin.group(1).lower(), login.lower()) for owner in owners)
+
+
+def gh_login(host: str) -> str | None:
+    """The user gh is logged in as on `host`, from its hosts.yml; None when it names none."""
+    folder = os.environ.get("GH_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "gh")
+    try:
+        lines = Path(folder, "hosts.yml").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    current = None
+    for line in lines:
+        top = re.match(r"""^["']?([^\s#"':][^"':]*)["']?:\s*$""", line)
+        if top:
+            current = top.group(1).lower()
+            continue
+        user = re.match(r"""^\s+user:\s*["']?([^\s"'#]+)""", line)
+        if user and current == host:
+            return user.group(1)
+    return None
 
 
 def workflow() -> str:
@@ -476,12 +524,13 @@ class Watcher:
             return ""
         return f"; {count} commit{'' if count == '1' else 's'} behind {base}"
 
-    def unreviewed(self, base_oid: str | None, base: str, head: str) -> str | None:
+    def unreviewed(self, pr: Json, base_oid: str | None, base: str, head: str) -> str | None:
         """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
         `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
-        added. None as well, as today, on a machine without the command, a head or base this checkout does not
-        hold, and any failure of the check: an error of its own never holds a PR."""
-        if head in self.comments_read:
+        added. None as well, as today, for a batch PR from pre-main and a repo the gh user does not own (the check
+        at PR open exempts both), on a machine without the command, for a head or base this checkout does not hold,
+        and on any failure of the check: an error of its own never holds a PR."""
+        if head in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
             return None
         rows, fixed, root = self.comment_rows(base_oid, base, head)
         if not rows:
@@ -491,19 +540,18 @@ class Watcher:
         more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
         return (f"{len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}, so ready is not reported on "
                 f"{head[:7]}: {shown}{more}. Start a dk:comment-reviewer subagent with this prompt as written: "
-                f"\"Axis: Comments, ids CM. Fixed point: {fixed}. Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`.\"")
+                f"\"Axis: Comments, ids CM. Fixed point: {fixed}. "
+                f"Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`.\"")
 
     def comment_rows(self, base_oid: str | None, base: str, head: str) -> tuple[list[re.Match[str]], str, str]:
-        def git(*args: str) -> str | None:
-            proc = subprocess.run(["git", *args], capture_output=True, text=True)
-            return proc.stdout.strip() if proc.returncode == 0 else None
-
+        """The rows `dk-comment-review check` holds ready on, the merge base it ran from and the checkout's root;
+        no rows wherever unreviewed() says None."""
         command = shutil.which("dk-comment-review")
-        root = git("rev-parse", "--show-toplevel")
-        if not command or not root or git("cat-file", "-e", f"{head}^{{commit}}") is None:
+        root = git_out("rev-parse", "--show-toplevel")
+        if not command or not root or git_out("cat-file", "-e", f"{head}^{{commit}}") is None:
             return [], "", ""
-        fixed = next((git("merge-base", ref, head) for ref in (base_oid, f"origin/{base}", base)
-                      if ref and git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
+        fixed = next((git_out("merge-base", ref, head) for ref in (base_oid, f"origin/{base}", base)
+                      if ref and git_out("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
         if not fixed:
             return [], "", ""
         try:
@@ -729,7 +777,7 @@ class Watcher:
                 if unread_lines:
                     self.finish(1, bot_lines + unread_lines)
                 if merge_state and merge_state != "UNKNOWN":  # GitHub has not computed it yet: keep polling
-                    if held := self.unreviewed(base_oid, base, head):
+                    if held := self.unreviewed(pr, base_oid, base, head):
                         self.finish(1, bot_lines + [held])
                     self.reported.update((checks_key, ready_key))  # a merged watch after this one says it no more
                     self.finish(0, bot_lines + [ready_line + self.behind(base, base_oid, head)])
