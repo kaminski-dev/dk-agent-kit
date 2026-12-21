@@ -160,6 +160,63 @@ check("propose prints each commit's subject", "Tax a German order at 19 (#1)" in
 check("propose keeps to the range", score(shop, "propose", f"{dead}..main").stdout.count("\n") == 2)
 check("a range that does not resolve exits 2", score(shop, "propose", "nowhere..main").returncode == 2)
 
+# Branch mode: the change since the merge base, uncommitted and untracked files included.
+def branch(*args, base="main", cwd=None):
+    return score(shop, "branch", base, "--test", UNITTEST, *args, cwd=cwd)
+
+
+def restart():
+    sh(shop, "git", "checkout", "-q", "-f", "main")
+    sh(shop, "git", "clean", "-fdq")
+    sh(shop, "git", "checkout", "-q", "-B", "work")
+
+
+FREE = {"shop/tax.py": "def rate(country):\n    return {'de': 19, 'gb': 0}.get(country, 21)\n"}
+FREE_TEST = {"tests/test_rates.py": suite("Tax", case("nl", "self.assertEqual(tax.rate('nl'), 21)")
+                                          + case("gb", "self.assertEqual(tax.rate('gb'), 0)"))}
+restart()
+commit(shop, "Tax no British order", {**FREE, **FREE_TEST})
+sh(shop, "git", "checkout", "-q", "main")
+commit(shop, "Move main on", {"shop/later.py": "LATER = 1\n"})
+sh(shop, "git", "checkout", "-q", "work")
+out = branch()
+check("a change a test notices prints caught, names the test and exits 0",
+      out.returncode == 0 and "\ncaught: " in out.stdout and "test_gb" in out.stdout and "test_nl" not in out.stdout,
+      out.stdout + out.stderr)
+out = branch(cwd=shop / "shop")
+check("branch mode runs from a subdirectory", out.returncode == 0 and "test_gb" in out.stdout, out.stdout + out.stderr)
+
+restart()
+commit(shop, "Tax no British order", FREE)
+out = branch()
+check("a change no test notices prints not caught and exits 1",
+      out.returncode == 1 and "\nnot caught" in out.stdout, out.stdout + out.stderr)
+write(shop, FREE_TEST)
+write(shop, {"tests/test_new.py": suite("New", case("gb_again", "self.assertEqual(tax.rate('gb'), 0)"))})
+out = branch()
+check("an uncommitted edit and an untracked test count as the change's tests",
+      out.returncode == 0 and "test_gb " in out.stdout and "test_gb_again" in out.stdout, out.stdout + out.stderr)
+
+restart()
+commit(shop, "Drop the stock", {"shop/open.py": "HOURS = 8\n", "tests/test_open.py":
+                                "import unittest\nfrom shop.open import HOURS\n"})
+out = branch()
+check("a change whose test imports what it added prints does not build and exits 0",
+      out.returncode == 0 and "\ndoes not build" in out.stdout, out.stdout + out.stderr)
+
+restart()
+sh(shop, "git", "rm", "-q", "tests/test_cart.py", "shop/stock.py")
+out = branch("--test", "ls tests shop", "--out", str(TMP / "deleted"))
+logs = [set((TMP / "deleted" / f"{run}.log").read_text().split()) & {"test_cart.py", "stock.py"}
+        if out.returncode == 1 else out.stderr for run in ("first-run", "undone")]
+check("undoing a change brings back a source file it deleted, not a test", logs == [set(), {"stock.py"}], logs)
+
+restart()
+out = branch()
+check("a branch that changes nothing but tests exits 2", out.returncode == 2 and "nothing to undo" in out.stderr,
+      out.stdout + out.stderr)
+check("a base that does not resolve exits 2", branch(base="nowhere").returncode == 2)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
