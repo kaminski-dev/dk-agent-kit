@@ -243,6 +243,27 @@ for what, command, says in (
     out = branch("--test", command)
     check(f"{what} exits 2", out.returncode == 2 and says in out.stderr, out.stdout + out.stderr)
 
+# A real run (#252) had a database test go red by chance in the undone run, which turned `caught only by its own
+# tests` into `caught`: a red that would give `caught` counts only when it comes back.
+restart()
+flake = f"import os, unittest\nfrom shop import tax\n\n\nclass Flaky(unittest.TestCase):\n" + case(
+    "flaky", f"self.assertTrue(tax.rate('gb') == 0 or os.path.exists({str(TMP / 'flaked')!r}) or "
+             f"open({str(TMP / 'flaked')!r}, 'w').close())")
+commit(shop, "Tax no British order", {**FREE, "tests/test_flaky.py": flake})
+out = branch()
+check("a test red in one undone run and green in the next notices nothing",
+      out.returncode == 1 and "red once, so never counted: test_flaky" in out.stdout, out.stdout + out.stderr)
+(TMP / "flaked").unlink(missing_ok=True)
+lone = commit(shop, "Tax no Irish order (#7)", {
+    "shop/tax.py": FREE["shop/tax.py"].replace("'gb': 0", "'gb': 0, 'ie': 0"),
+    "tests/test_flaky.py": flake.replace("'gb'", "'ie'"),
+    "tests/test_ie.py": suite("Ie", case("ie", "self.assertEqual(tax.rate('ie'), 0)"))})
+commit(shop, "Move the flaky test", {"tests/test_elsewhere.py": flake.replace("'gb'", "'ie'"), "tests/test_flaky.py": ""})
+fixes.write_text(lone + "\n")
+out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST)
+check("a flaky test elsewhere leaves a fix caught only by its own tests",
+      f"{lone[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+
 restart()
 commit(shop, "Tax no British order", FREE)
 UNDONE = "grep -q gb shop/tax.py"
