@@ -12,6 +12,7 @@ The `dk:issue-flow` skill holds the shared sequence. A repo's `workflow.md` keep
 - **Customer reply**: language, form of address, headers, tone.
 - **Production data**: how one-off data fixes and backfills are delivered.
 - **Risk paths**: the section below, copied in and trimmed or extended to the repo's own paths. `dk:code-review`'s `tier` script reads it, so a repo without it never gets the small tier.
+- **Stored-row paths**: the section below, holding the repo's migrations and the code whose queries decide which stored rows a user sees (a list, a count, a notification, a report). `dk:code-review`'s `tier` script flags a change to one, and `dk-guard` denies its PR without an `Old rows:` line; a repo without the section gets neither.
 
 ## Risk paths
 
@@ -22,3 +23,8 @@ The `dk:issue-flow` skill holds the shared sequence. A repo's `workflow.md` keep
 - Mail, SMS and push: `*mail*`, `*sms*`, `*push*`, `*notif*`
 - CI and Dockerfiles: `.github/workflows/*`, `.gitlab-ci*`, `*dockerfile*`, `*compose.y*ml`
 - Lockfiles: `*.lock`, `*-lock.json`, `*-lock.yaml`, `go.sum`, `*/go.sum`
+
+## Stored-row paths
+
+- Migrations: `*migrations/*`
+- Queries behind lists, counts, notifications and reports: <the repo's own globs, each in backticks>

@@ -7,7 +7,7 @@ description: "Prove a change works by driving it in a stack you started, against
 
 **Verified** means driven in a stack you started, with the proof matched to what changed and a **control run** that shows the pre-fix behaviour. Passing gates are the floor, never the proof.
 
-This skill is the protocol. The repo's facts live in its `docs/agents/verify.md` (contents listed under [The repo's verify doc](#the-repos-verify-doc)); read it before step 1. When a repo has none, take the start command from its README or `AGENTS.md` and name each fact you had to discover in the PR, so the doc can be written from it.
+This skill is the protocol. The repo's facts live in its `docs/agents/verify.md` ([repo-doc.md](repo-doc.md) lists what one holds, for whoever writes it); read it before step 1. When a repo has none, take the start command from its README or `AGENTS.md` and name each fact you had to discover in the PR, so the doc can be written from it.
 
 Each run starts in a fresh **run directory**: `mkdir -p "$SCRATCH/<N>" && mktemp -d "$SCRATCH/<N>/verify.XXXXXX"`. Shell variables last one Bash call, so write the path it prints literally in every later command; `$RUN` below stands for it. Everything the run writes goes in `$RUN`.
 
@@ -18,7 +18,8 @@ List what the diff changes and take the matching rows; each row touched is owed 
 | Change | Proof |
 | --- | --- |
 | Handler or endpoint | unit tests, the repo's integration suite, and one request against the running API, through the UI or with the login from step 3 |
-| Migration | the stack started on a fresh database, then the migration run down and up again with the repo's migration tool, so the Down half runs |
+| Migration | the stack started on a fresh database, then the migration run down and up again with the repo's migration tool, so the Down half runs; and the migration run on a database that holds rows written before it (**History data** in the repo's verify doc): a column that classifies existing rows is filled for them, or the PR says why old rows need no value |
+| Read rule over stored rows (which rows a list, a count, a notification or a report shows) | the old rule (the control, step 4) and the new one both run on production-shaped rows (**History data** in the repo's verify doc), and the PR lists the rows that differ in either direction, or says none do |
 | UI | a browser at desktop and phone width (step 5), the flow the issue describes driven beyond the page load, console clean |
 | External service (mail, storage, push, payments) | unit tests at the service boundary, plus the handler's behaviour observed with the service absent or stubbed as the repo doc says |
 | Bug fix | a regression test seen **red** on the pre-fix state, or by mutating the fix, before its green run counts. **Where the case goes**: it joins the suite the repo's verify doc names for the area (**Suites**), as a row of its table or a story in its harness. A new test file is right when no suite covers the area, and the PR says so in one line. **No correct seam**: when every place a test can sit is shallower than the bug (a single-caller test for a bug that needs several callers, a unit test that cannot replay the chain that triggers it), the control run (step 4) on the original scenario, red then green, stands in the test's place once the report and the PR name the missing seam and why the available one falls short; with no such record, the regression test is owed |
@@ -27,7 +28,7 @@ List what the diff changes and take the matching rows; each row touched is owed 
 
 A change no row covers (docs, CI, tooling) owes what the Evidence section of the repo's `workflow.md` asks. Done when every changed area has its proof named.
 
-**Tier.** Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base directory>` the one this skill's header names and `<base>` the branch's base, both written out literally; its line starts with the tier. In the `small` tier the proof is a regression test seen red, then green, placed as the Bug fix row says, or for a visible change one screenshot at 390 × 844 (step 5) that shows it, served by the frontend alone: no rest of the stack (steps 2 and 3) and no control run (step 4) outside the Bug fix row's no-seam case, and the red run is the before. In the `small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, and one caught mutation: no stack and no control run. The `standard` and `risky` tiers owe the rows above in full.
+**Tier.** Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base directory>` the one this skill's header names and `<base>` the branch's base, both written out literally; its line starts with the tier. In the `small` tier the proof is a regression test seen red, then green, placed as the Bug fix row says, or for a visible change one screenshot at 390 × 844 (step 5) that shows it, served by the frontend alone: no rest of the stack (steps 2 and 3) and no control run (step 4) outside the Bug fix row's no-seam case, and the red run is the before. In the `small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, and one caught mutation: no stack and no control run. The `standard` and `risky` tiers owe the rows above in full. When the line ends with `old rows: <path>`, the change owes the Migration row or the Read rule over stored rows row, or both.
 
 ## 2. Start the stack
 
@@ -63,16 +64,3 @@ Each proof owed in step 1 appears in the PR's Evidence section (`dk:pr`) as a be
 ## 7. Tear down
 
 Before reporting, stop what you started: every process (its port is free again under `lsof`), your browser (`browser_close`, or the script's `browser.close()`), `dk-pg down <N>` when you started one, and `git worktree remove "$RUN/base"`. The files stay in `$RUN` with the session's scratch. Done when none of your ports listens, `git worktree list` no longer shows `$RUN/base` and, with dk-pg, `dk-pg status <N>` prints `none running`.
-
-## The repo's verify doc
-
-`docs/agents/verify.md` holds only the repo's facts; everything this skill says stays out of it:
-
-- **Stack start**: commands, required env, ports and how to move off a taken one, startup gotchas.
-- **Database**: whether the stack needs one; then its name and migration tool, and how to point the stack and the integration suite at the `dk-pg` URL.
-- **Stubs**: per external service, whether absence is enough or which stub to run, and what it must answer.
-- **Suites**: per area, the suite a new case joins and how a case is added to it (a row of its table, a story in its harness).
-- **Seeding**: the scripts or SQL for test data, and their order relative to migrations.
-- **Login**: whether the API needs one; then the seeded user and password, the login endpoint, and where the access token comes from.
-- **Endpoints**: route prefixes and the surfaces worth observing.
-- **Browser**: frontend ports, breakpoints, the package that holds Playwright when it is not the worktree root, and the harness quirks that look like bugs.
