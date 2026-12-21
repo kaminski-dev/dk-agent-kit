@@ -1684,10 +1684,10 @@ def touched_stored_row(root, base):
 
 
 def check_pr_attribution(cmd, cwd):
-    """The attribution-line rule of pr_body_words for a command the splitter cannot read: the raw text from the call on when it carries
-    --body, since a quoted body may span lines the raw words stop at, and its body files. Which here-doc feeds what
-    is not known here, so every here-doc body of the call counts when the body may come from one: stdin, a `$` in
-    --body, or a body file the raw text redirects into, which is then not read from disk."""
+    """The attribution-line rule of pr_body_words for a command the splitter cannot read: the raw text from the call
+    on when it carries --body, since a quoted body may span lines the raw words stop at, and its body files. Which
+    here-doc feeds what is not known here, so every here-doc body of the call counts when the body may come from one:
+    stdin, a `$` in --body, or a body file the raw text redirects into, which is then not read from disk."""
     raw = strip_heredocs(cmd)
     heredocs = "\n".join(line for line, expands in heredoc_lines(cmd) if expands is not None)
     for offset, words, path in raw_invocations(raw, cwd, "gh"):

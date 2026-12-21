@@ -261,7 +261,6 @@ class Scorer:
         sys.stdout.flush()
         return green
 
-
     def undone(self, name, green, touched=()):
         """Runs the worktree's tests with a fix undone: the outcome, the failing tests and the seconds."""
         run = self.run(name)
