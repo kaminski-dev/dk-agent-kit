@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""dk-testlint: fail on test lines a change adds that mock what the repo itself owns.
+
+  dk-testlint [<base>]
+
+<base> defaults to origin/pre-main when origin has a pre-main branch, else origin/main. The change is everything
+since the merge base with <base>: commits, staged, unstaged and untracked files.
+"""
+import collections
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
+
+# extensions: the test files the rule reads. pattern: what it reports; its group `specifier`, when it has one, is
+# the module mocked.
+Rule = collections.namedtuple("Rule", "name extensions pattern fix")
+RULES = [
+    Rule("own-module-mock", JS,
+         re.compile(r"\b(?:vi|jest)\.mock\(\s*(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
+         "mock at a system boundary only, and let the test run the repo's own module"),
+]
+
+
+class Failed(Exception):
+    pass
+
+
+def git(*args):
+    out = subprocess.run(["git", *args], capture_output=True)
+    if out.returncode != 0:
+        raise Failed(f"git {' '.join(args)}: {out.stderr.decode(errors='replace').strip()}")
+    return out.stdout.decode(errors="surrogateescape")
+
+
+def default_base():
+    try:
+        return "origin/pre-main" if git("ls-remote", "--heads", "origin", "pre-main").strip() else "origin/main"
+    except Failed:
+        return "origin/main"
+
+
+def is_test(path):
+    """`tier` in dk:code-review holds the same definition; the two plugins install apart."""
+    *folders, name = path.split("/")
+    stem = name.split(".")[0]
+    return (stem.startswith("test_") or stem.endswith("_test") or bool(re.search(r"\.(test|spec)\.[^.]+$", name))
+            or not {"tests", "__tests__", "e2e"}.isdisjoint(folders))
+
+
+def changed(merge_base):
+    """{path: its path at the merge base} of the files the change leaves in the working tree."""
+    fields = iter(git("diff", "--name-status", "-M", "-z", merge_base, "--").split("\0"))
+    paths = {}
+    for status in filter(None, fields):
+        old = next(fields)
+        new = next(fields) if status[0] in "RC" else old
+        if status[0] != "D":
+            paths[new] = old
+    return paths
+
+
+def added_lines(merge_base, old, new):
+    patch = git("diff", "-M", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", merge_base, "--",
+                *{old, new})
+    lines = set()
+    for start, count in re.findall(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", patch, re.M):
+        lines.update(range(int(start), int(start) + int(count or 1)))
+    return lines
+
+
+def findings(root, merge_base):
+    for path, old in sorted(changed(merge_base).items()):
+        rules = [r for r in RULES if path.endswith(r.extensions)]
+        if not rules or not is_test(path) or not (root / path).is_file():
+            continue
+        text = (root / path).read_bytes().decode(errors="replace")
+        hits = []
+        for rule in rules:
+            for m in rule.pattern.finditer(text):
+                hits.append((text.count("\n", 0, m.start()) + 1, rule))
+        added = added_lines(merge_base, old, path) if hits else set()
+        for line, rule in sorted(set(hits), key=lambda h: (h[0], h[1].name)):
+            if line in added:
+                yield f"{path}:{line}: {rule.name}: {rule.fix}"
+
+
+def main(argv):
+    try:
+        os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
+        lines = list(findings(pathlib.Path("."), git("merge-base", argv[0] if argv else default_base(), "HEAD").strip()))
+    except Failed as e:
+        print(f"dk-testlint: {e}", file=sys.stderr)
+        return 2
+    for line in lines:
+        print(line)
+    return 1 if lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
