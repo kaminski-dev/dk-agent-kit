@@ -2015,11 +2015,17 @@ def check_comment_record(cmd, agent_type):
 
 
 def comment_record_words(segs, agent_type):
-    """`dk-comment-review record`, or its script run by an interpreter, from any caller but the comment reviewer."""
+    """`dk-comment-review record`, or its script run by an interpreter or from a variable the call set, from any
+    caller but the comment reviewer."""
     if agent_type == COMMENT_REVIEWER:
         return []
+    held = {}
     for seg in segs:
         _, words = command(seg)
+        m = re.fullmatch(r"\$\{?([A-Za-z_]\w*)\}?", words[0]) if words else None
+        if m and m.group(1) in held:
+            words = [held[m.group(1)]] + words[1:]
+        held.update((name, value) for name, op, value in assignments(seg.words) if op)
         if words and INTERPRETER.fullmatch(os.path.basename(words[0])):
             words = words[1:]
             while words and words[0].startswith("-") and words[0] not in INLINE_SCRIPT:
