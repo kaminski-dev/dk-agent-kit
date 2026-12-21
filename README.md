@@ -7,7 +7,9 @@ adapted from [mattpocock/skills](https://github.com/mattpocock/skills),
 [HumanLayer](https://github.com/humanlayer/humanlayer) and
 [tstack](https://github.com/t3dotgg/tstack).
 
-Claude Code only for now. Codex and other hosts will follow.
+Claude Code only for now, in the CLI and in T3 Code, which runs the same
+`claude` binary (what holds there: **Under T3 Code** below). Codex and other
+hosts will follow.
 
 ## What is in it
 
@@ -82,7 +84,7 @@ flowchart LR
   fix --> watch
   watch -- "nothing left on the head" --> gate{"ready gate"}
   gate --> verdict(["one verdict<br/>ready, waiting or blocked"])
-  verdict --> merged["pr-wait --until merged<br/>in the background"]
+  verdict --> merged["watch to the merge<br/>pr-wait --until merged,<br/>or T3 Code's own watch"]
   merged -- "a conflict" --> rebase["rebase and push"]
   rebase --> merged
   merged -- "merged" --> after(["after-merge steps<br/>waiting tickets start"])
@@ -97,6 +99,12 @@ gate hands the PR to the maintainer with one verdict, and a condition the agent
 cannot read counts as Blocked. The session that hands the PR over then
 watches it with `pr-wait --until merged` until the merge: a conflict gets a
 rebase and a push, a merge the after-merge steps, with no one relaying either.
+Under T3 Code, which rules out Monitor for PR waits, `pr-wait` runs in the
+background up to the ready gate, and T3 Code's own `watch_pull_request` watches
+to the merge: a wake that is neither a merge nor a conflict starts `pr-wait`
+again on the current head. That watch does not wake on a base that moved over
+the PR's files without a conflict, nor on a comment from your own GitHub
+account, so answer a PR handed over there in its thread.
 A base `workflow.md` names under **No CI** skips the watcher's wait for checks
 to register. A PR that went stale while others merged gets
 `/dk:modernize`: it rebases the PR, or describes a rework or recommends
@@ -167,6 +175,17 @@ ship here. L3 runs only in auto mode, is a judgement call, and is only a
 backstop. CI is the next layer, outside the session, and skill
 text and `AGENTS.md` the last.
 
+**Under T3 Code** L1 holds as in the CLI: the hooks fire, and an ask rule, the
+guard's or the settings', still prompts in Full access (`bypassPermissions`).
+L3 runs only in a thread set to auto mode, so Full access has none. T3 Code's
+own PR and issue tools (`pull_request_create`, which pushes the branch itself,
+`pull_request_merge`, `create_issue`) and the GitHub MCP server's write tools
+are not Bash calls, so neither the guard nor the push gate reads them; the one
+hook on them is the PR-body check under **Session hooks**. No past call slipped
+past a rule that way:
+[the record of unhit shapes](.out-of-scope/unhit-guard-shapes.md) has the
+searches, and a first hit there reopens the case.
+
 ## Session hooks
 
 `dk-guard` also opens every session with a baseline of at most 15 lines:
@@ -230,7 +249,24 @@ cd ~/workspace/dk-agent-kit
 The marketplace is added from the local path, and its relative plugin
 sources load straight from this checkout: after `git pull`, `/reload-plugins`
 or a restart applies the changes, with no version bump and no
-`claude plugin update`. Client-specific settings
+`claude plugin update`. A change under `settings/` needs
+`./bootstrap.sh --apply` too, which writes it to `~/.claude/settings.json`.
+
+A hook script, a `dk-*` command, a file a `SKILL.md` points at and a permission
+rule in the settings are read on each use, so a change to one
+applies at once, in open sessions too. A running session keeps the `SKILL.md`
+texts, the skill list, the agent definitions and the hook matchers it started
+with. T3 Code runs one `claude` process per thread, so a thread picks those up
+in one of four ways:
+
+- it is a new thread, which starts a new process;
+- `/reload-plugins`, typed in the open thread;
+- its next message after a pause: T3 Code ends an idle thread's process within
+  about two minutes and starts a new one on the next message. Background work
+  keeps the old process, for up to four hours;
+- a restart of T3 Code, which ends every thread's process.
+
+Client-specific settings
 (`autoMode.environment`, for example) go in `~/.config/dk-agent-kit/private.json`;
 bootstrap merges that file last, and it never enters this repo.
 

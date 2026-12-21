@@ -70,3 +70,21 @@ The 2026-11 retro (#229, class 2) proposed a wrapper matrix in the guard's test:
 The matrix is not built: it would turn each `allow` row above into a failing case that no past command asks for. The other seven wrappers (`bash -c`, `( … )`, `$( … )`, a pipe into the command, `{ …; }`, `for`, `foreach`) gave 157 more replays that were not denied. They were not classified one by one. The ones read are rules whose answer rightly changes inside the wrapper (a `cat` that a pipe now feeds, a zsh-only name inside `bash -c`, a push after a `cd` the wrapper scopes) and commands the splitter cannot read (#192).
 
 Search: on 2026-12-03, the 118,982 calls of the 2026-12-01 extract plus 12,903 distinct Bash calls made since, 131,885 in all, with here-doc bodies left out. A `repeat <count>` at a command start, with or without `do`, is in 9 calls, each of them text inside a quoted `grep` pattern or commit message, and none gets another verdict with the `repeat` taken out. An `eval` at a command start is in 1,511 calls (1,523 matches), most of them `eval "$(scripts/verify/stack.sh …)"`; in none is the whole call allowed while its argument, read as a command, is denied or asked.
+
+### Host tools that push, open or merge a PR, or file an issue, without a Bash call (#254)
+
+The Bash guard and the push gate match Bash calls. T3 Code's own tools and the GitHub MCP server do the same work outside Bash, so a rule on the command never reads them. #254 recorded the shapes below without a guard issue of their own; a first hit opens one.
+
+The searches ran on 2026-12-21 over the 30 days before: every `tool_use` block with the tool's name among the 111,795 in the assistant records of the 3,411 transcripts under `~/.claude/projects` modified in that time, each call counted once by its id.
+
+| Call | What it passes by | Calls |
+|---|---|---|
+| `mcp__t3-code__pull_request_create` | the push gate: it pushes the branch itself | 79 |
+| `mcp__t3-code__create_issue` | the guard's rule that a `Found while working on #N` body carries a `Not folded in:` line | 5 |
+| `mcp__t3-code__pull_request_merge` | no rule, as `gh pr merge` has none either: that a merge is the maintainer's is skill text | 0 |
+| `mcp__github__push_files`, `mcp__github__create_or_update_file` | the push gate, and the deny on a push to `main` | 0 |
+| `mcp__github__merge_pull_request` | no rule, as `gh pr merge` has none either: that a merge is the maintainer's is skill text | 0 |
+
+- **`pull_request_create`**: 77 of the 79 calls followed a `git push` in the same session, which ran the gate. Of the other two, one followed a `dk-gate` run by hand and one was in a repo without a gate. A hit is a create that pushes a commit no gate ran on. The call does pass one hook, `pr-attribution`, which reads its body.
+- **`create_issue`**: 4 of the 5 bodies opened with `Found while working on #N`, and all 4 carried the `Not folded in:` line. A hit is one without it.
+- **The other four**: no call at all. A hit is any call that merges without the maintainer's word, or that writes to `main` or past a gate.

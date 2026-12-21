@@ -71,7 +71,7 @@ For a change the customer never sees (toolchain, CI, internal refactor), the PR 
 
 **Comments.** Read [comments.md](comments.md) before your first post, thread reply or correction of a posted comment.
 
-**Watch the PR.** The session that opened the PR reads [watch.md](watch.md) before it starts the watcher: what each `pr-wait` line asks, when to restart it, and the watch to the merge.
+**Watch the PR.** The session that opened the PR reads [watch.md](watch.md) before it starts the watcher, T3 Code's `watch_pull_request` included: which wait runs where, what each `pr-wait` line asks, when to restart it, and the watch to the merge.
 
 **Review bot.** The session watching the PR, once the watcher prints the review bot's verdict or on a batch PR into `main`, reads [review-bot.md](review-bot.md): fetching the bot's findings and working its rounds.
 

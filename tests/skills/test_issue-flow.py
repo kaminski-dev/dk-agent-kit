@@ -26,7 +26,7 @@ for heading, name, reader in (
     (r"\*\*Fan-out\.\*\*", "fan-out", r"orchestrator running agents in parallel.*before its first `git worktree add`"),
     (r"\*\*Otherwise file it\.\*\*", "filing", r"session whose finding fails a test, that nears compaction.*report names a follow-up or deferred item.*first"),
     (r"\*\*Comments\.\*\*", "comments", r"before your first post, thread reply or correction"),
-    (r"\*\*Watch the PR\.\*\*", "watch", r"session that opened the PR.*before it starts the watcher"),
+    (r"\*\*Watch the PR\.\*\*", "watch", r"session that opened the PR.*before it starts the watcher, T3 Code's `watch_pull_request` included"),
     (r"\*\*Review bot\.\*\*", "review-bot", r"session watching the PR, once the watcher prints the review bot's verdict"),
     (r"\*\*Ready gate\.\*\*", "ready-gate", r"session that hands the PR to the maintainer"),
     (r"The session whose watch printed `merged`", "after-merge", r"batch PR's review findings, declines an issue or removes a worktree"),
@@ -249,6 +249,27 @@ for what, pattern in (
 ):
     if not re.search(pattern, merge_watch, re.S):
         errors.append(f"skills/issue-flow: step 6's **Watch to the merge.** paragraph does not name {what}")
+# T3 Code rules out Monitor for PR waits and has a PR watch of its own, so the text must say which wait runs where (#253).
+for where, text, what, pattern in (
+    ("Watch the PR.", watch, "the wait up to ready under T3 Code, in the background and marked",
+     r"T3 Code[^.]*`watch_pull_request`[^.]*`run_in_background`[^.]*`t3_background_wait`"),
+    ("Watch the PR.", watch, "why T3 Code's watch never stands in for the ready read", r"T3 Code's[^.]*watch[^.]*no `ready on <sha>`"),
+    ("Watch to the merge.", merge_watch, "T3 Code's watch in place of the until-merged watcher",
+     r"T3 Code[^.]*`watch_pull_request` with `until: \"merged\"`[^.]*in place of"),
+    ("Watch to the merge.", merge_watch, "what a T3 Code wake on a merge or close asks", r"^- a merge or a close: .*`merged`"),
+    ("Watch to the merge.", merge_watch, "what a T3 Code wake on a conflict asks", r"^- a conflict or a required rebase: .*`merge state is DIRTY`.*`pr-wait` up to ready.*new head"),
+    ("Watch to the merge.", merge_watch, "what every other T3 Code wake asks", r"^- anything else.*`pr-wait` up to ready.*current head"),
+    ("Watch to the merge.", merge_watch, "that the watch outlives the handoff, whatever T3 Code's wakes ask",
+     r"keep the watch on through every handoff[^.]*`unwatch_pull_request`"),
+    ("Watch to the merge.", merge_watch, "how to read a wake once pr-wait's state is gone",
+     r"^- anything else.*6 hours[^.]*`authorAssociation`"),
+    ("Watch to the merge.", merge_watch, "the two events T3 Code's watch does not report",
+     r"wake nothing under T3 Code's watch: a base that moves over the PR's files[^.]*gh account you work under"),
+):
+    if not re.search(pattern, text, re.M):
+        errors.append(f"skills/issue-flow: step 6's **{where}** paragraph does not name {what}")
+if "watch_pull_request" in ref["ready-gate"]:
+    errors.append("skills/issue-flow/ready-gate.md: T3 Code's watch must not stand in for pr-wait's ready read (#253)")
 # A subagent's watcher would hold the PR's lock past its run, so the orchestrator's could not start (#176).
 if not re.search(r"watch to the merge \(\[watch\.md\]\(watch\.md\)\)[^.]*subagent leaves it to its orchestrator", ref["ready-gate"]):
     errors.append("skills/issue-flow/ready-gate.md: the gate's last line must leave a subagent's watch to the merge "
