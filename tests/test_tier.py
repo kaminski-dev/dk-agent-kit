@@ -279,9 +279,11 @@ check("two stored-row paths, untracked: the flag names the first", out.endswith(
 
 # What counts as a test file: on the line, in --help, and for a script that imports the definition.
 TESTS = ("store/bookings_test.go", "test_ledger.py", "app/test_ledger.py", "web/list.test.tsx", "web/list.spec.ts",
-         "tests/helpers/seed.sql", "api/tests/seed.go", "web/__tests__/list.tsx", "e2e/booking.ts", "web/e2e/book.ts")
-CODE = ("src/contest.py", "src/latest_tests.go", "web/test.ts", "web/spec.ts", "web/list.tests.ts", "src/testdata/a.json",
-        "test/seed.go", "src/attest_ledger.py", "docs/e2e.md", "src/bookings_testing.go")
+         "tests/helpers/seed.sql", "api/tests/seed.go", "web/__tests__/list.tsx", "e2e/booking.ts", "web/e2e/book.ts",
+         "testdata/a.json", "src/testdata/deep/a.golden", "web/list.snap", "web/list.test.tsx.snap")
+CODE = ("src/contest.py", "src/latest_tests.go", "web/test.ts", "web/spec.ts", "web/list.tests.ts", "src/testdata.json",
+        "src/mytestdata/a.json", "web/snap.ts", "web/list.snap.ts", "test/seed.go", "src/attest_ledger.py", "docs/e2e.md",
+        "src/bookings_testing.go")
 d = repo()
 for path in TESTS + CODE:
     write(d, path, 1)
@@ -290,7 +292,8 @@ code, out, err = tier(d, "base")
 check("each test name and directory counts, and none that only looks like one",
       out.endswith(f"; tests +{len(TESTS)} in {len(TESTS)} new files, code +{len(CODE)}"), out + err)
 code, out, err = tier(d, "--help")
-for word in ("`_test`", "`test_`", "`.test.`", "`.spec.`", "`tests`", "`__tests__`", "`e2e`", "SourceFileLoader"):
+for word in ("`_test`", "`test_`", "`.test.`", "`.spec.`", "`tests`", "`__tests__`", "`e2e`", "`testdata`", "`.snap`",
+             "SourceFileLoader"):
     check(f"--help documents the test-file definition: {word}", word in out + err, out + err)
 loader = importlib.machinery.SourceFileLoader("tier", str(TIER))
 imported = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", loader))

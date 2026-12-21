@@ -179,7 +179,8 @@ commit(d)
 expect("a moved file: only the line it gained", d, ["web/b.test.ts:22: own-module-mock"])
 
 # Every shape of a test file's name, and of the call.
-SHAPES = ["web/a.spec.js", "web/__tests__/a.jsx", "e2e/a.mts", "tests/web/setup.ts", "web/test_a.cjs", "web/a_test.tsx"]
+SHAPES = ["web/a.spec.js", "web/__tests__/a.jsx", "e2e/a.mts", "tests/web/setup.ts", "web/test_a.cjs", "web/a_test.tsx",
+          "web/testdata/a.ts"]
 d = repo()
 write(d, {path: MOCK for path in SHAPES})
 commit(d)
@@ -275,9 +276,10 @@ def load(path):
 
 
 mine, tiers = load(CMD).is_test_file, load(TIER).is_test_file
-TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json"]
+TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json",
+         "a/testdata/book.json", "web/list.snap"]
 OTHERS = ["web/latest.ts", "web/contest.ts", "web/test.ts", "web/a.test.snap.ts", "web/a.tests.ts", "test/a.ts",
-          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests"]
+          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests", "testdata"]
 apart = [path for path in TESTS + OTHERS if mine(path) != tiers(path)]
 check("the test files are those `tier` counts", not apart, apart)
 check("and the paths compared hold both kinds", all(map(mine, TESTS)) and not any(map(mine, OTHERS)),

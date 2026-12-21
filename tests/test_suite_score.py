@@ -223,6 +223,16 @@ logs = [set((TMP / "deleted" / f"{run}.log").read_text().split()) & {"test_cart.
         if out.returncode == 1 else out.stderr for run in ("first-run", "undone")]
 check("undoing a change brings back a source file it deleted, not a test", logs == [set(), {"stock.py"}], logs)
 
+# A fixture is part of the test: were it undone too, a test would go red though the code's part changed nothing it sees.
+restart()
+commit(shop, "Label the cart from a list", {
+    "shop/unused.py": "def label():\n    return 'list'\n", "shop/testdata/labels.txt": "cart\n", "shop/label.snap": "cart\n",
+    "tests/test_labels.py": "import pathlib, unittest\n\n\nclass Labels(unittest.TestCase):\n" + case(
+        "reads", "[pathlib.Path('shop', p).read_text() for p in ('testdata/labels.txt', 'label.snap')]")})
+out = branch()
+check("a fixture under testdata/ and a snapshot stay when the change is undone",
+      out.returncode == 1 and "\nnot caught" in out.stdout, out.stdout + out.stderr)
+
 restart()
 out = branch()
 check("a branch that changes nothing but tests exits 2", out.returncode == 2 and "nothing to undo" in out.stderr,
