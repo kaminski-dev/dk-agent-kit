@@ -1,0 +1,448 @@
+#!/usr/bin/env python3
+"""Undoes the production part of a fix in a throwaway worktree and reports which tests go red.
+
+    python3 -I suite-score branch <base> --test '<command>' [options]
+    python3 -I suite-score propose <range>
+    python3 -I suite-score corpus <fixes file> --test '<command>' [--ref <ref>] [options]
+
+branch keeps the tests of the current change, everything since the merge base with <base>, uncommitted and untracked
+files included, and restores its other paths from that merge base. Its last line is `caught: …` or `does not build: …`,
+both exit 0, or `not caught: …`, exit 1: no test notices the change. `no result: …` exits 2.
+
+propose prints the commits of a git range, such as v1.0..origin/main, that touch both test and other files and name an
+issue (#12): a first list of fixes, newest first, merges left out.
+
+<fixes file> lists the fix commits, one a line (`-` reads stdin); text after a commit and lines starting with `#` are
+ignored. The ref defaults to the branch's base: origin/pre-main when origin has one, else origin/main. Every commit
+gets one outcome, and the counts end the output:
+
+    caught                        a test fails
+    caught only by its own tests  every failing test lives in a file the fix commit touched
+    not caught                    everything passes
+    does not build                no test fails, but tests cannot compile or load against the undone code
+    no mutant                     the fix's reverse patch does not apply at the ref
+    no result                     the run timed out, or went red and named no test this command can read
+
+Options:
+
+    --setup '<command>'   run before the tests in every worktree, e.g. the install; one that fails only with the fix
+                          undone counts as `does not build`
+    --fail-line <regex>   for a runner this command does not know: a line it matches names a failing test, in the
+                          group `test` or else the first group, and optionally its file, in the group `file`
+    --timeout <seconds>   the bound of each run of the setup or the tests (default 1800)
+    --out <directory>     where results.json and each run's log go, outside the checkout (default: a new temp directory)
+
+Both commands run under `sh` at the worktree's root, with the caller's environment. The failing tests are read from
+the output of go test, Vitest, bun test and Python's unittest.
+
+The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices
+nothing, so it never counts; a first run that is red and names no test, or has tests that do not build, ends the
+command with exit 2. A test can also go red by chance: a run that would give `caught` is repeated in the same worktree,
+and only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
+set whatever makes it fail there.
+
+Undoing a fix is what `git revert` does, for the paths that are no tests. What a test file is, dk:code-review's `tier`
+defines. The checkout, its index and its branches are never touched: each run has a detached worktree in the temp
+directory, one at a time, removed when it ends, on a failure or a signal too. results.json is written after every
+commit and names its failing tests with their files.
+"""
+import argparse
+import collections
+import contextlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True  # importing tier leaves nothing beside it
+_loader = importlib.machinery.SourceFileLoader(
+    "tier", str(pathlib.Path(__file__).resolve().parent.parent / "code-review" / "tier"))
+tier = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", _loader))
+_loader.exec_module(tier)
+
+CAUGHT, OWN, NOT_CAUGHT = "caught", "caught only by its own tests", "not caught"
+NO_BUILD, NO_MUTANT, NO_RESULT = "does not build", "no mutant", "no result"
+OUTCOMES = [CAUGHT, OWN, NOT_CAUGHT, NO_BUILD, NO_MUTANT, NO_RESULT]
+
+Failure = collections.namedtuple("Failure", "test files")  # files: where a test of that name lives, repo-relative
+Run = collections.namedtuple("Run", "code failing unbuilt seconds setup_failed")  # code None: timed out
+
+
+def stop(message):
+    print(f"suite-score: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def git(*args, cwd=None, data=None, check=True):
+    out = subprocess.run(["git", *args], cwd=cwd, input=data, capture_output=True)
+    if check and out.returncode != 0:
+        stop(f"git {' '.join(args)}: {out.stderr.decode(errors='replace').strip()}")
+    return out
+
+
+def lines(out):
+    return [p for p in out.stdout.decode(errors="surrogateescape").split("\0") if p]
+
+
+def resolve(ref):
+    out = git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", check=False)
+    return out.stdout.decode().strip() or None
+
+
+# --- the runners' output
+
+class Reader:
+    """Reads a run's output: the failing tests, and the test files or packages that did not compile or load."""
+
+    def __init__(self, tree, fail_line):
+        self.tree, self.fail_line = tree, fail_line
+        self.paths = [p for p in lines(git("ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=tree))
+                      if (tree / p).is_file()]
+
+    def ending(self, path):
+        """The repo's paths a runner may mean by `path`, which it names from its own directory."""
+        return tuple(p for p in self.paths if p == path or p.endswith("/" + path))
+
+    def go_files(self, package, test):
+        declares = re.compile(rf"^func {re.escape(test)}\(", re.M)
+        dirs = {str(pathlib.PurePosixPath(p).parent) for p in self.paths if p.endswith("_test.go")}
+        dirs = {d for d in dirs if d == "." or f"/{package}".endswith("/" + d)}
+        deepest = max(dirs, key=len, default=None)
+        return tuple(p for p in self.paths if p.endswith("_test.go") and str(pathlib.PurePosixPath(p).parent) == deepest
+                     and declares.search((self.tree / p).read_text(errors="replace")))
+
+    def module_files(self, dotted):
+        parts = dotted.split(".")
+        for end in range(len(parts), 0, -1):
+            found = self.ending("/".join(parts[:end]) + ".py")
+            if found:
+                return found
+        return ()
+
+    def read(self, output):
+        failing, unbuilt = {}, []
+        go_tests, hanging, bun_file, vitest_root = [], False, "", None
+
+        def fails(test, files):
+            failing.setdefault((test, files), Failure(test, files))
+
+        for line in re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines():
+            if self.fail_line and (m := self.fail_line.search(line)):
+                named = m.groupdict()
+                fails(named.get("test") or (m.group(1) if m.re.groups else m.group(0)),
+                      self.ending(named["file"]) if named.get("file") else ())
+            # go test: the names come first, then their package's line.
+            elif m := re.match(r"--- FAIL: (\S+) \(", line):
+                go_tests.append(m.group(1))
+            elif line == "running tests:":  # its own timeout names the tests that hang
+                hanging = True
+            elif hanging and (m := re.match(r"\t([^\s/]+)\S* \(", line)):
+                go_tests.append(m.group(1))
+            elif m := re.match(r"FAIL\t(\S+) \[(?:build|setup) failed\]", line):
+                unbuilt.append(m.group(1))
+            elif m := re.match(r"(ok  |FAIL)\t(\S+)\t", line):
+                package, tests = m.group(2), dict.fromkeys(go_tests)
+                if m.group(1) == "FAIL":
+                    for test in tests:
+                        fails(f"{package} {test}", self.go_files(package, test))
+                    if not tests:  # a panic outside a test's own goroutine, or in TestMain
+                        fails(package, ())
+                go_tests, hanging = [], False
+            # Vitest: ` FAIL  <file> > <test>`, or ` FAIL  <file> [ <file> ]` for a file that did not load.
+            elif m := re.match(r"\s*RUN\s+v\S+\s+(/.*\S)", line):
+                vitest_root = pathlib.Path(m.group(1))
+            elif m := re.match(r"\s*FAIL\s+(?:.*?\s)?(\S+\.[cm]?[jt]sx?)(?: > (.+?)| \[ .+ \])\s*$", line):
+                path, test = m.groups()
+                files = self.ending(path)
+                if vitest_root and (vitest_root / path).is_relative_to(self.tree):
+                    files = (os.path.normpath((vitest_root / path).relative_to(self.tree)),)
+                if test:
+                    fails(f"{path} > {test}", files)
+                else:
+                    unbuilt.append(path)
+            # bun test: a file's own line, then its results.
+            elif m := re.match(r"(\S.*\.[cm]?[jt]sx?):$", line):
+                bun_file = m.group(1)
+            elif m := re.match(r"\(fail\) (.+?)(?: \[[\d.]+ ?[mµ]?s\])?$", line):
+                fails(f"{bun_file} > {m.group(1)}", self.ending(bun_file))
+            elif line.startswith("# Unhandled error between tests"):
+                unbuilt.append(bun_file)
+            # unittest: `FAIL: test_x (tests.test_app.App.test_x)`.
+            elif m := re.match(r"(?:FAIL|ERROR): (\S+) \((\S+)\)", line):
+                if "_FailedTest" in m.group(2):
+                    unbuilt.append(m.group(1))
+                else:
+                    fails(f"{m.group(1)} ({m.group(2)})", self.module_files(m.group(2)))
+        return list(failing.values()), unbuilt
+
+
+# --- one run in a throwaway worktree
+
+class Scorer:
+    def __init__(self, args, out, temp):
+        self.args, self.out, self.tree = args, out, temp / "tree"
+
+    @contextlib.contextmanager
+    def worktree(self, commit):
+        """A detached worktree at the commit. It has the same path every time, so a build cache keyed on it hits."""
+        try:
+            git("-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", str(self.tree), commit)
+            yield self.tree
+        finally:
+            git("worktree", "remove", "--force", str(self.tree), check=False)
+            if self.tree.exists():
+                shutil.rmtree(self.tree, ignore_errors=True)
+                git("worktree", "remove", "--force", str(self.tree), check=False)
+
+    def overlay(self, root, paths):
+        """Gives the worktree the checkout's version of these paths, deletions included."""
+        for path in paths:
+            source, target = root / path, self.tree / path
+            if target.is_symlink() or target.is_file():
+                target.unlink()
+            if source.is_symlink() or source.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target, follow_symlinks=False)
+
+    def shell(self, command, log):
+        """The command's exit code, None when it hit the timeout. Whatever it left running ends with it."""
+        child = subprocess.Popen(["sh", "-c", command], cwd=self.tree, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            return child.wait(self.args.timeout)
+        except subprocess.TimeoutExpired:
+            return None
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+
+    def run(self, name, setup=True):
+        """Runs the setup and the tests in the worktree, their output in <name>.log."""
+        began, setup_failed = time.monotonic(), False
+        path = self.out / f"{name}.log"
+        with open(path, "wb") as log:
+            code = self.shell(self.args.setup, log) if self.args.setup and setup else 0
+            if code:
+                setup_failed = True
+            elif code == 0:
+                start = log.tell()
+                code = self.shell(self.args.test, log)
+        failing, unbuilt = [], []
+        if code is not None and not setup_failed:
+            with open(path, "rb") as log:
+                log.seek(start)
+                failing, unbuilt = Reader(self.tree, self.args.fail_line).read(log.read().decode(errors="replace"))
+        return Run(code, failing, unbuilt, round(time.monotonic() - began, 1), setup_failed)
+
+    def first(self, name, where):
+        """The run before anything is undone: the tests red in it never count."""
+        green = self.run(name)
+        log = self.out / f"{name}.log"
+        if green.code is None:
+            stop(f"the run {where} did not finish in {self.args.timeout} s, with nothing undone yet; see {log}")
+        if green.setup_failed:
+            stop(f"the setup failed {where}, with nothing undone yet; see {log}")
+        if green.unbuilt:
+            stop(f"tests do not build {where}, with nothing undone yet: {', '.join(green.unbuilt)}; see {log}")
+        if green.code and not green.failing:
+            stop(f"the test command is red {where}, with nothing undone yet, and names no failing test; see {log}")
+        print(f"first run {where}, nothing undone: {green.seconds} s")
+        for failure in green.failing:
+            print(f"    red already, so never counted: {failure.test}")
+        sys.stdout.flush()
+        return green
+
+
+    def undone(self, name, green, touched=()):
+        """Runs the worktree's tests with a fix undone: the outcome, the failing tests and the seconds."""
+        run = self.run(name)
+        outcome, failing = judge(green, run, touched)
+        if outcome != CAUGHT:
+            return outcome, failing, run.seconds
+        again = self.run(f"{name}-again", setup=False)
+        first, second = {f.test for f in run.failing}, {f.test for f in again.failing}
+        for test in sorted({f.test for f in failing} - second) if again.code is not None else ():
+            print(f"    red once, so never counted: {test}")
+        outcome, failing = judge(green, again._replace(failing=[f for f in again.failing if f.test in first]), touched)
+        return outcome, failing, round(run.seconds + again.seconds, 1)
+
+
+def judge(green, run, touched=()):
+    """The outcome of a run with a fix undone, and the tests that failed because of it. `touched` holds the files
+    whose tests are the fix's own."""
+    known = {f.test for f in green.failing}
+    failing = [f for f in run.failing if f.test not in known]
+    if run.code is None:
+        return NO_RESULT, []
+    if failing:
+        own = all(set(f.files) & set(touched) for f in failing)
+        return (OWN if own else CAUGHT), failing
+    if run.unbuilt or run.setup_failed:
+        return NO_BUILD, []
+    return (NOT_CAUGHT if run.code == 0 or run.failing else NO_RESULT), []
+
+
+# --- branch mode
+
+def branch(args, scorer, root):
+    if resolve(args.base) is None:
+        stop(f"{args.base} does not resolve to a commit")
+    base = git("merge-base", args.base, "HEAD").stdout.decode().strip()
+    changed = sorted(tier.changes(root, base))
+    tests = [p for p in changed if tier.is_test_file(p)]
+    if tests == changed:
+        stop(f"nothing to undo: the change since {base[:9]} touches no path but tests")
+    with scorer.worktree(base):
+        scorer.overlay(root, changed)
+        green = scorer.first("first-run", "with the change")
+    with scorer.worktree(base):
+        scorer.overlay(root, tests)
+        outcome, failing, seconds = scorer.undone("undone", green)
+    print(f"run with the change undone, back to {base[:9]}: {seconds} s")
+    for failure in failing:
+        print(f"    {failure.test}" + (f"  [{', '.join(failure.files)}]" if failure.files else ""))
+    print({CAUGHT: f"caught: {len(failing)} failing only with the change undone",
+           NO_BUILD: "does not build: tests cannot compile or load without the change",
+           NOT_CAUGHT: "not caught: no test notices the change",
+           NO_RESULT: "no result: the run timed out, or went red and named no test"}[outcome]
+          + f"; {scorer.out / 'undone.log'}")
+    return {NOT_CAUGHT: 1, NO_RESULT: 2}.get(outcome, 0)
+
+
+# --- a corpus from history, and corpus mode
+
+def propose(revisions):
+    log = git("log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=%x01%H%x02%s%x02%B%x02",
+              revisions, "--").stdout.decode(errors="replace")
+    for record in log.split("\x01")[1:]:
+        commit, subject, message, names = record.split("\x02", 3)
+        paths = [p for p in names.strip("\n\0").split("\0") if p]
+        if len({tier.is_test_file(p) for p in paths}) == 2 and re.search(r"(?<![\w&/])#\d+\b", message):
+            print(commit, subject)
+    return 0
+
+
+def touched_by(commit):
+    """The paths the commit changed against its first parent; none for a root commit."""
+    if resolve(f"{commit}^") is None:
+        return []
+    return lines(git("diff-tree", "-r", "--no-renames", "--name-only", "-z", f"{commit}^", commit))
+
+
+def undo(commit, tree):
+    """Undoes the commit's paths that are no tests in the worktree; False when they do not come off there."""
+    paths = [p for p in touched_by(commit) if not tier.is_test_file(p)]
+    if not paths:
+        return False
+    patch = git("diff-tree", "-r", "-p", "--no-renames", "--binary", "--full-index", f"{commit}^", commit, "--",
+                *(f":(literal,top){p}" for p in paths)).stdout
+    if git("apply", "-R", "--3way", "-", cwd=tree, data=patch, check=False).returncode != 0:
+        return False
+    return git("diff", "--quiet", "HEAD", cwd=tree, check=False).returncode != 0
+
+
+def touched_at(commit, ref):
+    """The files the commit touched, under the names they have at the ref."""
+    moved = lines(git("diff-tree", "-r", "-M", "--diff-filter=R", "--name-status", "-z", commit, ref))
+    moved = dict(zip(moved[1::3], moved[2::3]))
+    return {moved.get(p, p) for p in touched_by(commit)}
+
+
+def corpus(args, scorer):
+    text = sys.stdin.read() if args.fixes == "-" else pathlib.Path(args.fixes).read_text()
+    names = [line.split()[0] for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    commits = [resolve(name) or stop(f"{name} does not resolve to a commit") for name in names]
+    if not commits:
+        stop(f"{args.fixes} lists no commits")
+    ref = args.ref or tier.default_base()
+    ref = resolve(ref) or stop(f"{ref} does not resolve to a commit")
+    with scorer.worktree(ref):
+        green = scorer.first("first-run", f"at {ref[:9]}")
+    results = []
+    for commit in dict.fromkeys(commits):
+        with scorer.worktree(ref) as tree:
+            outcome, failing, seconds = (scorer.undone(commit[:12], green, touched_at(commit, ref))
+                                         if undo(commit, tree) else (NO_MUTANT, [], 0))
+        subject = git("show", "-s", "--format=%s", commit).stdout.decode(errors="replace").strip()
+        results.append({"commit": commit, "subject": subject, "outcome": outcome,
+                        "failing": [{"test": f.test, "files": list(f.files)} for f in failing],
+                        "seconds": seconds})
+        (scorer.out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+        tests = f" ({len(failing)} failing)" if failing else ""
+        print(f"{commit[:9]}  {outcome}{tests}  {seconds} s  {subject}", flush=True)
+    counts = collections.Counter(r["outcome"] for r in results)
+    width = len(str(len(results)))
+    print(f"\n{len(results)} fixes at {ref[:9]}:")
+    for outcome in OUTCOMES:
+        print(f"{counts[outcome]:{width}}  {outcome}")
+    print(f"results: {scorer.out / 'results.json'}")
+    return 0
+
+
+# --- the command line
+
+def pattern(text):
+    try:
+        return re.compile(text)
+    except re.error as e:
+        raise argparse.ArgumentTypeError(f"not a regex: {e}")
+
+
+def parse(argv):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     usage=argparse.SUPPRESS, add_help=True)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    runs = argparse.ArgumentParser(add_help=False)
+    runs.add_argument("--test", required=True)
+    runs.add_argument("--setup")
+    runs.add_argument("--fail-line", type=pattern)
+    runs.add_argument("--timeout", type=float, default=1800)
+    runs.add_argument("--out", type=pathlib.Path)
+    mode = modes.add_parser("branch", parents=[runs])
+    mode.add_argument("base")
+    mode = modes.add_parser("propose")
+    mode.add_argument("range")
+    mode = modes.add_parser("corpus", parents=[runs])
+    mode.add_argument("fixes")
+    mode.add_argument("--ref")
+    return parser.parse_args(argv)
+
+
+def main(argv):
+    args = parse(argv)
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # a git hook sets them, for its own checkout
+        os.environ.pop(name, None)
+    if args.mode == "propose":
+        return propose(args.range)
+    if getattr(args, "fixes", "-") != "-":
+        args.fixes = os.path.abspath(args.fixes)
+    root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
+    out = (args.out or pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score-out."))).resolve()
+    if out.is_relative_to(root):
+        stop(f"--out {out} lies in the checkout, which this command leaves alone")
+    out.mkdir(parents=True, exist_ok=True)
+    os.chdir(root)
+    for name in ("SIGTERM", "SIGHUP"):  # so the worktree goes on a kill too
+        signal.signal(getattr(signal, name), lambda number, _: sys.exit(128 + number))
+    temp = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score.")).resolve()
+    try:
+        scorer = Scorer(args, out, temp)
+        return branch(args, scorer, root) if args.mode == "branch" else corpus(args, scorer)
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except OSError as error:  # exit 1 says that no test notices the change
+        stop(error)

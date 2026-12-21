@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Runs dk:suite-score's `suite-score` command against fixture repos: each outcome of a corpus run, the JSON it writes,
+the corpus it proposes from history, branch mode's exit codes, the test runners it reads, and that the caller's
+checkout, index, branches and worktrees are as they were after every run, a killed one included.
+
+The fixture suites run under Python's own unittest, so no check needs a package; the Go one skips without `go`.
+"""
+import json
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCORE = ROOT / "plugins" / "dk" / "skills" / "suite-score" / "suite-score"
+UNITTEST = f"{sys.executable} -m unittest discover -s tests -t ."
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score-test-")).resolve()
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
+    if not ok:
+        failures.append(name)
+
+
+def sh(cwd, *args):
+    out = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"FAIL setup: {' '.join(args)}: {out.stderr}")
+    return out.stdout.strip()
+
+
+def write(d, files):
+    for path, text in files.items():
+        p = d / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+
+def commit(d, message, files):
+    write(d, files)
+    sh(d, "git", "add", "-A")
+    sh(d, "git", "commit", "-qm", message)
+    return sh(d, "git", "rev-parse", "HEAD")
+
+
+def repo(files):
+    """A repo whose branch `main` holds the files."""
+    d = pathlib.Path(tempfile.mkdtemp(dir=TMP))
+    sh(d, "git", "init", "-q", "-b", "main")
+    sh(d, "git", "config", "user.email", "t@example.com")
+    sh(d, "git", "config", "user.name", "t")
+    commit(d, "Start", files)
+    return d
+
+
+def state(d):
+    """All a run may not change in the caller's checkout."""
+    return {what: sh(d, "git", *args) for what, args in {
+        "status": ("status", "--porcelain", "--ignored"), "HEAD": ("rev-parse", "HEAD"),
+        "branch": ("branch", "-av"), "index": ("ls-files", "-s"), "worktrees": ("worktree", "list")}.items()}
+
+
+def score(d, *args, cwd=None):
+    """Runs the command in the repo and checks it left the checkout as it was."""
+    before = state(d)
+    out = subprocess.run([sys.executable, "-I", str(SCORE), *args], cwd=cwd or d, capture_output=True, text=True,
+                         env={**os.environ, "TMPDIR": str(TMP)})
+    after = state(d)
+    check(f"checkout untouched by {args[0]} in {d.name}", before == after, f"{before} became {after}")
+    return out
+
+
+def suite(name, body):
+    """A test module of one case; `body` is the case's methods."""
+    return f"import unittest\nfrom shop import cart, tax\n\n\nclass {name}(unittest.TestCase):\n{body}"
+
+
+def case(name, line):
+    return f"    def test_{name}(self):\n        {line}\n"
+
+
+CART = "def total(prices):\n    return sum(prices)\n"
+TAX = "def rate(country):\n    return 21\n"
+shop = repo({
+    ".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "",
+    "shop/cart.py": CART, "shop/tax.py": TAX, "shop/unused.py": "def label():\n    return 'cart'\n",
+    "shop/stock.py": "LEFT = 1\n",
+    "tests/test_cart.py": suite("Cart", case("adds", "self.assertEqual(cart.total([1, 2]), 3)")),
+    "tests/test_tax.py": suite("Tax", case("nl", "self.assertEqual(tax.rate('nl'), 21)")),
+})
+own = commit(shop, "Tax a German order at 19 (#1)", {
+    "shop/tax.py": "def rate(country):\n    return {'de': 19}.get(country, 21)\n",
+    "tests/test_tax.py": suite("Tax", case("nl", "self.assertEqual(tax.rate('nl'), 21)")
+                               + case("de", "self.assertEqual(tax.rate('de'), 19)")),
+})
+both = commit(shop, "Leave a missing price out of the total (#2)", {
+    "shop/cart.py": "def total(prices):\n    return sum(p for p in prices if p is not None)\n",
+    "tests/test_cart.py": suite("Cart", case("adds", "self.assertEqual(cart.total([1, 2]), 3)")
+                                + case("missing", "self.assertEqual(cart.total([1, None]), 1)")),
+})
+commit(shop, "Test a checkout", {
+    "tests/test_checkout.py": suite("Checkout", case("skips_missing", "self.assertEqual(cart.total([None]), 0)"))})
+dead = commit(shop, "Fix the label nothing shows (#3)", {
+    "shop/unused.py": "def label():\n    return 'Cart'\n",
+    "tests/test_label.py": suite("Label", case("exists", "self.assertTrue(cart)"))})
+gone = commit(shop, "Keep two in stock (#4)", {"shop/stock.py": "LEFT = 2\n", "tests/test_stock.py": "LEFT = 2\n"})
+commit(shop, "Count the stock elsewhere", {"shop/stock.py": "from shop.tax import rate as LEFT\n"})
+symbol = commit(shop, "Round a price (#5)", {
+    "shop/money.py": "def rounded(price):\n    return round(price, 2)\n",
+    "tests/test_money.py": "import unittest\nfrom shop.money import rounded\n\n\nclass Money(unittest.TestCase):\n"
+                           + case("rounds", "self.assertEqual(rounded(1.234), 1.23)")})
+fixes = TMP / "fixes.txt"
+fixes.write_text("# the corpus\n" + "".join(f"{sha} a subject\n" for sha in (own, both, dead, gone, symbol)))
+
+out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST, "--out", str(TMP / "shop-out"))
+check("a corpus run exits 0", out.returncode == 0, out.stdout + out.stderr)
+try:
+    results = {r["commit"]: r for r in json.loads((TMP / "shop-out" / "results.json").read_text())}
+except OSError as e:
+    results = {}
+    check("a corpus run writes its results as JSON", False, e)
+for name, sha, outcome, failing in (
+    ("a fix only its own test notices", own, "caught only by its own tests", ["test_de"]),
+    ("a fix a second test notices too", both, "caught", ["test_missing", "test_skips_missing"]),
+    ("a fix to dead code", dead, "not caught", []),
+    ("a fix that no longer applies", gone, "no mutant", []),
+    ("a fix whose test imports what it added", symbol, "does not build", []),
+):
+    got = results.get(sha, {})
+    names = sorted(f["test"].split(" ")[0] for f in got.get("failing", []))
+    check(f"{name}: {outcome}", (got.get("outcome"), names) == (outcome, failing), got)
+check("a failing test is named with its file",
+      [f["files"] for f in results.get(own, {}).get("failing", [])] == [["tests/test_tax.py"]], results.get(own))
+check("the counts per outcome are printed", all(f"{n}  {o}\n" in out.stdout for o, n in (
+    ("caught", 1), ("caught only by its own tests", 1), ("not caught", 1), ("does not build", 1), ("no mutant", 1))),
+      out.stdout)
+
+# A test file moved since the fix still holds the fix's own tests.
+sh(shop, "git", "mv", "tests/test_tax.py", "tests/test_rates.py")
+commit(shop, "Rename the tax tests", {})
+fixes.write_text(own + "\n")
+out = score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST)
+check("a fix whose test file was renamed since is still caught only by its own tests",
+      f"{own[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+
+# A neighbouring line changed since: git reverts such a fix, and a plain reverse patch would not apply.
+drift = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": "",
+              "shop/tax.py": "".join(f"R{i} = {i}\n" for i in range(9))})
+fix = commit(drift, "Raise the rate (#1)", {
+    "shop/tax.py": "".join(f"R{i} = {40 if i == 4 else i}\n" for i in range(9)),
+    "tests/test_tax.py": suite("Tax", case("r4", "self.assertEqual(tax.R4, 40)"))})
+commit(drift, "Raise another", {"shop/tax.py": "".join(f"R{i} = {({4: 40, 6: 60}).get(i, i)}\n" for i in range(9))})
+fixes.write_text(fix + "\n")
+out = score(drift, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST)
+check("a fix with a neighbouring line changed since still comes off",
+      f"{fix[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+
+# propose: a corpus from history.
+commit(shop, "Rename a price", {"shop/cart.py": CART, "tests/test_cart.py": ""})
+commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n"})
+out = score(shop, "propose", "main")
+proposed = [line.split(" ")[0] for line in out.stdout.splitlines()]
+check("propose lists the commits that touch tests and code and name an issue, newest first",
+      proposed == [symbol, gone, dead, both, own], out.stdout + out.stderr)
+check("propose prints each commit's subject", "Tax a German order at 19 (#1)" in out.stdout, out.stdout)
+check("propose keeps to the range", score(shop, "propose", f"{dead}..main").stdout.count("\n") == 2)
+check("a range that does not resolve exits 2", score(shop, "propose", "nowhere..main").returncode == 2)
+
+# Branch mode: the change since the merge base, uncommitted and untracked files included.
+def branch(*args, base="main", cwd=None):
+    return score(shop, "branch", base, "--test", UNITTEST, *args, cwd=cwd)
+
+
+def restart():
+    sh(shop, "git", "checkout", "-q", "-f", "main")
+    sh(shop, "git", "clean", "-fdq")
+    sh(shop, "git", "checkout", "-q", "-B", "work")
+
+
+FREE = {"shop/tax.py": "def rate(country):\n    return {'de': 19, 'gb': 0}.get(country, 21)\n"}
+FREE_TEST = {"tests/test_rates.py": suite("Tax", case("nl", "self.assertEqual(tax.rate('nl'), 21)")
+                                          + case("gb", "self.assertEqual(tax.rate('gb'), 0)"))}
+restart()
+commit(shop, "Tax no British order", {**FREE, **FREE_TEST})
+sh(shop, "git", "checkout", "-q", "main")
+commit(shop, "Move main on", {"shop/later.py": "LATER = 1\n"})
+sh(shop, "git", "checkout", "-q", "work")
+out = branch()
+check("a change a test notices prints caught, names the test and exits 0",
+      out.returncode == 0 and "\ncaught: " in out.stdout and "test_gb" in out.stdout and "test_nl" not in out.stdout,
+      out.stdout + out.stderr)
+out = branch(cwd=shop / "shop")
+check("branch mode runs from a subdirectory", out.returncode == 0 and "test_gb" in out.stdout, out.stdout + out.stderr)
+
+restart()
+commit(shop, "Tax no British order", FREE)
+out = branch()
+check("a change no test notices prints not caught and exits 1",
+      out.returncode == 1 and "\nnot caught" in out.stdout, out.stdout + out.stderr)
+write(shop, FREE_TEST)
+write(shop, {"tests/test_new.py": suite("New", case("gb_again", "self.assertEqual(tax.rate('gb'), 0)"))})
+out = branch()
+check("an uncommitted edit and an untracked test count as the change's tests",
+      out.returncode == 0 and "test_gb " in out.stdout and "test_gb_again" in out.stdout, out.stdout + out.stderr)
+
+restart()
+commit(shop, "Drop the stock", {"shop/open.py": "HOURS = 8\n", "tests/test_open.py":
+                                "import unittest\nfrom shop.open import HOURS\n"})
+out = branch()
+check("a change whose test imports what it added prints does not build and exits 0",
+      out.returncode == 0 and "\ndoes not build" in out.stdout, out.stdout + out.stderr)
+
+restart()
+sh(shop, "git", "rm", "-q", "tests/test_cart.py", "shop/stock.py")
+out = branch("--test", "ls tests shop", "--out", str(TMP / "deleted"))
+logs = [set((TMP / "deleted" / f"{run}.log").read_text().split()) & {"test_cart.py", "stock.py"}
+        if out.returncode == 1 else out.stderr for run in ("first-run", "undone")]
+check("undoing a change brings back a source file it deleted, not a test", logs == [set(), {"stock.py"}], logs)
+
+restart()
+out = branch()
+check("a branch that changes nothing but tests exits 2", out.returncode == 2 and "nothing to undo" in out.stderr,
+      out.stdout + out.stderr)
+check("a base that does not resolve exits 2", branch(base="nowhere").returncode == 2)
+
+# A red that is no test noticing the change.
+restart()
+commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})
+out = branch()
+check("a test red before anything is undone notices nothing",
+      out.returncode == 1 and "never counted: test_always" in out.stdout, out.stdout + out.stderr)
+for what, command, says in (
+    ("a test command that fails before anything is undone", "exit 3", "names no failing test"),
+    ("tests that do not build before anything is undone",
+     "touch tests/test_x.py; echo import nothing > tests/test_x.py; " + UNITTEST, "do not build"),
+):
+    out = branch("--test", command)
+    check(f"{what} exits 2", out.returncode == 2 and says in out.stderr, out.stdout + out.stderr)
+
+# A real run (#252) had a database test go red by chance in the undone run, which turned `caught only by its own
+# tests` into `caught`: a red that would give `caught` counts only when it comes back.
+restart()
+flake = f"import os, unittest\nfrom shop import tax\n\n\nclass Flaky(unittest.TestCase):\n" + case(
+    "flaky", f"self.assertTrue(tax.rate('gb') == 0 or os.path.exists({str(TMP / 'flaked')!r}) or "
+             f"open({str(TMP / 'flaked')!r}, 'w').close())")
+commit(shop, "Tax no British order", {**FREE, "tests/test_flaky.py": flake})
+out = branch()
+check("a test red in one undone run and green in the next notices nothing",
+      out.returncode == 1 and "red once, so never counted: test_flaky" in out.stdout, out.stdout + out.stderr)
+(TMP / "flaked").unlink(missing_ok=True)
+lone = commit(shop, "Tax no Irish order (#7)", {
+    "shop/tax.py": FREE["shop/tax.py"].replace("'gb': 0", "'gb': 0, 'ie': 0"),
+    "tests/test_flaky.py": flake.replace("'gb'", "'ie'"),
+    "tests/test_ie.py": suite("Ie", case("ie", "self.assertEqual(tax.rate('ie'), 0)"))})
+commit(shop, "Move the flaky test", {"tests/test_elsewhere.py": flake.replace("'gb'", "'ie'"), "tests/test_flaky.py": ""})
+fixes.write_text(lone + "\n")
+out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST)
+check("a flaky test elsewhere leaves a fix caught only by its own tests",
+      f"{lone[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+
+restart()
+commit(shop, "Tax no British order", FREE)
+UNDONE = "grep -q gb shop/tax.py"
+out = branch("--test", f"{UNDONE} || exit 3")
+check("a run red without a test to name is no result and exits 2",
+      out.returncode == 2 and "\nno result: " in out.stdout, out.stdout + out.stderr)
+began = time.monotonic()
+out = branch("--test", f"{UNDONE} || sleep 60", "--timeout", "2")
+check("a run past its timeout is no result and is ended", out.returncode == 2 and "\nno result: " in out.stdout
+      and time.monotonic() - began < 30, out.stdout + out.stderr)
+out = branch("--setup", "cp shop/tax.py built", "--test", "grep -q gb built || { echo 'FAIL: test_built (a.B.c)'; exit 1; }")
+check("the setup runs in each worktree, after the undoing",
+      out.returncode == 0 and "test_built" in out.stdout, out.stdout + out.stderr)
+out = branch("--setup", UNDONE)
+check("a setup that fails only with the change undone does not build",
+      out.returncode == 0 and "\ndoes not build: " in out.stdout, out.stdout + out.stderr)
+out = branch("--setup", "exit 1")
+check("a setup that fails before anything is undone exits 2",
+      out.returncode == 2 and "the setup failed" in out.stderr, out.stdout + out.stderr)
+out = branch("--out", str(shop / "out"))
+check("an --out in the checkout is refused", out.returncode == 2 and "--out" in out.stderr, out.stdout + out.stderr)
+
+# Exit 1 says no test notices, so bad input never ends on it.
+check("a --fail-line that is no regex exits 2", branch("--fail-line", "(").returncode == 2)
+check("a fixes file that is not there exits 2",
+      score(shop, "corpus", str(TMP / "none.txt"), "--test", UNITTEST).returncode == 2)
+fixes.write_text("nowhere\n")
+check("a commit that does not resolve exits 2",
+      score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST).returncode == 2)
+
+# A killed run leaves no worktree either, nor the process its test command started.
+marker = TMP / "sleeper"
+before = state(shop)
+run = subprocess.Popen([sys.executable, "-I", str(SCORE), "branch", "main", "--test",
+                        f"echo $$ > {marker}; sleep 60; true"], cwd=shop, env={**os.environ, "TMPDIR": str(TMP)},
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+deadline = time.monotonic() + 30
+while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
+    time.sleep(0.05)
+listed = sh(shop, "git", "worktree", "list").count("\n") + 1
+run.send_signal(signal.SIGTERM)
+run.wait(30)
+check("a run holds one worktree while it runs, and none after a SIGTERM", listed == 2 and state(shop) == before,
+      f"{listed} worktrees during, then {state(shop)}")
+alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
+check("a SIGTERM ends the test command", not alive.strip() or alive.startswith("Z"), alive)
+branch("--test", f"sleep 60 & echo $! > {marker}")
+alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
+check("a server the tests leave running ends with its run", not alive.strip() or alive.startswith("Z"), alive)
+
+# What each runner prints when a test fails, and when one does not compile or load.
+RUNNERS = (
+    ("Vitest", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > the list > sorts by name\nAssertionError: no\n",
+     ["src/list.test.tsx > the list > sorts by name  [web/src/list.test.tsx]"]),
+    ("Vitest with a project and colour",
+     " RUN  v4.1.8 $PWD/web\n\033[41m FAIL \033[49m \033[30m\033[46m node \033[49m\033[39m src/list.test.tsx\033[2m > \033[22msorts\n",
+     ["src/list.test.tsx > sorts  [web/src/list.test.tsx]"]),
+    ("Vitest, a file that does not load", " FAIL  src/list.test.tsx [ src/list.test.tsx ]\nError: Cannot find module\n", None),
+    ("bun test", "src/list.test.tsx:\nerror: expect(received).toBe(expected)\n(fail) the list > sorts [4.40ms]\n",
+     ["src/list.test.tsx > the list > sorts  [admin/src/list.test.tsx, web/src/list.test.tsx]"]),
+    ("bun test, a file that does not load",
+     "src/list.test.tsx:\n\n# Unhandled error between tests\n-------\nSyntaxError: Export named 'x' not found\n", None),
+)
+restart()
+commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "", **FREE})
+for name, output, failing in RUNNERS:
+    script = TMP / "runner.sh"
+    script.write_text(f"{UNDONE} && exit 0\nprintf '%b' \"{output}\"\nexit 1\n".replace("\033", "\\033"))
+    out = branch("--test", f"sh {script}")
+    want = "caught: 1 " if failing else "does not build: "
+    check(f"{name}: {want.strip()}", out.returncode == 0 and f"\n{want}" in out.stdout
+          and all(f"    {f}\n" in out.stdout for f in failing or ()), out.stdout + out.stderr)
+out = branch("--test", f"{UNDONE} || {{ echo 'not ok 4 - taxes (web/src/list.test.tsx)'; exit 1; }}",
+             "--fail-line", r"^not ok \d+ - (?P<test>\S+) \((?P<file>\S+)\)")
+check("--fail-line reads a runner the command does not know",
+      out.returncode == 0 and "    taxes  [web/src/list.test.tsx]\n" in out.stdout, out.stdout + out.stderr)
+
+# go test, for real: the outcomes in one module, with a subtest and a second package, then a panic and a hang.
+if shutil.which("go"):
+    GO_TEST = 'package {0}\n\nimport "testing"\n\nfunc Test{1}(t *testing.T) {{ {2} }}\n'
+    app = repo({"go.mod": "module example.com/app\n\ngo 1.21\n", "tax/tax.go": "package tax\n\nfunc Rate() int { return 21 }\n",
+                "bill/bill.go": 'package bill\n\nimport "example.com/app/tax"\n\nfunc Tax(n int) int { return n * tax.Rate() / 100 }\n',
+                "bill/bill_test.go": GO_TEST.format("bill", "Bill", "if Tax(0) != 0 { t.Fatal() }")})
+    first = commit(app, "Lower the rate (#1)", {
+        "tax/tax.go": "package tax\n\nfunc Rate() int { return 19 }\n",
+        "tax/tax_test.go": GO_TEST.format("tax", "Rate", 't.Run("low rate", func(t *testing.T) { if Rate() != 19 { t.Fatal() } })')})
+    second = commit(app, "Round a rate (#2)", {
+        "tax/round.go": "package tax\n\nfunc Round() int { return 20 }\n",
+        "tax/round_test.go": GO_TEST.format("tax", "Round", "if Round() != 20 { t.Fatal() }")})
+    fixes.write_text(f"{first}\n{second}\n")
+    out = score(app, "corpus", str(fixes), "--ref", "main", "--test", "go test ./...",
+                "--out", str(TMP / "go-out"))
+    check("go test: a failing subtest is its test, in its package's file",
+          f"{first[:9]}  caught only by its own tests" in out.stdout and
+          json.loads((TMP / "go-out" / "results.json").read_text())[0]["failing"]
+          == [{"test": "example.com/app/tax TestRate", "files": ["tax/tax_test.go"]}], out.stdout + out.stderr)
+    check("go test: a package that no longer compiles", f"{second[:9]}  does not build" in out.stdout,
+          out.stdout + out.stderr)
+    for what, clock, call, failing in (
+        ("a panic outside a test names its package", 'panic("no clock")', "go Clock(); time.Sleep(time.Second)",
+         "example.com/app/bill"),
+        ("a test that hangs past go's own timeout is named", "select {}", "Clock()",
+         "example.com/app/bill TestClock  [bill/clock_test.go]"),
+    ):
+        sh(app, "git", "checkout", "-q", "-B", "base", "main")
+        commit(app, "Add a clock", {"bill/clock.go": f"package bill\n\nfunc Clock() {{ {clock} }}\n"})
+        sh(app, "git", "checkout", "-q", "-B", "work")
+        commit(app, "Start the clock (#3)", {
+            "bill/clock.go": "package bill\n\nfunc Clock() {}\n",
+            "bill/clock_test.go": 'package bill\n\nimport (\n\t"testing"\n\t"time"\n)\n\n'
+                                  f"func TestClock(t *testing.T) {{ {call}; _ = time.Second }}\n"})
+        out = score(app, "branch", "base", "--test", "go test -timeout 5s ./...")
+        check(f"go test: {what}", out.returncode == 0 and f"    {failing}\n" in out.stdout, out.stdout + out.stderr)
+else:
+    print("SKIP go test: no go on PATH")
+
+shutil.rmtree(TMP, ignore_errors=True)
+print(f"{len(failures)} failures")
+sys.exit(1 if failures else 0)

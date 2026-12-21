@@ -53,6 +53,11 @@ if not bugfix:
     errors.append("skills/verify: step 1's proof table has no Bug fix row")
 for what, pattern in (
     ("the regression test seen red before its green run", r"regression test seen \*\*red\*\*[^|]*before its green run counts"),
+    # "Seen red" was self-reported: a fix that shared a commit with its test could only be stated red (#252).
+    ("suite-score's branch mode as the red run",
+     r"\*\*The red run\*\*: `python3 -I <base directory>/\.\./suite-score/suite-score branch <base> --test '<command>'`"),
+    ("the test named in the red run's output", r"seen red once the `caught` list names it"),
+    ("a mutation by hand when the undone fix does not build", r"`does not build`[^|]*mutate the fix by hand"),
     ("what makes a seam too shallow, without dk:diagnosing-bugs loaded", r"[Nn]o correct seam[^|]*shallower than the bug"),
     ("the control run on the original scenario in the test's place",
      r"control run \(step 4[^)]*\) on the original scenario[^|]*in the test's place"),
@@ -142,5 +147,8 @@ if not re.search(r"^- \*\*History data\*\*: where production-shaped rows come fr
                  r"and how they reach the `dk-pg` database[^\n]*[Rr]aw production data is never", facts, re.M):
     errors.append("skills/verify: the repo doc's facts need **History data**: where production-shaped rows come from and "
                   "how they reach the dk-pg database, raw production data never being the source (#251)")
+
+if not re.search(r"^- \*\*Suites\*\*: .*the command that runs it", facts, re.M):
+    errors.append("skills/verify: the repo doc's **Suites** needs the command that runs each suite, which the red run takes (#252)")
 
 lib.finish("dk:verify")
