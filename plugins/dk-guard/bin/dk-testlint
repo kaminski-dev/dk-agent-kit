@@ -5,7 +5,8 @@
 
 <base> defaults to origin/pre-main when origin has a pre-main branch, else origin/main. The change is everything
 since the merge base with <base>: commits, staged, unstaged and untracked files. Only the lines it adds are
-reported, so a repo with old mocks can start at once. The rules, on test files:
+reported, so a repo with old mocks can start at once; a comment or a string that holds a mock is not one. The rules,
+on test files:
 
 <rules>
 
@@ -76,9 +77,17 @@ def is_test(path):
             or not {"tests", "__tests__", "e2e"}.isdisjoint(folders))
 
 
-def without_comments(text):
-    """The text with each comment blank, on the lines it had."""
-    return STRING_OR_COMMENT.sub(lambda m: m.group() if m.group("string") else re.sub(r"[^\n]", " ", m.group()), text)
+def read_code(path):
+    """The file's text with each comment blank, on the lines it had, and the span of each string in it."""
+    strings = []
+
+    def blank(m):
+        if m.group("string"):
+            strings.append(m.span())
+            return m.group()
+        return re.sub(r"[^\n]", " ", m.group())
+
+    return STRING_OR_COMMENT.sub(blank, path.read_bytes().decode(errors="replace")), strings
 
 
 def changed(merge_base):
@@ -124,11 +133,12 @@ def findings(root, merge_base):
         rules = [r for r in RULES if path.endswith(r.extensions)]
         if not rules or not is_test(path) or exempt(path) or not (root / path).is_file():
             continue
-        text = without_comments((root / path).read_bytes().decode(errors="replace"))
+        text, strings = read_code(root / path)
         hits = []
         for rule in (r for r in rules if r.needs in text):
             for m in rule.pattern.finditer(text):
-                if not exempt(m.groupdict().get("specifier", "")):
+                sample = any(start < m.start() < end for start, end in strings)
+                if not sample and not exempt(m.groupdict().get("specifier", "")):
                     first = text.count("\n", 0, m.start()) + 1
                     hits.append((rule, range(first, first + m.group().count("\n") + 1)))
         if not hits:

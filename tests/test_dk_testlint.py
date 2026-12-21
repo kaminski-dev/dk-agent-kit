@@ -102,7 +102,7 @@ vi.mock('./thing-picker', () => ({ ThingPicker: () => null }))
 # One case per rule: the file the change adds, and the lines it reports there.
 CASES = {
     "own-module-mock": ("src/things/page.test.tsx", PAGE, (3, 4)),
-    "sqlmock": ("internal/shelf/shelf_test.go", GO, (6, 10, 11)),
+    "sqlmock": ("internal/shelf/shelf_test.go", GO, (10, 11)),
 }
 for rule, (path, text, at) in CASES.items():
     rule_case(rule, {path: text}, [f"{path}:{line}: {rule}" for line in at])
@@ -142,7 +142,7 @@ for what, doc in (("no section", "# Workflow\n\n## Evidence\n\n- `*`\n"),
     commit(d)
     code, lines, err = lint(d, "base")
     check(f"{what}: both rules with no exemption, and no boundaries quoted",
-          len(lines) == 5 and not any("boundaries" in line for line in lines), lines)
+          len(lines) == 4 and not any("boundaries" in line for line in lines), lines)
 
 # What it leaves alone.
 MOCK = "vi.mock('./receipt')\n"
@@ -153,6 +153,11 @@ for what, files in (
     ("vi.mocked", {"web/a.test.ts": "vi.mocked('./receipt')\n"}),
     ("a comment", {"web/a.test.ts": f"// {MOCK}/*\n * {MOCK} */\nrun() // {MOCK}",
                    "internal/a_test.go": "package a\n\n// sqlmock is gone\n/* sqlmock */\n"}),
+    # A repo that lints its tests itself keeps such calls as its rule's sample code.
+    ("a mock inside a string", {"lint/rule.test.ts": f"""\
+const samples = [{{ code: "{MOCK.strip()}\\nvi.mock('./till')" }}, `
+  jest.mock('./receipt')`]
+"""}),
 ):
     d = repo()
     write(d, files)
