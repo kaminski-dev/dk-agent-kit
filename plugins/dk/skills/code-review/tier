@@ -40,11 +40,8 @@ import sys
 
 SMALL_LINES, SMALL_FILES, STANDARD_LINES = 60, 3, 500
 WORKFLOW = "docs/agents/workflow.md"
-TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/"      # a test directory, at any depth
-                       r"|(^|/)test_[^/]*$"                         # test_ledger.py
-                       r"|_test(\.[^/.]+)?$"                        # bookings_test.go
-                       r"|\.(test|spec)\.[^/.]+$"                  # list.test.tsx
-                       r"|\.snap$")                                # list.test.tsx.snap
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$"
+                       r"|\.(test|spec)\.[^/.]+$|\.snap$")
 
 
 def is_test_file(path):
@@ -116,7 +113,6 @@ def tier(root, lines, paths, old_rows):
 
 
 def test_split(touched, merge_base):
-    """How much of the change is tests."""
     at_base = set(git("ls-tree", "-r", "--name-only", "-z", merge_base).stdout.split("\0"))
     tests = {path for path in touched if is_test_file(path)}
     test_lines = sum(touched[path][0] for path in tests)

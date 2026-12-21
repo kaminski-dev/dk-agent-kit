@@ -46,7 +46,7 @@ RULES = [
          re.compile(r"\b(?:vi|jest)\.mock(?:<[^()]*(?:\([^()]*\)[^()]*)?>)?\(\s*(?:import\(\s*)?"
                     r"(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
          "", "mock at a system boundary only, and let the test run the repo's own module"),
-    Rule("sqlmock", "`sqlmock` in a Go test, an expectation set on it included", (".go",),
+    Rule("sqlmock", "`sqlmock` in a Go test file, and in a file that names it each expectation set on a mock", (".go",),
          re.compile(r"\bsqlmock\b|\.Expect(?:Query|Exec|Prepare|Begin|BeginTx|Commit|Rollback|Ping|Close|ationsWereMet)\("),
          "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
 ]
