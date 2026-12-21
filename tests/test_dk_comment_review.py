@@ -214,6 +214,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check("parallel: eight records at once in eight worktrees all keep their lines", not errors and not missing,
           (errors, missing))
 
+    code, out, err = run(tmp, "--help")
+    check("--help: names both verbs, the exit codes and the store, outside a checkout too",
+          code == 0 and all(s in out for s in (
+              "record <fixed-point>", "check <base> <head>", "check exits 0 when", "and 1 when", "exit 2 on",
+              "~/.claude/plugins/data/dk-guard-dk-agent-kit/comment-review/", "$DK_COMMENT_REVIEW_DIR")), (code, out))
+
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
     for args, why in ((("check", "origin/main"), "check with no head"), (("record",), "record with no fixed point"),
@@ -224,6 +230,12 @@ with tempfile.TemporaryDirectory() as tmp:
     for args in (("check", "origin/main", "HEAD"), ("record", "origin/main")):
         code, out, err = run(plain, *args)
         check(f"{args[0]} outside a checkout: exit 2", code == 2 and "not in a git checkout" in err, (code, err))
+    os.chmod(env["DK_COMMENT_REVIEW_DIR"], 0)
+    for args in (("check", "origin/main", "HEAD"), ("record", "origin/main")):
+        code, out, err = run(app, *args)
+        check(f"{args[0]} with a store it cannot read: exit 2", code == 2 and "cannot" in err and "store" in err,
+              (code, err))
+    os.chmod(env["DK_COMMENT_REVIEW_DIR"], 0o755)
 
 print(f"\n{'FAILED: ' + ', '.join(failures) if failures else 'all passed'}")
 sys.exit(1 if failures else 0)

@@ -29,8 +29,9 @@ a record made in one covers the same lines in another. Records append under a lo
 their lines; a record drops entries older than 30 days. $DK_COMMENT_REVIEW_NOW (epoch seconds) sets the clock, for
 tests.
 
-A caller in Python (a hook) loads this file and calls uncovered(cwd, base, head), which returns the
-(path, line, text) rows check prints and raises Error where check exits 2.
+check prints nothing else on stdout; a count goes to stderr. A caller in Python (a hook) can load this file and call
+uncovered(cwd, base, head), which returns the (path, line, text) rows check prints and how many added comment lines
+there were, and raises Error where check exits 2.
 """
 import codecs
 import fcntl
