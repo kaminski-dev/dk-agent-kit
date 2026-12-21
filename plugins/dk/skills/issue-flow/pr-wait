@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register.
+# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register; ready waits for dk-guard's `dk-comment-review check` on the head.
 """pr-wait: watch one GitHub pull request and print one line per real event (dk:issue-flow step 6).
 
   python3 -I pr-wait <pr> [--until ready|green|any-change|merged] [--repo owner/name] [--minutes 20] [--interval 20]
@@ -17,13 +17,14 @@ the run go to stderr.
               --minutes under 3 never reaches green on a PR without checks)
   ready       green, the review bot gave its verdict on the current head, no
               review thread is unresolved, the merge state is known and not
-              BEHIND, and every comment, review and thread fit the page read
+              BEHIND, every comment, review and thread fit the page read, and
+              a comment reviewer has read every comment line the head adds
               (default)
   any-change  stop after the first poll that prints an event
   merged      keep watching past ready until the PR merges or closes: every
               event above prints and the watch goes on, a failed check and a
               DIRTY merge state included, and `ready on <sha>` prints once per
-              head. Its deadline (--minutes, 480 by default) counts from the
+              head, on the conditions of ready. Its deadline (--minutes, 480 by default) counts from the
               first run of this watch, kept in the state file, so a watcher
               restarted after its monitor expired keeps it; a push does not
               move it. It polls every 60 seconds by default.
@@ -38,12 +39,19 @@ A base the **No CI** line of workflow.md names in backticks runs no checks, so
 on it no checks at all count as done at once, without the 3-minute wait for
 checks to register.
 
+The comment lines come from `dk-comment-review check <merge base> <head>`, run
+in this checkout (dk-guard's check at PR open, on the commits pushed since).
+Ready is reported as before for a head from pre-main, a repo the gh user does
+not own (gh's hosts.yml against the remotes and the PR's repo), a machine
+without dk-comment-review on PATH, a head or base this checkout does not hold,
+and a check that fails or takes over 30 seconds.
+
 Exit codes
   0  the --until condition is met, or the PR merged
   1  the condition cannot be met without action: a required check failed, the
      branch conflicts with its base, the PR closed, `ready` is blocked by
      unresolved threads, a BEHIND branch, more comments, reviews or threads
-     than one page reads, or a bot that will not review the head on its own, GitHub stayed unreachable, or the deadline passed (--minutes
+     than one page reads, a comment line no comment reviewer has read, or a bot that will not review the head on its own, GitHub stayed unreachable, or the deadline passed (--minutes
      after the last head change)
   2  bad arguments, unknown PR, or another pr-wait already watches this PR
   3  --until merged: its deadline passed with the PR still open
@@ -72,6 +80,9 @@ Events
     than the page read: `read <n> of <total> ...`, printed once per run, and
     again with an event whenever the last poll, a restarted watcher's
     included, did not report that page with the same count and total
+  - comment lines of the head no comment reviewer has read (`<file>:<line>`,
+    the first ten), with the dk:comment-reviewer prompt that records them
+    (ready, and once per head --until merged)
   - the PR merged or closed
   - ready on the head (--until merged)
   - the deadline passed
