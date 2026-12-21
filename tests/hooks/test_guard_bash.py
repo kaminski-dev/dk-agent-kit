@@ -5,7 +5,9 @@ Each case runs in a throwaway git repo checked out on `main` or on a feature
 branch, so implicit pushes resolve the way they would in a session (`"repo":
 "verify"`: in a dk:verify run directory, `<scratch>/50/verify.Ab3dE9`; the `main` one holds `linked`, a link into the feature repo), and with a
 throwaway HOME whose zsh alias list holds ALIASES (`"aliases": false`: a HOME
-without the list). A case with `"process": true` or `max_seconds` runs as a real
+without the list). That HOME also holds the checkouts of make_rows_checkouts, in
+`~/workspace`, for the rule on a change that touches a stored-row path; `"repo":
+"rows"` starts in their main checkout. A case with `"process": true` or `max_seconds` runs as a real
 hook call instead: the command hooks.json names for the Bash guard, through
 `sh -c` as the harness starts it, JSON on stdin to the answer on stdout, so the
 wiring stays covered; a `max_seconds` case fails when the hook takes longer, and
@@ -48,6 +50,66 @@ def make_repo(root, name, branch):
     if branch != "main":
         subprocess.run(git + [path, "checkout", "-q", "-b", branch], check=True)
     return path
+
+
+ROWS_WORKFLOW = """# Workflow
+
+## Risk paths
+
+- Mail: `*mail*`
+
+## Stored-row paths
+
+- Migrations: `*migrations/*`
+- Lists: `api/query/*`
+
+## Evidence
+
+- `web/*`
+"""
+
+
+def make_rows_checkouts(root, workspace):
+    """A repo that lists stored-row paths, at `<workspace>/rows` on `main` with an origin that has `main` and
+    `pre-main`, and a worktree per kind of change."""
+    main, origin = os.path.join(workspace, "rows"), os.path.join(root, "rows-origin.git")
+
+    def git(path, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
+                       capture_output=True)
+
+    def commit(path, files):
+        for rel, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(path, rel)), exist_ok=True)
+            with open(os.path.join(path, rel), "w") as f:
+                f.write(text)
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", "x")
+
+    def worktree(name, branch, files, base="origin/pre-main"):
+        path = os.path.join(workspace, name)
+        git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, base)
+        commit(path, files)
+
+    make_repo(workspace, "rows", "main")
+    commit(main, {"docs/agents/workflow.md": ROWS_WORKFLOW, "api/query/guests.sql": "select 1\n"})
+    subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+    git(main, "remote", "add", "origin", origin)
+    git(main, "push", "-q", "origin", "main", "main:pre-main")
+    git(main, "fetch", "-q", "origin")
+    worktree("jetztbar-2334", "feat/2334-reservations-invariant-audit", {"api/query/staff_list.sql": "select 2\n"})
+    worktree("rows-off", "feat/off", {"web/list.tsx": "list\n"})
+    worktree("rows-no-section", "feat/no-section", {"docs/agents/workflow.md": "# Workflow\n", "api/query/b.sql": "b\n"})
+    worktree("rows-batch", "pre-main", {"api/query/c.sql": "c\n"})
+    worktree("rows-uncommitted", "feat/uncommitted", {"web/a.tsx": "a\n"})
+    with open(os.path.join(workspace, "rows-uncommitted", "api", "query", "new.sql"), "w") as f:
+        f.write("new\n")
+    worktree("rows-stacked", "feat/stacked", {"web/b.tsx": "b\n"}, base="feat/2334-reservations-invariant-audit")
+    git(main, "push", "-q", "origin", "feat/2334-reservations-invariant-audit")
+    git(main, "branch", "-q", "feat/nowhere", "feat/2334-reservations-invariant-audit")
+    git(main, "remote", "set-url", "origin", "git@github.com:acme/rows.git")
+    git(main, "config", f"url.{origin}.insteadOf", "git@github.com:acme/rows.git")
+    return main
 
 
 def place_files(home, files):
@@ -131,6 +193,7 @@ def main():
         os.makedirs(os.path.join(repos["verify"], "shots"))
         os.symlink(os.path.join(repos["feature"], ".git"), os.path.join(repos["main"], "linked"))
         homes = {True: make_home(root, "home", ALIASES), False: make_home(root, "home-no-aliases", None)}
+        repos["rows"] = make_rows_checkouts(root, os.path.join(homes[True], "workspace"))
         for case in cases:
             cwd, home = repos[case.get("repo", "none")], homes[case.get("aliases", True)]
             background = case.get("background", False)

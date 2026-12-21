@@ -53,11 +53,23 @@ if not bugfix:
     errors.append("skills/verify: step 1's proof table has no Bug fix row")
 for what, pattern in (
     ("the regression test seen red before its green run", r"regression test seen \*\*red\*\*[^|]*before its green run counts"),
+    # "Seen red" was self-reported: a fix that shared a commit with its test could only be stated red (#252).
+    ("suite-score's branch mode as the red run",
+     r"\*\*The red run\*\*: `python3 -I <base directory>/\.\./suite-score/suite-score branch <base> --test '<command>' --setup '<install>'`"),
+    # Every worktree starts bare, so tests that need an install end the command before anything is undone (#252).
+    ("where that run's install comes from", r"`<install>` the fresh-worktree setup from `workflow\.md`"),
+    ("the test named in the red run's output", r"seen red once the `caught` list names it"),
+    ("a mutation by hand when the undone fix does not build", r"`does not build`[^|]*mutate the fix by hand"),
     ("what makes a seam too shallow, without dk:diagnosing-bugs loaded", r"[Nn]o correct seam[^|]*shallower than the bug"),
     ("the control run on the original scenario in the test's place",
      r"control run \(step 4[^)]*\) on the original scenario[^|]*in the test's place"),
     ("the missing seam recorded in the report and the PR", r"report and the PR name the missing seam"),
     ("the regression test owed without that record", r"with no such record, the regression test is owed"),
+    # Each fix brought a test file and seeder of its own, since no place said where the case goes (#249).
+    ("the suite the case joins, as the verify doc names it",
+     r"\*\*Where the case goes\*\*: [^|]*suite[^|]*verify doc names for the area[^|]*row of its table or a story in its harness"),
+    ("when a new test file is right, and the PR's one line on it",
+     r"new test file is right[^|]*no suite covers the area[^|]*the PR says so in one line"),
 ):
     if bugfix and not re.search(pattern, bugfix):
         errors.append(f"skills/verify: step 1's Bug fix row does not name {what}")
@@ -81,6 +93,29 @@ for what, pattern in (
     if refactor and not re.search(pattern, refactor):
         errors.append(f"skills/verify: step 1's Refactor row does not name {what}")
 
+# Every proof ran on rows seeded minutes earlier, so a list showed months-old rows after its deploy (#251).
+for row, start, claims in (
+    ("Read rule over stored rows", r"Read rule over stored rows \([^|]*list[^|]*count[^|]*notification[^|]*report[^|]*\)", (
+        ("the old rule and the new one both run on production-shaped rows",
+         r"old rule[^|]*and the new one both run on production-shaped rows"),
+        ("where those rows come from: the verify doc's **History data**", r"\*\*History data\*\*"),
+        ("the rows that differ in either direction listed in the PR, or that none do",
+         r"the PR lists the rows that differ in either direction[^|]*or says none do"),
+    )),
+    ("Migration", r"Migration ", (
+        ("the fresh database and the Down half", r"fresh database[^|]*so the Down half runs"),
+        ("a database that holds rows written before the migration", r"run on a database that holds rows written before it"),
+        ("a classifying column filled for existing rows, or the PR's reason",
+         r"column that classifies existing rows is filled for them, or the PR says why old rows need no value"),
+    )),
+):
+    found = re.search(rf"^\| {start}.*$", owe.group(0) if owe else "", re.M)
+    if not found:
+        errors.append(f"skills/verify: step 1's proof table has no {row} row")
+    for what, pattern in claims if found else ():
+        if not re.search(pattern, found.group(0)):
+            errors.append(f"skills/verify: step 1's {row} row does not name {what}")
+
 # Verify was 25% of a small PR's time; a small change owes a red/green test or one phone-width screenshot (#173).
 tier = re.search(r"^\*\*Tier\.\*\*.*$", owe.group(0) if owe else "", re.M)
 tier = tier.group(0) if tier else ""
@@ -94,9 +129,28 @@ for what, pattern in (
     ("the small tier's refactor proof: the covering tests unedited and green, and one caught mutation",
      r"`small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, "
      r"and one caught mutation"),
+    ("the Bug fix row as the place that says where the test goes",
+     r"regression test seen red, then green, placed as the Bug fix row says"),
+    ("the rows a line that ends with tier's old-rows flag owes (#251)",
+     r"line ends with `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
     ("the other tiers owing the table in full", r"`standard` and `risky` tiers owe[^\n]*in full"),
 ):
     if not re.search(pattern, tier):
         errors.append(f"skills/verify: step 1's **Tier.** paragraph does not name {what}")
+
+# The rule has one home; the tier paragraph, dk:issue-flow's commit step and the ledger's `fixed` outcome point at it (#249).
+if lib.CASE_HOME.search(tier):
+    errors.append("skills/verify: the **Tier.** paragraph says where the regression case goes; the Bug fix row owns that")
+# The suites are a fact of the repo's, listed in its verify doc and by the skills that write and check that doc (#249).
+facts = (skills["verify"].parent / "repo-doc.md").read_text()
+if not re.search(r"^- \*\*Suites\*\*: per area, the suite a new case joins and how a case is added to it", facts, re.M):
+    errors.append("skills/verify: the repo doc's facts need **Suites**: per area, the suite and how a case is added to it")
+if not re.search(r"^- \*\*History data\*\*: where production-shaped rows come from \(a generator, an anonymised snapshot\) "
+                 r"and how they reach the `dk-pg` database[^\n]*[Rr]aw production data is never", facts, re.M):
+    errors.append("skills/verify: the repo doc's facts need **History data**: where production-shaped rows come from and "
+                  "how they reach the dk-pg database, raw production data never being the source (#251)")
+
+if not re.search(r"^- \*\*Suites\*\*: .*the command that runs it", facts, re.M):
+    errors.append("skills/verify: the repo doc's **Suites** needs the command that runs each suite, which the red run takes (#252)")
 
 lib.finish("dk:verify")

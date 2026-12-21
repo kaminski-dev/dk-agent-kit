@@ -14,7 +14,7 @@ _spec.loader.exec_module(lib)
 ROOT, DK, FRESH, errors, skills, agents = lib.ROOT, lib.DK, lib.FRESH, lib.errors, lib.skills, lib.agents
 frontmatter = lib.frontmatter
 
-ORIGINAL = {"batch-pr", "issue-flow", "post-deploy-check", "verify"}  # written for the kit, no upstream row
+ORIGINAL = {"batch-pr", "issue-flow", "post-deploy-check", "suite-score", "verify"}  # written for the kit, no upstream row
 CLIENT_REPOS = ("jetztbar", "clientdata", "kaminski-advies")  # their facts live in their own docs/agents/
 
 for name, path in skills.items():

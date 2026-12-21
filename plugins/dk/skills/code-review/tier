@@ -7,13 +7,28 @@
 since the merge base with <base>: commits, staged, unstaged and untracked files. Its changed lines are added plus
 deleted lines; its files are every path it touches. The risk paths are the backticked globs in the bullets of the
 `## Risk paths` section of docs/agents/workflow.md, matched against each touched path without regard to case,
-with `*` crossing `/`.
+with `*` crossing `/`. The stored-row paths are the globs of its `## Stored-row paths` section, read the same way:
+migrations, and the code whose queries decide which stored rows a user sees.
 
-    small     60 changed lines or fewer, 3 files or fewer, no risk path, and the repo has a risk-path list
-    standard  500 changed lines or fewer, no risk path
-    risky     a risk path, or over 500 changed lines
+    small     60 changed lines or fewer, 3 files or fewer, no risk or stored-row path, and the repo has a risk-path list
+    standard  500 changed lines or fewer, no risk or stored-row path
+    risky     a risk path, a stored-row path, or over 500 changed lines
 
-The one line printed starts with the tier and a colon, e.g. `small: 7 changed lines in 2 files, no risk path`.
+The one line printed starts with the tier and a colon, then says how much of the change is tests, e.g.
+`standard: 212 changed lines in 9 files, no risk path; tests +140 in 2 new files, code +51`: the lines added to test
+files, how many test files <base> does not have (a moved one included), and the lines added to every other file. The
+split only informs: the tier comes from all changed lines. A change that touches a stored-row path ends the line with
+`; old rows: <the first matching path>`: it owes dk:verify's proof on rows older than the change.
+
+A test file is one whose name ends in `_test` before its extension, starts with `test_`, has `.test.` or `.spec.`
+before the extension, or ends in `.snap`, or one in a `tests`, `__tests__`, `e2e` or `testdata` directory at any depth.
+Another script imports this definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names
+the loader:
+
+    loader = importlib.machinery.SourceFileLoader("tier", "<path to tier>")
+    tier = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", loader))
+    loader.exec_module(tier)
+
 Exit 2 when <base> does not resolve.
 """
 import fnmatch
@@ -25,6 +40,12 @@ import sys
 
 SMALL_LINES, SMALL_FILES, STANDARD_LINES = 60, 3, 500
 WORKFLOW = "docs/agents/workflow.md"
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$"
+                       r"|\.(test|spec)\.[^/.]+$|\.snap$")
+
+
+def is_test_file(path):
+    return TEST_FILE.search(path) is not None
 
 
 def git(*args, check=True):
@@ -35,16 +56,19 @@ def git(*args, check=True):
 
 
 def default_base():
-    heads = git("ls-remote", "--heads", "origin", "pre-main", check=False)
-    return "origin/pre-main" if heads.returncode == 0 and heads.stdout.strip() else "origin/main"
+    found = git("ls-remote", "--heads", "origin", "pre-main", check=False)
+    if found.returncode != 0:  # origin does not answer: what the last fetch saw
+        found = git("for-each-ref", "refs/remotes/origin/pre-main")
+    return "origin/pre-main" if found.stdout.strip() else "origin/main"
 
 
-def risk_globs(root):
-    """The globs of the ## Risk paths section, or None when the repo keeps no such list."""
+def section_globs(root, heading):
+    """The globs of workflow.md's `## <heading>` section, or None when the repo keeps no such list. dk-guard's
+    stored_row_globs is a copy; tests/test_tier.py holds the two together."""
     doc = root / WORKFLOW
     if not doc.is_file():
         return None
-    section = re.search(r"^## Risk paths[ \t]*\n(.*?)(?=^## |\Z)", doc.read_text(errors="replace"), re.M | re.S)
+    section = re.search(rf"^## {heading}[ \t]*\n(.*?)(?=^## |\Z)", doc.read_text(errors="replace"), re.M | re.S)
     if not section:
         return None
     globs = [g for line in section.group(1).splitlines() if re.match(r"\s*[-*] ", line)
@@ -52,20 +76,50 @@ def risk_globs(root):
     return globs or None
 
 
-def changed_lines_and_paths(root, merge_base):
-    lines, paths = 0, set()
+def first_match(paths, globs):
+    """The first of `paths` that a glob matches, with that glob, or None."""
+    return next(((path, glob) for path in paths for glob in globs or ()
+                 if fnmatch.fnmatchcase(path.lower(), glob.lower())), None)
+
+
+def changes(root, merge_base):
+    """{path: (lines added, lines deleted)} for every path the change touches."""
+    touched = {}
     numstat = git("diff", "--numstat", "--no-renames", "-z", merge_base, "--").stdout
     for record in filter(None, numstat.split("\0")):
         added, deleted, path = record.split("\t", 2)
-        lines += (int(added) if added != "-" else 0) + (int(deleted) if deleted != "-" else 0)
-        paths.add(path)
+        touched[path] = (int(added) if added != "-" else 0, int(deleted) if deleted != "-" else 0)
     untracked = git("ls-files", "--others", "--exclude-standard", "-z").stdout
     for path in filter(None, untracked.split("\0")):
-        paths.add(path)
         data = (root / path).read_bytes() if (root / path).is_file() else b""
-        if b"\0" not in data:
-            lines += data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
-    return lines, sorted(paths)
+        lines = 0 if b"\0" in data else data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+        added, deleted = touched.get(path, (0, 0))
+        touched[path] = (added + lines, deleted)
+    return touched
+
+
+def tier(root, lines, paths, old_rows):
+    """The tier and its reason: the line's start. `old_rows` is the change's first_match on the stored-row paths."""
+    size = f"{lines} changed lines in {len(paths)} files"
+    globs = section_globs(root, "Risk paths")
+    for kind, match in (("risk", first_match(paths, globs)), ("stored-row", old_rows)):
+        if match:
+            return f"risky: {match[0]} matches {kind} path `{match[1]}` ({size})"
+    if lines > STANDARD_LINES:
+        return f"risky: {size}, over {STANDARD_LINES}"
+    if globs is None:
+        return f"standard: {size}; no risk-path list in {WORKFLOW}, so never small"
+    if lines <= SMALL_LINES and len(paths) <= SMALL_FILES:
+        return f"small: {size}, no risk path"
+    return f"standard: {size}, no risk path"
+
+
+def test_split(touched, merge_base):
+    at_base = set(git("ls-tree", "-r", "--name-only", "-z", merge_base).stdout.split("\0"))
+    tests = {path for path in touched if is_test_file(path)}
+    test_lines = sum(touched[path][0] for path in tests)
+    code_lines = sum(added for added, _ in touched.values()) - test_lines
+    return f"tests +{test_lines} in {len(tests - at_base)} new files, code +{code_lines}"
 
 
 def main(argv):
@@ -78,22 +132,12 @@ def main(argv):
     root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
     os.chdir(root)
     merge_base = git("merge-base", base, "HEAD").stdout.strip()
-    lines, paths = changed_lines_and_paths(root, merge_base)
-    size = f"{lines} changed lines in {len(paths)} files"
-    globs = risk_globs(root)
-    for path in paths:
-        for glob in globs or ():
-            if fnmatch.fnmatchcase(path.lower(), glob.lower()):
-                print(f"risky: {path} matches risk path `{glob}` ({size})")
-                return 0
-    if lines > STANDARD_LINES:
-        print(f"risky: {size}, over {STANDARD_LINES}")
-    elif globs is None:
-        print(f"standard: {size}; no risk-path list in {WORKFLOW}, so never small")
-    elif lines <= SMALL_LINES and len(paths) <= SMALL_FILES:
-        print(f"small: {size}, no risk path")
-    else:
-        print(f"standard: {size}, no risk path")
+    touched = changes(root, merge_base)
+    lines = sum(added + deleted for added, deleted in touched.values())
+    paths = sorted(touched)
+    old_rows = first_match(paths, section_globs(root, "Stored-row paths"))
+    print("; ".join([tier(root, lines, paths, old_rows), test_split(touched, merge_base),
+                     *([f"old rows: {old_rows[0]}"] if old_rows else [])]))
     return 0
 
 

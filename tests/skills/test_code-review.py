@@ -53,10 +53,24 @@ if not re.search(r"Whether a test can fail is the Correctness axis's question un
                   "keeping documented test rules")
 # The baseline's 713 findings were about 30% fixed, and 190 of 472 Duplicated Code findings sat in test files (#172).
 for what, pattern in (("its scope: diffs over 200 changed lines", r"over 200 changed lines"),
-                      ("test files left out", r"never (to|in) test files"),
                       ("at most two findings", r"at most two (baseline )?findings")):
     if not re.search(pattern, baseline):
         errors.append(f"agents/reviewer: the smell baseline does not name {what}")
+# Duplicated Code is the only smell that applies to test files (#249).
+if not re.search(r"^- \*\*Test files get Duplicated Code only\.\*\* .*every other smell leaves test files out", baseline, re.M):
+    errors.append("agents/reviewer: the smell baseline must apply Duplicated Code to test files and no other smell to them")
+duplicated = re.search(r"^- \*\*Duplicated Code\*\*:.*$", baseline, re.M)
+if not duplicated or not re.search(r"test file[^.]*seeder, fixture builder or helper the diff adds that repeats one the "
+                                   r"same package already has", duplicated.group(0)):
+    errors.append("agents/reviewer: Duplicated Code does not name, for a test file, the seeder, fixture builder or helper "
+                  "that repeats one the same package already has")
+strays = [m.group(1) for m in re.finditer(r"^- \*\*([^*]+)\*\*:.*$", baseline, re.M)
+          if m.group(1) != "Duplicated Code" and re.search(r"\btest", m.group(0), re.I)]
+if strays:
+    errors.append(f"agents/reviewer: {', '.join(strays)} mention tests; only Duplicated Code applies to test files")
+if not re.search(r"new test file in an area whose suite `docs/agents/verify\.md` names[^.]*cite", standards_brief):
+    errors.append("agents/reviewer: the Standards brief does not report a new test file in an area whose suite the "
+                  "verify doc names, citing the doc (#249)")
 if not re.search(r"Comment wording is the Comments axis's", standards_brief):
     errors.append("agents/reviewer: the Standards brief must leave comment wording to the Comments axis (#172)")
 # The reviewer reads the standards sources and the comment policy itself, so the prompt stays short.
@@ -199,6 +213,15 @@ for what, pattern in (
 ):
     if not re.search(pattern, answer, re.S):
         errors.append(f"skills/code-review: its Answer findings step does not name {what}")
+# A review fix's test goes where dk:verify's Bug fix row says; the ledger keeps when one is owed (#249).
+fixed = re.search(r"^ *- `fixed: .*$", answer, re.M)
+fixed = fixed.group(0) if fixed else ""
+if not re.search(r"add one focused test that fails without the fix when the intent needs it, placed as `dk:verify`'s "
+                 r"Bug fix row says", fixed):
+    errors.append("skills/code-review: the ledger's `fixed` outcome does not point at dk:verify's Bug fix row for "
+                  "where its test goes")
+if lib.CASE_HOME.search(fixed):
+    errors.append("skills/code-review: the ledger's `fixed` outcome says where a test goes; dk:verify's Bug fix row owns that")
 # Review reopens only for a behaviour fix to a Correctness or Spec blocker or should, and that round runs the raising
 # axis plus Correctness on the fix diff; a nit, the "also" line or any other fix ends the loop (#172: 100 of 194
 # re-reviews followed only nits or a small should, and the clause that reopened on any behaviour change caused them).

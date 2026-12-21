@@ -73,7 +73,7 @@ When you wrote the change (`dk:implement` sends you here), or the user asks you 
 
 1. **Judge** each finding and its severity yourself, by impact and likelihood against the change's intent, whatever label it came with. A rare path or a small cost is a nit unless its impact (data loss, security, money, a customer-visible break) makes it a blocker or should.
 2. **Answer** each id in the **ledger**, a table of id, severity and outcome, kept in the scratch directory and carried into the PR body when one follows:
-   - `fixed: <commit>, <the check that shows it>`: the smallest fix. Prefer deleting or narrowing code over a new lock, cache, helper or option; add one focused test that fails without the fix when the intent needs it.
+   - `fixed: <commit>, <the check that shows it>`: the smallest fix. Prefer deleting or narrowing code over a new lock, cache, helper or option; add one focused test that fails without the fix when the intent needs it, placed as `dk:verify`'s Bug fix row says.
    - `disagree: <why, with file:line, a test or output>`.
    - `declined: <one line>`: out of scope, or a nit. One worth doing goes through scope intake (`dk:issue-flow` step 3): folded in, its outcome is `fixed`; filed, it carries the issue number.
 
