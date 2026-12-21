@@ -53,6 +53,23 @@ for what, pattern in (("both prompts", r"`/dk:retro scheduled`.*`/dk:verify-doc-
     if not re.search(pattern, monthly):
         errors.append(f"skills/setup: its **Monthly runs** offer does not name {what}")
 
+# Every gate rejects a test of a mock and a database test it could not run; a gate that lacks either is a gap (#250).
+gate = re.search(r"^- \*\*Gate\*\*: .*(?:\n  .*)*", setup, re.M)
+gate = gate.group(0) if gate else ""
+for what, pattern in (
+    ("the gate script", r"`\.claude/gate\.sh`"),
+    ("a gate that lacks either as a gap", r"\bgap\b"),
+    ("the dk-testlint call, and where to read how a gate finds it", r"calls `dk-testlint`.*`dk-testlint --help`"),
+    ("the failure when a test's database cannot start", r"fails when a test's database cannot start"),
+    ("the self-test case that proves it", r"self-test.*Docker unreachable and a database test in the diff.*non-zero"),
+):
+    if not re.search(pattern, gate, re.S):
+        errors.append(f"skills/setup: its **Gate** step does not name {what}")
+if not re.search(r"^\| `\.claude/gate\.sh` \|", setup, re.M):
+    errors.append("skills/setup: its table of files has no row for `.claude/gate.sh`, so the draft can finish without it")
+if not re.search(r"^- \*\*Mock boundaries\*\*: .*`## Mock boundaries`.*backticked globs.*`dk-testlint`", params, re.M):
+    errors.append("skills/setup: workflow-parameters.md has no **Mock boundaries** slot naming the section and dk-testlint")
+
 # The verify doc names each area's suite, so a fix's case has a place to go (#249).
 if not re.search(r"^\| `docs/agents/verify\.md` \| [^|]*\bsuites\b", setup, re.M):
     errors.append("skills/setup: its file table does not list the suites among docs/agents/verify.md's facts")

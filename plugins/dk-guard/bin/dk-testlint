@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""dk-testlint: fail on test lines a change adds that mock what the repo itself owns.
+
+  dk-testlint [<base>]
+
+<base> defaults to origin/pre-main when origin has a pre-main branch, else origin/main. The change is everything
+since the merge base with <base>: commits, staged, unstaged and untracked files. Only the lines it adds are
+reported, so a repo with old mocks can start at once; a comment or a string that holds a mock is not one. The rules,
+on test files:
+
+<rules>
+
+A test file has a `_test` or `test_` name, `.test.` or `.spec.` before its extension, or a `tests`, `__tests__` or
+`e2e` directory above it. A repo names its real boundaries as backticked globs in the bullets of a
+`## Mock boundaries` section of docs/agents/workflow.md, the format of `## Risk paths`: a specifier, as the test
+writes it, or a test path that one of them matches is not reported (without regard to case, `*` crossing `/`).
+
+Each finding is one line, `<path>:<line>: <rule>: <what to do>`. Exit 0 without a finding, 1 with one, 2 when <base>
+does not resolve or git cannot tell the change.
+
+A gate that dk-guard's push hook runs has the plugin's root in its environment and not this command on its PATH, so
+the gate script finds it with:
+
+  testlint=$(command -v dk-testlint) || testlint=${CLAUDE_PLUGIN_ROOT:?install the dk-guard plugin}/bin/dk-testlint
+"""
+import collections
+import fnmatch
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+WORKFLOW = "docs/agents/workflow.md"
+# The definition dk:code-review's `tier` documents. The two plugins install apart, so each carries its own.
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$|\.(test|spec)\.[^/.]+$")
+JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
+
+# what: its line in --help. extensions: the test files it reads. pattern: what it reports; its group `specifier`,
+# when it has one, is the module mocked. needs: a text the file holds when the rule applies to it.
+Rule = collections.namedtuple("Rule", "name what extensions pattern needs fix")
+RULES = [
+    Rule("own-module-mock", "`vi.mock` or `jest.mock` of a specifier that is relative or starts with `@/` or `~/`", JS,
+         re.compile(r"\b(?:vi|jest)\.mock(?:<[^()]*(?:\([^()]*\)[^()]*)?>)?\(\s*(?:import\(\s*)?"
+                    r"(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
+         "", "mock at a system boundary only, and let the test run the repo's own module"),
+    Rule("sqlmock", "`sqlmock` in a Go test, an expectation set on it included", (".go",),
+         re.compile(r"\bsqlmock\b|\.Expect(?:Query|Exec|Prepare|Begin|BeginTx|Commit|Rollback|Ping|Close|ationsWereMet)\("),
+         "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
+]
+# A string, so that a `//` or `/*` inside one opens no comment, or a comment.
+STRING_OR_COMMENT = re.compile(r"""(?P<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""",
+                               re.S)
+
+
+class Failed(Exception):
+    pass
+
+
+def git(*args):
+    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True)
+    if out.returncode != 0:
+        raise Failed(f"git {' '.join(args)}: {out.stderr.decode(errors='replace').strip()}")
+    return out.stdout.decode(errors="surrogateescape")
+
+
+def default_base():
+    try:
+        return "origin/pre-main" if git("ls-remote", "--heads", "origin", "pre-main").strip() else "origin/main"
+    except Failed:
+        return "origin/main"
+
+
+def is_test_file(path):
+    return TEST_FILE.search(path) is not None
+
+
+def read_code(path):
+    """The file's text with each comment blank, on the lines it had, and the span of each string in it."""
+    strings = []
+
+    def blank(m):
+        if m.group("string"):
+            strings.append(m.span())
+            return m.group()
+        return re.sub(r"[^\n]", " ", m.group())
+
+    return STRING_OR_COMMENT.sub(blank, path.read_bytes().decode(errors="replace")), strings
+
+
+def changed(merge_base):
+    """{path: its path at the merge base, None for an untracked file} of the files the change leaves in the working
+    tree."""
+    fields = iter(git("diff", "--name-status", "-M", "-z", merge_base, "--").split("\0"))
+    paths = {}
+    for status in filter(None, fields):
+        old = next(fields)
+        new = next(fields) if status[0] in "RC" else old
+        if status[0] != "D":
+            paths[new] = old
+    paths.update(dict.fromkeys(filter(None, git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))))
+    return paths
+
+
+def added_lines(merge_base, old, new):
+    patch = git("diff", "-M", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", merge_base, "--",
+                *{old, new})
+    lines = set()
+    for start, count in re.findall(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", patch, re.M):
+        lines.update(range(int(start), int(start) + int(count or 1)))
+    return lines
+
+
+def boundaries(root):
+    """The bullets of the ## Mock boundaries section, and the backticked globs in them."""
+    doc = root / WORKFLOW
+    section = re.search(r"^## Mock boundaries[ \t]*\n(.*?)(?=^## |\Z)",
+                        doc.read_text(errors="replace") if doc.is_file() else "", re.M | re.S)
+    bullets = re.findall(r"^\s*[-*] +(.*?)\s*$", section.group(1) if section else "", re.M)
+    return bullets, [g for b in bullets for g in re.findall(r"`([^`]+)`", b)]
+
+
+def findings(root, merge_base):
+    bullets, globs = boundaries(root)
+    quoted = f". This repo's boundaries: {'; '.join(bullets)}" if bullets else ""
+
+    def exempt(subject):
+        return any(fnmatch.fnmatchcase(subject.lower(), g.lower()) for g in globs)
+
+    for path, old in sorted(changed(merge_base).items()):
+        rules = [r for r in RULES if path.endswith(r.extensions)]
+        if not rules or not is_test_file(path) or exempt(path) or not (root / path).is_file():
+            continue
+        text, strings = read_code(root / path)
+        hits = []
+        for rule in (r for r in rules if r.needs in text):
+            for m in rule.pattern.finditer(text):
+                sample = any(start < m.start() < end for start, end in strings)
+                if not sample and not exempt(m.groupdict().get("specifier", "")):
+                    first = text.count("\n", 0, m.start()) + 1
+                    hits.append((rule, range(first, first + m.group().count("\n") + 1)))
+        if not hits:
+            continue
+        added = set(range(1, text.count("\n") + 2)) if old is None else added_lines(merge_base, old, path)
+        reported = {(min(added.intersection(span)), rule.name, rule.fix) for rule, span in hits
+                    if added.intersection(span)}
+        for line, name, fix in sorted(reported):
+            yield f"{path}:{line}: {name}: {fix}{quoted}"
+
+
+def main(argv):
+    usage = __doc__.replace("<rules>", "\n".join(f"  {r.name:<16}  {r.what}" for r in RULES))
+    if argv in (["--help"], ["-h"]):
+        print(usage, end="")
+        return 0
+    if len(argv) > 1 or any(a.startswith("-") for a in argv):
+        print(usage, end="", file=sys.stderr)
+        return 2
+    try:
+        os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
+        base = argv[0] if argv else default_base()
+        try:
+            git("rev-parse", "--verify", "-q", f"{base}^{{commit}}")
+        except Failed:
+            raise Failed(f"{base} does not resolve to a commit") from None
+        lines = list(findings(pathlib.Path("."), git("merge-base", base, "HEAD").strip()))
+    except Failed as e:
+        print(f"dk-testlint: {e}", file=sys.stderr)
+        return 2
+    for line in lines:
+        print(line)
+    return 1 if lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

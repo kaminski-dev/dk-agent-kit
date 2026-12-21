@@ -15,15 +15,16 @@ The dk skills keep the shared process; each repo keeps only its own facts in sma
 | `docs/agents/issue-tracker.md` | `gh` recipes, sub-issues, blocking, scope amendments | every skill that touches issues |
 | `docs/agents/triage-labels.md` | label strings | triage, to-spec, to-tickets, issue-flow |
 | `docs/agents/domain.md` | glossary and ADR locations, the glossary change rule | domain-modeling, grill-with-docs, triage |
-| `docs/agents/workflow.md` | repo parameters only, and the risk paths | issue-flow, code-review's `tier` |
+| `docs/agents/workflow.md` | repo parameters only, the risk paths and the mock boundaries | issue-flow, code-review's `tier`, `dk-testlint` |
 | `docs/agents/verify.md` | stack start, stubs, suites, seeding, login, endpoints | verify |
 | `GLOSSARY.md` | the domain glossary (Matt's skills look for this name) | all |
 | `CODING_STANDARDS.md` | judgement calls for review | code-review |
 | `.claude/settings.json` | `env.GH_REPO` | the harness |
+| `.claude/gate.sh` | the repo's gate, with the two checks the **Gate** step asks for | `dk-gate`, dk-guard's push hook |
 
 ## 1. Explore
 
-Read what exists before proposing anything: `git remote -v`, `AGENTS.md` / `CLAUDE.md`, `docs/agents/*`, `GLOSSARY.md` or `CONTEXT.md`, `docs/adr/`, `CODING_STANDARDS.md`, `.claude/settings.json`, `.gitignore` (are `docs/agents/` and `docs/research/` tracked? `git check-ignore -v docs/agents/x.md docs/research/x.md`), and the labels (`gh label list --json name`).
+Read what exists before proposing anything: `git remote -v`, `AGENTS.md` / `CLAUDE.md`, `docs/agents/*`, `GLOSSARY.md` or `CONTEXT.md`, `docs/adr/`, `CODING_STANDARDS.md`, `.claude/settings.json`, `.claude/gate.sh` and its self-test, `.gitignore` (are `docs/agents/` and `docs/research/` tracked? `git check-ignore -v docs/agents/x.md docs/research/x.md`), and the labels (`gh label list --json name`).
 
 ## 2. Draft, then confirm in one round
 
@@ -34,6 +35,9 @@ Draft every change, then show the user the list with one recommended answer per 
 - **Coding standards**: move the judgement calls from `AGENTS.md` (a "Code defaults" section or similar) into `CODING_STANDARDS.md` per [coding-standards.md](coding-standards.md). Lines that only navigate (where a module lives, which file to read first) stay in `AGENTS.md`.
 - **Workflow**: cut `docs/agents/workflow.md` down to the parameters in [workflow-parameters.md](workflow-parameters.md); the shared sequence lives in the `dk:issue-flow` skill. Keep every repo-specific fact, and drop only lines `dk:issue-flow` states equally. Add its `## Risk paths` section when the repo has none, with the repo's own risky paths added.
 - **Verify**: cut the repo's verify recipe down to `docs/agents/verify.md` with the facts the `dk:verify` skill lists under "The repo's verify doc"; the protocol lives in the skill.
+- **Gate**: `.claude/gate.sh` owes two checks. Each one it lacks (both, in a repo with no gate) is a gap, listed with the diff that closes it:
+  - It calls `dk-testlint` and fails when that does. `dk-testlint --help` gives the line that finds the command under the push hook.
+  - It fails when a test's database cannot start, proven by a case in the gate's own self-test: with Docker unreachable and a database test in the diff, the gate exits non-zero. A repo whose tests use no database owes only the first check.
 - **AGENTS.md**: the pointer block below, replacing whatever section pointed at the workflow before.
 - **Ignore rules**: a `.gitignore` exception for `docs/research/` when it is ignored.
 - **Monthly runs**: on a host whose scheduler outlives the session and runs on this machine, offer one weekly task in the repo's T3 project per monthly run: prompt `/dk:retro scheduled`, and `/dk:verify-doc-check scheduled` when the repo has `docs/agents/verify.md`, each with `schedule: {type: "fixed_time", timeOfDay: "07:00", weekdays: [1]}`. Each run starts with `dk-runs due`, so the weekly task runs the skill about once a month and again after a missed week. T3 Code's scheduled tasks qualify (`schedule_task`, loaded with ToolSearch); Claude Code's `CronCreate` (session-only) and cloud scheduled tasks (no access to this machine's transcripts or Docker) do not, and there the session baseline's line on runs more than 35 days old is the only reminder.
