@@ -29,10 +29,10 @@ Start it again after each push, after an action of yours that changes what block
 - `merged`: run step 7 for it, then start the tickets that waited on this PR: one it blocked, or the later PR of a merge order.
 - `deadline passed: no merge after <n> minutes of watching` (exit 3): tell the user the PR is still open and no longer watched.
 
-Under T3 Code, call `watch_pull_request` with `until: "merged"` in place of `pr-wait --until merged`: a background command there ends after two hours at most, and the maintainer often takes longer. Call it once per PR, as the last call before the handoff message; it stays on across wakes and pushes. What each wake asks:
+Under T3 Code, call `watch_pull_request` with `until: "merged"` in place of `pr-wait --until merged`: a background command there ends after two hours at most, and the maintainer often takes longer. Make it the last call before the handoff message, and keep the watch on through every handoff: T3 Code's wakes ask for `unwatch_pull_request` before you hand back, and without the watch the merge wakes no one. Call it again only when a wake says T3 Code stopped watching an open PR. What each wake asks:
 
 - a merge or a close: what `merged` and `closed without merging` ask above.
-- a conflict: rebase onto `origin/<base>` and push, then start `pr-wait` up to ready on the new head and hand the PR over again, as for `merge state is DIRTY`.
-- anything else (a failed check, passed checks, a comment, a review): start `pr-wait` up to ready again on the current head. Its lines name what arrived, with the `(not a collaborator)` tag, and ask what they ask above.
+- a conflict or a required rebase: what `merge state is DIRTY` asks above, with `pr-wait` up to ready started on the new head.
+- anything else (a failed check, passed checks, a comment, a review): start `pr-wait` up to ready again on the current head. Its lines name what arrived, with the `(not a collaborator)` tag, and ask what they ask above. Past the 6 hours its state lasts, it reports only what comes after: read the comments and reviews the wake lists from the PR, each with its `authorAssociation`, and treat them as those lines ask.
 
-T3 Code's watch leaves one gap: a base that moves over the PR's files without a conflict wakes nothing.
+Two events wake nothing under T3 Code's watch: a base that moves over the PR's files without a conflict, and a comment or review from the gh account you work under, which is the maintainer's own. So the handoff asks the maintainer to answer in this thread rather than on the PR.
