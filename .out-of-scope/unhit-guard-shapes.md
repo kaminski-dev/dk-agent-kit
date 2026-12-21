@@ -85,6 +85,6 @@ The searches ran on 2026-12-21 over the 30 days before: every `tool_use` block w
 | `mcp__github__push_files`, `mcp__github__create_or_update_file` | the push gate, and the deny on a push to `main` | 0 |
 | `mcp__github__merge_pull_request` | no rule, as `gh pr merge` has none either: that a merge is the maintainer's is skill text | 0 |
 
-- **`pull_request_create`**: 77 of the 79 calls followed a `git push` in the same session, which ran the gate. Of the other two, one followed a `dk-gate` run by hand and one was in a repo without a gate. A hit is a create that pushes a commit no gate ran on. The call does pass one hook, `pr-attribution`, which reads its body.
+- **`pull_request_create`**: 77 of the 79 calls followed a `git push` in the same session, which ran the gate. Of the other two, one followed a `dk-gate` run by hand and one was in a repo without a gate. A hit is a create that pushes a commit no gate ran on. The call does pass one hook, `pr-attribution`, which reads its body and, since #262, denies a create whose commits add a comment line no comment reviewer read.
 - **`create_issue`**: 4 of the 5 bodies opened with `Found while working on #N`, and all 4 carried the `Not folded in:` line. A hit is one without it.
 - **The other four**: no call at all. A hit is any call that merges without the maintainer's word, or that writes to `main` or past a gate.
