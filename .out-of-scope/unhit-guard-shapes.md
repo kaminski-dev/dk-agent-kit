@@ -75,7 +75,7 @@ Search: on 2026-12-03, the 118,982 calls of the 2026-12-01 extract plus 12,903 d
 
 The Bash guard and the push gate match Bash calls. T3 Code's own tools and the GitHub MCP server do the same work outside Bash, so a rule on the command never reads them. #254 recorded the shapes below without a guard issue of their own; a first hit opens one.
 
-The searches ran on 2026-12-21 over the 30 days before: every `tool_use` block with the tool's name in the assistant records of the 3,402 transcripts under `~/.claude/projects` modified in that time, each block counted once by its id.
+The searches ran on 2026-12-21 over the 30 days before: every `tool_use` block with the tool's name among the 111,795 in the assistant records of the 3,411 transcripts under `~/.claude/projects` modified in that time, each call counted once by its id.
 
 | Call | What it passes by | Calls |
 |---|---|---|

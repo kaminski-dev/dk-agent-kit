@@ -101,8 +101,10 @@ watches it with `pr-wait --until merged` until the merge: a conflict gets a
 rebase and a push, a merge the after-merge steps, with no one relaying either.
 Under T3 Code, which rules out Monitor for PR waits, `pr-wait` runs in the
 background up to the ready gate, and T3 Code's own `watch_pull_request` watches
-to the merge. It does not wake on a base that moved over the PR's files without
-a conflict.
+to the merge: a wake that is neither a merge nor a conflict starts `pr-wait`
+again on the current head. That watch does not wake on a base that moved over
+the PR's files without a conflict, nor on a comment from your own GitHub
+account, so answer a PR handed over there in its thread.
 A base `workflow.md` names under **No CI** skips the watcher's wait for checks
 to register. A PR that went stale while others merged gets
 `/dk:modernize`: it rebases the PR, or describes a rework or recommends
@@ -175,8 +177,8 @@ text and `AGENTS.md` the last.
 
 **Under T3 Code** L1 holds as in the CLI: the hooks fire, and an ask rule, the
 guard's or the settings', still prompts in Full access (`bypassPermissions`).
-L3 is absent there, since it runs only in auto mode. T3 Code's own PR and issue
-tools (`pull_request_create`, which pushes the branch itself,
+L3 runs only in a thread set to auto mode, so Full access has none. T3 Code's
+own PR and issue tools (`pull_request_create`, which pushes the branch itself,
 `pull_request_merge`, `create_issue`) and the GitHub MCP server's write tools
 are not Bash calls, so neither the guard nor the push gate reads them; the one
 hook on them is the PR-body check under **Session hooks**. No past call slipped
@@ -247,13 +249,15 @@ cd ~/workspace/dk-agent-kit
 The marketplace is added from the local path, and its relative plugin
 sources load straight from this checkout: after `git pull`, `/reload-plugins`
 or a restart applies the changes, with no version bump and no
-`claude plugin update`.
+`claude plugin update`. A change under `settings/` needs
+`./bootstrap.sh --apply` too, which writes it to `~/.claude/settings.json`.
 
 A hook script, a `dk-*` command, a file a `SKILL.md` points at and a permission
-rule in the settings are read on each use, so a change to one applies at once,
-in open sessions too. A running session keeps the `SKILL.md` texts, the skill
-list, the agent definitions and the hook matchers it started with. T3 Code runs
-one `claude` process per thread, so a thread picks those up in one of four ways:
+rule in the settings are read on each use, so a change to one
+applies at once, in open sessions too. A running session keeps the `SKILL.md`
+texts, the skill list, the agent definitions and the hook matchers it started
+with. T3 Code runs one `claude` process per thread, so a thread picks those up
+in one of four ways:
 
 - it is a new thread, which starts a new process;
 - `/reload-plugins`, typed in the open thread;
