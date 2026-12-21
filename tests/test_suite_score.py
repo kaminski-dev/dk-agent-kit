@@ -326,9 +326,18 @@ RUNNERS = (
      ["src/list.test.tsx > the list > sorts  [admin/src/list.test.tsx, web/src/list.test.tsx]"]),
     ("bun test, a file that does not load",
      "src/list.test.tsx:\n\n# Unhandled error between tests\n-------\nSyntaxError: Export named 'x' not found\n", None),
+    ("go test's timeout as Go 1.22 prints it",
+     "panic: test timed out after 2s\nrunning tests:\n\tTestClock (2s)\n\tTestClock/ticks (2s)\n\n"
+     "goroutine 17 [running]:\nFAIL\texample.com/app/bill\t2.01s\nFAIL\n",
+     ["example.com/app/bill TestClock  [bill/clock_test.go]"]),
+    ("go test's timeout as Go 1.26 prints it",
+     "panic: test timed out after 2s\n\trunning tests:\n\t\tTestClock (2s)\n\t\tTestClock/ticks (2s)\n\n"
+     "goroutine 17 [running]:\nFAIL\texample.com/app/bill\t2.01s\nFAIL\n",
+     ["example.com/app/bill TestClock  [bill/clock_test.go]"]),
 )
 restart()
-commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "", **FREE})
+commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "",
+                                "bill/clock_test.go": "package bill\n\nfunc TestClock(t *testing.T) {}\n", **FREE})
 for name, output, failing in RUNNERS:
     script = TMP / "runner.sh"
     script.write_text(f"{UNDONE} && exit 0\nprintf '%b' \"{output}\"\nexit 1\n".replace("\033", "\\033"))
