@@ -12,7 +12,10 @@ or merge wait outside run_in_background, though not three quick reads of the
 merge state) or dropped the issue body (`gh issue view --comments`) or put
 the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or
 opened a PR whose change touches a stored-row path of the repo's workflow.md with
-no `Old rows:` line in the body (`gh pr create`) or removed a
+no `Old rows:` line in the body (`gh pr create`) or opened a PR whose commits add
+a comment line no comment reviewer read, in a repo of the gh user (`gh pr create`
+or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
+cannot read, and on any error of its own) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
@@ -1523,6 +1526,12 @@ def sub_heredocs(seg):
     return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
+def sub_words(seg):
+    """The words of the commands inside the segment's substitutions, at any depth, one text per command: what a
+    `printf` or `echo` there prints."""
+    return [" ".join(inner.words) for sub in seg.subs for inner in sub]
+
+
 TIER_FILL = LazyPattern(r"^\*\*Tier:\*\* \$(?:\(\)|\w+|\{\w+\})[ \t]*$", re.M)  # one line, as `tier` prints it
 FILL = LazyPattern(r"\$[({A-Za-z_]")
 
@@ -1578,7 +1587,7 @@ def pr_body_words(segs, cwd):
         texts = [walk.resolve(b, seg)[0] for b in bodies]
         whole = bool(bodies or files) and all(known_text(b, seg, known) for b in bodies)
         if any("$" in b for b in bodies):
-            texts += sub_heredocs(seg)
+            texts += sub_heredocs(seg) + sub_words(seg)
             texts += [h for b in bodies for m in VARIABLE.finditer(b) for h in assigned.get(m.group(1) or m.group(2), [])]
         for name, attached in files:
             if name == "-":
@@ -1687,6 +1696,163 @@ def touched_stored_row(root, base):
         return None
     return next((file for file in sorted(filter(None, "\0".join(changed).split("\0"))) for glob in globs
                  if fnmatch.fnmatchcase(file.lower(), glob.lower())), None)
+
+
+COMMENT_REVIEW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comment-review.py")
+COMMENT_CHECK_SECONDS = 15  # the check's share of the hook's 30 s; past it the PR opens
+UNCOVERED = LazyPattern(r"^(.+?):(\d+): (.*)$")
+SHOWN_LINES = 10
+COMMENT_DENIAL = "no comment reviewer has read"
+REMOTE_URL = LazyPattern(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/[^/]+?(?:\.git)?/*$", re.I)
+
+
+def comment_review_finding(path, refs, switches):
+    """The deny for a PR opened in the directory `path` with `refs` (pr_refs) whose commits add a comment line no
+    comment reviewer read, by `dk-comment-review check` from the merge base with the base to the head, or None. None
+    as well for a PR whose head is pre-main or that is a batch PR, a repo the gh user does not own or that the guard
+    cannot classify, a checkout, head or base it cannot resolve, and any error of its own, a slow check included: a
+    bug here never keeps a PR from opening."""
+    try:
+        root = pr_checkout(path, refs, switches)
+        head = root and (refs.get("head", "").rpartition(":")[2] or current_branch(root))
+        if not head or head in SHARED or not owned(root):
+            return None
+        base = refs.get("base") or local_base(root)
+        fixed = next((git_read(root, "merge-base", ref, "HEAD") for ref in (f"origin/{base}", base)
+                      if git_read(root, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
+        if not fixed:
+            return None
+        import subprocess
+        out = subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "check", fixed, "HEAD"], cwd=root,
+                             capture_output=True, text=True, timeout=COMMENT_CHECK_SECONDS)
+        rows = [m for m in map(UNCOVERED.match, out.stdout.splitlines()) if m]
+        if out.returncode != 1 or not rows:  # 2, or a crash's 1 with no row, is the check failing: it passes
+            return None
+    except Exception:
+        return None
+    shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
+    more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
+    return ("deny", f"This PR adds {len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}: "
+            f"{shown}{more}. Start a `dk:comment-reviewer` subagent now, with this prompt as written:\n\n"
+            f"Axis: Comments, ids CM.\nFixed point: {fixed}. Diff: `cd {shlex.quote(root)} && git diff "
+            f"{fixed}...HEAD`.\n\nIt records the lines it reads as its last step, so this call passes once it is "
+            "done. Answer each finding it reports as dk:code-review's step 5 does: fix it in a commit on this branch, "
+            "or keep the comment with your reason. Deleting a comment needs no second review; a fix that adds or "
+            "rewords a comment line gets its own reviewer call. Then run this call again, in this same turn: the "
+            "review, the fixes and the retry are yours to settle, with no question to the maintainer.")
+
+
+def owned(root):
+    """Whether the gh user, as gh's hosts.yml names it for origin's host, owns origin, the upstream remote and the
+    remote gh resolved as the base repo (`gh repo set-default`): dk:issue-flow's **Ownership.** from local files,
+    since the hook asks no network. False when the guard cannot tell. A fork whose parent no remote names reads as
+    its owner's."""
+    remotes = collections.defaultdict(dict)
+    for line in (git_read(root, "config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$") or "").splitlines():
+        key, _, value = line.partition(" ")
+        name, _, field = key[len("remote."):].rpartition(".")
+        remotes[name].setdefault(field, value)
+    owners = []  # (host, owner) of each repo read
+    for name, fields in remotes.items():
+        resolved = fields.get("gh-resolved", "")
+        if name in ("origin", "upstream") or resolved:
+            m = REMOTE_URL.match(fields.get("url", ""))
+            owners.append((m.group(1).lower(), m.group(2).lower()) if m else (None, None))
+    origin = REMOTE_URL.match(remotes.get("origin", {}).get("url", ""))
+    login = origin and gh_login(origin.group(1).lower())
+    return bool(login) and all(owner == (origin.group(1).lower(), login.lower()) for owner in owners)
+
+
+def gh_login(host):
+    """The user gh is logged in as on `host`, from its hosts.yml; None when it names none."""
+    folder = os.environ.get("GH_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "gh")
+    try:
+        with open(os.path.join(folder, "hosts.yml"), encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    current = None
+    for line in lines:
+        top = re.match(r"""^["']?([^\s#"':][^"':]*)["']?:\s*$""", line)
+        if top:
+            current = top.group(1).lower()
+            continue
+        user = re.match(r"""^\s+user:\s*["']?([^\s"'#]+)""", line)
+        if user and current == host:
+            return user.group(1)
+    return None
+
+
+def local_base(root):
+    """The base a PR is measured from when the call names none: tier's default_base from local refs alone, as
+    require-worktree reads it, since origin may not answer in the hook's time."""
+    out = git_read(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin/pre-main",
+                   "refs/remotes/origin/HEAD") or ""
+    refs = dict(line.partition(" ")[::2] for line in out.splitlines())
+    if "refs/remotes/origin/pre-main" in refs:
+        return "pre-main"
+    default = refs.get("refs/remotes/origin/HEAD", "")
+    return default[len("refs/remotes/origin/"):] if default.startswith("refs/remotes/origin/") else "main"
+
+
+def pr_open_refs(words, fill):
+    """pr_refs of a call that opens a PR: `gh pr create` or `new`, or a `gh api` write to a repo's `pulls`, its head
+    and base from the call's fields; None for every other command."""
+    args = gh_args(words) or []
+    if args[:2] in (["pr", "create"], ["pr", "new"]):
+        return pr_refs(words, fill)
+    if args[:1] != ["api"] or api_reads(args[1:]):
+        return None
+    fields, endpoint, it = {}, None, iter(args[1:])
+    for w in it:
+        if w in ("-X", "--method"):
+            next(it, None)
+        elif w in API_SHORT_FIELDS or w in API_FIELDS:
+            fields.setdefault(*next(it, "").partition("=")[::2])
+        elif w[:2] in API_SHORT_FIELDS:
+            fields.setdefault(*w[2:].partition("=")[::2])
+        elif w.split("=", 1)[0] in API_FIELDS:
+            fields.setdefault(*w.split("=", 1)[1].partition("=")[::2])
+        elif w in API_VALUE_OPTIONS:
+            next(it, None)
+        elif endpoint is None and not w.startswith("-"):
+            endpoint = w
+    pulls = re.fullmatch(r"/?repos/([^/]+/[^/]+)/pulls/?", fill(endpoint or ""))
+    if not pulls:  # a write to `pulls` itself is a create: an update or a comment goes to a PR's own path
+        return None
+    refs = {name: fill(fields[name]) for name in ("head", "base") if fields.get(name)}
+    if "{" not in pulls.group(1):  # gh fills {owner}/{repo} from the checkout's own repo
+        refs["repo"] = pulls.group(1)
+    return refs
+
+
+def comment_review_words(segs, cwd):
+    """comment_review_finding for each call in the command that opens a PR, in the directory it runs in."""
+    walk, switches = Walk(cwd), []
+    for seg in segs:
+        words = walk.follow(seg)
+        if not words or os.path.basename(words[0]) not in ("git", "gh"):
+            continue
+        path = walk.path(seg)
+        switches += filter(None, [switch_of(seg, words, path)])
+        refs = pr_open_refs(words, lambda value: walk.resolve(value, seg)[0])
+        if refs is not None and (finding := comment_review_finding(path, refs, SwitchesBefore(seg.step, switches))):
+            return [finding]
+    return []
+
+
+def check_comment_review(cmd, cwd):
+    """comment_review_words for a command the splitter cannot read, each switch in the raw text before a call
+    counting as one that may run."""
+    switches = []
+    for _, words, path in sorted([*raw_invocations(cmd, cwd, "git"), *raw_invocations(cmd, cwd, "gh")],
+                                 key=lambda row: row[0]):
+        switches += filter(None, [switch_of(None, words, path)])
+        refs = pr_open_refs(words, lambda value: value)
+        if refs is not None and (finding := comment_review_finding(path, refs, SwitchesBefore(None, switches))):
+            return [finding]
+    return []
 
 
 def check_pr_attribution(cmd, cwd):
@@ -2530,13 +2696,15 @@ def decide(cmd, cwd, background=False, agent_type=None):
             + check_postgres(raw) + check_dk_gc(raw) + check_zsh_names(raw) + check_waits(raw) \
             + check_modifiers(raw) + check_command_variable(raw) + check_function_names(raw) \
             + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw) \
-            + check_pr_attribution(cmd, cwd) + check_comment_record(raw, agent_type)
+            + check_pr_attribution(cmd, cwd) + check_comment_record(raw, agent_type) \
+            + check_comment_review(raw, cwd)
     else:
         findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
-            + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type)
+            + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
+            + comment_review_words(segs, cwd)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]

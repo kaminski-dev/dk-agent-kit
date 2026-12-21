@@ -14,6 +14,11 @@ if not pr_route or "Once it is merged, run step 1 again and write step 3's body 
                    "collection predates the fix PR." not in pr_route.group(0):
     errors.append("skills/batch-pr: step 2's `pr` route does not run step 1 again after the fix PR merges")
 
+if not pr_route or not re.search(r"after its `dk:comment-reviewer` call when a fix adds or rewords a comment line",
+                                 pr_route.group(0)):
+    errors.append("skills/batch-pr: step 2's `pr` route must open its fix PR after a dk:comment-reviewer call when a "
+                  "fix adds or rewords a comment line (#262)")
+
 # The latest run across all workflows can be a Dependabot run that tests nothing (#98).
 evidence = re.search(r"^- \*\*Evidence\*\*: .*(?:\n  .*)*", skills["batch-pr"].read_text(), re.M)
 evidence = evidence.group(0) if evidence else ""
