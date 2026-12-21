@@ -12,6 +12,7 @@ The `dk:issue-flow` skill holds the shared sequence. A repo's `workflow.md` keep
 - **Customer reply**: language, form of address, headers, tone.
 - **Production data**: how one-off data fixes and backfills are delivered.
 - **Risk paths**: the section below, copied in and trimmed or extended to the repo's own paths. `dk:code-review`'s `tier` script reads it, so a repo without it never gets the small tier.
+- **Mock boundaries**: a `## Mock boundaries` section of bullets with backticked globs, one per module whose job is to reach an outside system, or per test path that mocks one (`` - Mail client: `@/lib/mail*` ``). `dk-testlint` reports no mock such a glob matches; a repo without the section gets its rules with no exemption.
 
 ## Risk paths
 
