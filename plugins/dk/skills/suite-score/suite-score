@@ -390,6 +390,13 @@ def corpus(args, scorer):
 
 # --- the command line
 
+def pattern(text):
+    try:
+        return re.compile(text)
+    except re.error as e:
+        raise argparse.ArgumentTypeError(f"not a regex: {e}")
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      usage=argparse.SUPPRESS, add_help=True)
@@ -397,7 +404,7 @@ def parse(argv):
     runs = argparse.ArgumentParser(add_help=False)
     runs.add_argument("--test", required=True)
     runs.add_argument("--setup")
-    runs.add_argument("--fail-line", type=re.compile)
+    runs.add_argument("--fail-line", type=pattern)
     runs.add_argument("--timeout", type=float, default=1800)
     runs.add_argument("--out", type=pathlib.Path)
     mode = modes.add_parser("branch", parents=[runs])
@@ -435,4 +442,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except OSError as error:  # exit 1 says that no test notices the change
+        stop(error)
