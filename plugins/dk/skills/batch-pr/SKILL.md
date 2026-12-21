@@ -37,7 +37,7 @@ Act on its exit code:
 
 - **0**: it printed the findings file. Read it and list every finding before fixing any, then work them through the route `docs/agents/workflow.md` sets as **Batch-review fixes** (`pr` when it sets none), as `dk:issue-flow` step 7 describes it, with these changes, since no PR exists yet:
   - `push`: the k-th finding's worktree takes `batch-review-<k>` for `<N>`, and the pushed commit's SHA is the fix's record, kept for the body in place of a thread reply.
-  - `pr`: one fix PR into `pre-main` for the findings. Give the user its URL and hold step 4 until they say it is merged, so the fixes are on `pre-main` before the batch PR opens. Once it is merged, run step 1 again and write step 3's body from its new output, since the first collection predates the fix PR.
+  - `pr`: one fix PR into `pre-main` for the findings, opened after its `dk:comment-reviewer` call when a fix adds or rewords a comment line. Give the user its URL and hold step 4 until they say it is merged, so the fixes are on `pre-main` before the batch PR opens. Once it is merged, run step 1 again and write step 3's body from its new output, since the first collection predates the fix PR.
   - A finding you skip, or that fails a fold-in test and is filed, keeps its reason for the body.
 - **3**: work the file it names as under **0**, if that is not done.
 - **4**: tell the user there is no local review, and go on with the body.

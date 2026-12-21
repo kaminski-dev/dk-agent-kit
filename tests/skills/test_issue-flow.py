@@ -101,6 +101,12 @@ for what, pattern in (
         errors.append(f"skills/issue-flow: step 7's routing bullet does not name {what}")
 if "pull_request_review_id ==" in step7:
     errors.append("skills/issue-flow: step 7 repeats step 6's inline query; point at it instead")
+# A batch-review fix PR gets its comment review before it opens, so its agent does not learn it from the PR check's
+# denial (#262).
+if not re.search(r"^  - `pr`: [^\n]*adds or rewords a comment line gets a `dk:comment-reviewer` call before its PR "
+                 r"opens[^\n]*fixed point", step7, re.M):
+    errors.append("skills/issue-flow/after-merge.md: the batch-review `pr` route must give a fix that adds or rewords "
+                  "a comment line a dk:comment-reviewer call before its PR opens")
 if "`<PR>-<comment>`" not in step7:
     errors.append("skills/issue-flow: step 7's push route needs a worktree key for a PR-comment finding")
 if not re.search(r"done.*inline record is such a reply whose `in_reply_to_id`", route):
