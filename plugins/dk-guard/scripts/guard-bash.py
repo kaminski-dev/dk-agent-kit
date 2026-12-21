@@ -272,7 +272,7 @@ class Segment:
         self.modifier_names = []  # `$name:x`, x a zsh modifier, unquoted or double-quoted
         self.heredoc_backticks = []  # the backtick substitutions in the body of its unquoted here-docs
         self.heredoc_bodies = []  # the text of its here-doc bodies, as written
-        self.fills_heredoc = False  # one of them holds an expansion, so its command reads another text
+        self.heredoc_fills = ""  # the text of those the shell expands, its substitutions read as `$()`
         self.defines = None  # the function name when the segment is `f()`, `f ()` or `function f`
         self.loop_last = None  # for a one-line `for x (a b) cmd` header, the last segment of the sublist it repeats
         self.inside = frozenset()  # the ids of the subshells and compound commands it runs in
@@ -526,7 +526,7 @@ class Splitter:
             if expands:
                 body, text, subs = Splitter("\n".join(lines), self.shell, True, self.depth + 1), [], []
                 body.double(text, subs, None)
-                seg.fills_heredoc = seg.fills_heredoc or "$" in "".join(text)
+                seg.heredoc_fills += "".join(text)
                 self.out += body.out
                 seg.subs += subs
                 seg.modifier_names += body.modifier_names
@@ -1520,17 +1520,25 @@ def sub_heredocs(seg):
     return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
-def prints_heredoc(seg):
-    """Whether a segment is a `cat` that prints its one here-doc as written."""
-    return seg.words == ["cat"] and len(seg.heredoc_bodies) == 1 and not seg.fills_heredoc
+LINE_FILL = LazyPattern(r"^[ \t>*_#+-]*\$", re.M)
+
+
+def lines_known(text, known):
+    """Whether the guard knows how each line of `text` starts: with no expansion but a variable in `known`. An
+    expansion further in (`**Tier:** $T`, a screenshot's URL) starts no line."""
+    return not LINE_FILL.search(VARIABLE.sub(lambda m: "" if (m.group(1) or m.group(2)) in known else m.group(), text))
+
+
+def prints_heredoc(seg, known):
+    """Whether a segment is a `cat` that prints its one here-doc, whose lines the guard knows."""
+    return seg.words == ["cat"] and len(seg.heredoc_bodies) == 1 and lines_known(seg.heredoc_fills, known)
 
 
 def known_text(word, seg, known):
-    """Whether the guard reads all of the text `word` has in the segment: it holds no expansion, or is one variable of
-    `known`, or one here-doc's `cat` (each substitution of the segment is one, since a word does not say which are its)."""
-    variable = VARIABLE.fullmatch(word)
-    return "$" not in word or bool(variable and (variable.group(1) or variable.group(2)) in known) \
-        or word == "$()" and all(len(sub) == 1 and prints_heredoc(sub[0]) for sub in seg.subs)
+    """Whether the guard knows the lines `word` has in the segment, a `$()` as one here-doc's `cat` (each substitution
+    of the segment is one, since a word does not say which are its)."""
+    return lines_known(word, known) \
+        or word == "$()" and all(len(sub) == 1 and prints_heredoc(sub[0], known) for sub in seg.subs)
 
 
 def pr_body_words(segs, cwd):
@@ -1542,7 +1550,7 @@ def pr_body_words(segs, cwd):
     body: it takes a text the guard cannot follow, or an earlier command that names the line, for a body that may
     have it."""
     walk, assigned, written, switches = Walk(cwd), {}, collections.defaultdict(list), []
-    known = set()  # the variables whose text the guard knows
+    known = set()  # the variables whose lines the guard knows
     for k, seg in enumerate(segs):
         words = walk.follow(seg)
         for name, op, value in assignments(seg.words):
@@ -1552,9 +1560,9 @@ def pr_body_words(segs, cwd):
                 known.update([name] if known_text(value, seg, known) else [])
         for op, target in seg.redirects:
             if op in (">", ">|", ">!", "&>"):
-                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies, prints_heredoc(seg))]
+                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies, prints_heredoc(seg, known))]
             elif op in (">>", "&>>"):
-                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies, prints_heredoc(seg)))
+                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies, prints_heredoc(seg, known)))
         if words and os.path.basename(words[0]) in ("git", "gh"):
             path = walk.path(seg)
             switches += filter(None, [switch_of(seg, words, path)])
@@ -1570,7 +1578,8 @@ def pr_body_words(segs, cwd):
         for name, attached in files:
             if name == "-":
                 texts += seg.heredoc_bodies
-                whole = whole and bool(seg.heredoc_bodies) and not seg.fills_heredoc and not seg.piped_in
+                whole = whole and bool(seg.heredoc_bodies) and lines_known(seg.heredoc_fills, known) \
+                    and not seg.piped_in
                 continue
             file = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
             writes = written.get(file, [])
@@ -1590,8 +1599,8 @@ def pr_body_words(segs, cwd):
 
 
 WORKFLOW = "docs/agents/workflow.md"
-OLD_ROWS = LazyPattern(r"Old rows[*_ \t]*:", re.I)
-OLD_ROWS_LINE = LazyPattern(r"^[ \t>*_#+-]*" + OLD_ROWS.pattern, re.I | re.M)  # not the Tier line's `; old rows: <path>`
+OLD_ROWS = LazyPattern(r"(?<!; )Old rows[*_ \t]*:", re.I)  # not the Tier line's `; old rows: <path>`
+OLD_ROWS_LINE = LazyPattern(r"^[ \t>*_#+-]*" + OLD_ROWS.pattern, re.I | re.M)
 
 
 def old_rows_finding(body, path, refs, switches):
