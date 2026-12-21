@@ -20,9 +20,10 @@ files, how many test files <base> does not have (a moved one included), and the 
 split only informs: the tier comes from all changed lines. A change that touches a stored-row path ends the line with
 `; old rows: <the first matching path>`: it owes dk:verify's proof on rows older than the change.
 
-A test file is one whose name ends in `_test` before its extension, starts with `test_`, or has `.test.` or `.spec.`
-before the extension, or one in a `tests`, `__tests__` or `e2e` directory at any depth. Another script imports this
-definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names the loader:
+A test file is one whose name ends in `_test` before its extension, starts with `test_`, has `.test.` or `.spec.`
+before the extension, or ends in `.snap`, or one in a `tests`, `__tests__`, `e2e` or `testdata` directory at any depth.
+Another script imports this definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names
+the loader:
 
     loader = importlib.machinery.SourceFileLoader("tier", "<path to tier>")
     tier = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", loader))
@@ -39,10 +40,11 @@ import sys
 
 SMALL_LINES, SMALL_FILES, STANDARD_LINES = 60, 3, 500
 WORKFLOW = "docs/agents/workflow.md"
-TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e)/"      # a test directory, at any depth
-                       r"|(^|/)test_[^/]*$"                # test_ledger.py
-                       r"|_test(\.[^/.]+)?$"               # bookings_test.go
-                       r"|\.(test|spec)\.[^/.]+$")         # list.test.tsx
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/"      # a test directory, at any depth
+                       r"|(^|/)test_[^/]*$"                         # test_ledger.py
+                       r"|_test(\.[^/.]+)?$"                        # bookings_test.go
+                       r"|\.(test|spec)\.[^/.]+$"                  # list.test.tsx
+                       r"|\.snap$")                                # list.test.tsx.snap
 
 
 def is_test_file(path):
