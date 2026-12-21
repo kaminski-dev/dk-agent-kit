@@ -16,7 +16,7 @@ The dk skills keep the shared process; each repo keeps only its own facts in sma
 | `docs/agents/triage-labels.md` | label strings | triage, to-spec, to-tickets, issue-flow |
 | `docs/agents/domain.md` | glossary and ADR locations, the glossary change rule | domain-modeling, grill-with-docs, triage |
 | `docs/agents/workflow.md` | repo parameters only, and the risk paths | issue-flow, code-review's `tier` |
-| `docs/agents/verify.md` | stack start, stubs, seeding, login, endpoints | verify |
+| `docs/agents/verify.md` | stack start, stubs, suites, seeding, login, endpoints | verify |
 | `GLOSSARY.md` | the domain glossary (Matt's skills look for this name) | all |
 | `CODING_STANDARDS.md` | judgement calls for review | code-review |
 | `.claude/settings.json` | `env.GH_REPO` | the harness |

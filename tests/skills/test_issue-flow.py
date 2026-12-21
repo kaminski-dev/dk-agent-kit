@@ -356,6 +356,15 @@ for what, pattern in (
         errors.append(f"skills/issue-flow: step 1 needs an **Ownership.** paragraph naming {what}")
 if not re.search(r"\*\*Ownership\.\*\*", re.search(r"^## 4\..*?(?=^## 5\.)", flow, re.M | re.S).group(0)):
     errors.append("skills/issue-flow: step 4's commits point at step 1's **Ownership.** for their attribution lines")
+# The regression test is written here, before dk:verify loads, so the pointer to its Bug fix row carries the path (#249).
+commits = re.search(r"^## 4\..*?(?=^## 5\.)", flow, re.M | re.S).group(0)
+if not re.search(r"the failing test lands first and the fix on top, so the history shows red then green", commits):
+    errors.append("skills/issue-flow: step 4 no longer asks for the failing test before the fix")
+if not re.search(r"[Bb]efore writing that test[^.]*`dk:verify`'s Bug fix row \(`\.\./verify/SKILL\.md`[^)]*\)[^.]*where", commits):
+    errors.append("skills/issue-flow: step 4 does not send the writer of a regression test to dk:verify's Bug fix row "
+                  "for where the case goes")
+if lib.CASE_HOME.search(commits):
+    errors.append("skills/issue-flow: step 4 says where a regression case goes; dk:verify's Bug fix row owns that")
 if not re.search(r"\*\*Ownership\.\*\*", note):
     errors.append("skills/issue-flow: step 6's **Comments.** must leave the marker out where step 1's **Ownership.** says")
 if not re.search(r"\*\*Ownership\.\*\*[^.]*`comment from <login>`", watch):
