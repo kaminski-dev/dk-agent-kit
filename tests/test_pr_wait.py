@@ -8,9 +8,15 @@ by the seconds since the first poll; `check_polls` does the same for the checks.
 is acme/ledger on github.com, with HOME in the case's directory so its lock and
 state files stay there. The summary-comment bodies copy the shapes CodeRabbit
 writes: its status and recent-review blocks, the rate-limit and the pause notice.
+
+The comment-review cases run the real dk-comment-review, with gh logged in as
+acme and a store of the case's own, in `remarks`: a checkout of acme/ledger
+whose commits the PR's head and base name. A `<name>` in a case is that
+commit's SHA, `<name:7>` its first seven characters.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +25,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "plugins", "dk", "skills", "issue-flow", "pr-wait")
+REVIEW_BIN = os.path.normpath(os.path.join(HERE, "..", "plugins", "dk-guard", "bin"))
+COMMENT_REVIEW = os.path.join(REVIEW_BIN, "..", "scripts", "comment-review.py")
+# The session running the tests may have some dk-guard's bin on PATH; a case chooses whether this one is there.
+OTHER_PATH = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                             if not os.path.exists(os.path.join(d, "dk-comment-review")))
+WARM = "# Warm the cache before the first request, so a cold start stays under a second.\n"
 OLD, HEAD, NEW = "0" * 40, "1" * 40, "2" * 40
 BASE, MOVED = "a" * 40, "b" * 40
 ME = {"login": "kaminski-dev", "__typename": "User"}
@@ -97,11 +109,13 @@ else:
 '''
 
 
-def pr(head=HEAD, state="OPEN", merge="CLEAN", base=BASE, comments=(), reviews=(), threads=(), totals=None):
+def pr(head=HEAD, state="OPEN", merge="CLEAN", base=BASE, comments=(), reviews=(), threads=(), totals=None,
+       branch="feat/1-x"):
     """totals: a connection's totalCount when it holds more than its nodes, as {"comments": 130}."""
     totals = totals or {}
     return {
-        "url": "https://github.com/acme/ledger/pull/1", "state": state, "headRefOid": head, "baseRefName": "main",
+        "url": "https://github.com/acme/ledger/pull/1", "state": state, "headRefOid": head, "headRefName": branch,
+        "baseRefName": "main",
         "mergeStateStatus": merge, "author": ME, "baseRef": {"target": {"oid": base}},
         **{key: {"totalCount": totals.get(key, len(nodes)), "nodes": list(nodes)}
            for key, nodes in (("comments", comments), ("reviews", reviews), ("reviewThreads", threads))},
@@ -163,6 +177,16 @@ HUMAN = "Please rename the flag"
 READY = pr(reviews=[review(7, "x")])
 PEER = {"login": "reviewer", "__typename": "User"}
 STRANGER = {"login": "drive-by", "__typename": "User"}
+
+
+def remarks(head, **kw):
+    """A PR on `remarks` whose head is that checkout's commit `head`, the bot's review on it, and every other ready
+    condition met."""
+    return pr(head=f"<{head}>", base="<main>", reviews=[review(7, "x", commit=f"<{head}>")], **kw)
+
+
+UNREVIEWED = ["1 comment line no comment reviewer has read, so ready is not reported on <commented:7>: app/cache.py:1",
+              "Start a dk:comment-reviewer subagent", "Fixed point: <main>."]
 
 # name: (fixture, exit code, lines stdout must hold, text stdout must not hold)
 CASES = {
@@ -366,7 +390,19 @@ CASES = {
     "an inherited GH_REPO: every gh call asks for origin's repo": (dict(
         polls=[pr(reviews=[review(12, "x")])], checks=GREEN, env={"GH_REPO": "kaminski-dev/dk-agent-kit"}, repo="acme/ledger"),
         0, ["reviews 12"], "deadline"),
+    "a comment line of the head no comment reviewer has read holds ready": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1, UNREVIEWED, "#1 ready on"),
 }
+
+
+SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, set in main()
+
+
+def fill(value):
+    """`value` with each `<name>` of SHAS replaced by its SHA and each `<name:7>` by its first seven characters."""
+    text = json.dumps(value)
+    text = re.sub(r"<(\w+):7>", lambda m: SHAS[m.group(1)][:7], text)
+    return json.loads(re.sub(r"<(\w+)>", lambda m: SHAS.get(m.group(1), m.group(0)), text))
 
 
 def case_env(root, name, fix):
@@ -378,7 +414,15 @@ def case_env(root, name, fix):
         os.makedirs(os.path.join(case, ".local", "state", "pr-wait"))
         with open(os.path.join(case, ".local", "state", "pr-wait", "acme__ledger__1.json"), "w") as f:
             json.dump(fix["state"], f)
-    return case, {"PATH": f"{root}/bin:{os.environ['PATH']}", "FIX": f"{case}/fix.json", "STATE": case, "HOME": case}
+    path = f"{root}/bin:{OTHER_PATH}" if fix.get("no_review") else f"{root}/bin:{REVIEW_BIN}:{OTHER_PATH}"
+    return case, {"PATH": path, "FIX": f"{case}/fix.json", "STATE": case, "HOME": case,
+                  "GH_CONFIG_DIR": f"{root}/gh/{fix.get('login', 'acme')}", "DK_COMMENT_REVIEW_DIR": f"{case}/store"}
+
+
+def record(root, env):
+    """What dk:comment-reviewer's last step runs, in the remarks checkout, whose HEAD is the commented head."""
+    subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "record", SHAS["main"]], cwd=os.path.join(root, "remarks"),
+                   env=env, check=True, capture_output=True)
 
 
 def start(root, case, env, fix, extra=()):
@@ -412,7 +456,10 @@ def check(name, proc, out, err, code, want, unwanted, fix=None, case=None):
 
 
 def run_case(root, name, fix, code, want, unwanted):
+    fix, want, unwanted = fill([fix, want, unwanted])
     case, env = case_env(root, name, fix)
+    if fix.get("record"):
+        record(root, env)
     proc = start(root, case, env, fix)
     out, err = proc.communicate(timeout=60)
     return check(name, proc, out, err, code, want, unwanted, fix, case)
@@ -502,9 +549,39 @@ def checkout(root, name, workflow=None):
             f.write(f"# Workflow\n\n## PRs and merge\n\n{workflow}\n- PRs target `main`.\n")
 
 
+def remarks_checkout(root):
+    """acme/ledger with commits `main`, `plain` (code alone) and `commented` (a comment line and code), each on main,
+    HEAD on `commented`; and gh's hosts.yml for the logins `acme`, the repo's owner, and `other`."""
+    path = os.path.join(root, "remarks")
+    checkout(root, "remarks")
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(name, text):
+        os.makedirs(os.path.join(path, "app"), exist_ok=True)
+        with open(os.path.join(path, "app", "cache.py"), "w") as f:
+            f.write(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", name)
+        SHAS[name] = git("rev-parse", "HEAD")
+
+    git("commit", "-q", "--allow-empty", "-m", "main")
+    SHAS["main"] = git("rev-parse", "HEAD")
+    commit("plain", "def warm(cache):\n    cache.fill()\n")
+    git("checkout", "-q", "--detach", SHAS["main"])
+    commit("commented", WARM + "def warm(cache):\n    cache.fill()\n")
+    for login in ("acme", "other"):
+        os.makedirs(f"{root}/gh/{login}")
+        with open(f"{root}/gh/{login}/hosts.yml", "w") as f:
+            f.write(f"github.com:\n    users:\n        {login}:\n    user: {login}\n")
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
         os.makedirs(f"{root}/bin")
+        remarks_checkout(root)
         with open(f"{root}/bin/gh", "w") as f:
             f.write(STUB)
         os.chmod(f"{root}/bin/gh", 0o755)

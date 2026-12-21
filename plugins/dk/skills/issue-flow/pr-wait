@@ -93,6 +93,8 @@ import html
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -138,13 +140,19 @@ FAILED = ("fail", "cancel")
 # gh pr checks buckets, worst first. Duplicate names (push and pull_request runs
 # of one job) collapse to the worst bucket.
 RANK = {"fail": 4, "cancel": 3, "pending": 2, "pass": 1, "skipping": 0}
+# dk-guard's dk-comment-review check, as its check at PR open runs it (guard-bash.py's comment_review_finding): a row
+# per added comment line no comment reviewer has read, on exit 1. Past the timeout, or on any other answer, it passes.
+COMMENT_CHECK_SECONDS = 30
+UNCOVERED = re.compile(r"^(.+?):(\d+): (.*)$")
+SHOWN_LINES = 10
+COMMENT_DENIAL = "no comment reviewer has read"
 
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      url state headRefOid baseRefName mergeStateStatus
+      url state headRefOid headRefName baseRefName mergeStateStatus
       author { login }
       baseRef { target { oid } }
       comments(last: 100) { totalCount nodes { id url body authorAssociation author { login __typename } } }
@@ -385,6 +393,7 @@ class Watcher:
         self.required: set[str] | None = None
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
+        self.comments_read: set[str] = set()  # heads the comment check passed, or cannot judge
 
     def load(self) -> Json | None:
         try:
@@ -466,6 +475,47 @@ class Watcher:
         except GhError:
             return ""
         return f"; {count} commit{'' if count == '1' else 's'} behind {base}"
+
+    def unreviewed(self, base_oid: str | None, base: str, head: str) -> str | None:
+        """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
+        `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
+        added. None as well, as today, on a machine without the command, a head or base this checkout does not
+        hold, and any failure of the check: an error of its own never holds a PR."""
+        if head in self.comments_read:
+            return None
+        rows, fixed, root = self.comment_rows(base_oid, base, head)
+        if not rows:
+            self.comments_read.add(head)
+            return None
+        shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
+        more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
+        return (f"{len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}, so ready is not reported on "
+                f"{head[:7]}: {shown}{more}. Start a dk:comment-reviewer subagent with this prompt as written: "
+                f"\"Axis: Comments, ids CM. Fixed point: {fixed}. Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`.\"")
+
+    def comment_rows(self, base_oid: str | None, base: str, head: str) -> tuple[list[re.Match[str]], str, str]:
+        def git(*args: str) -> str | None:
+            proc = subprocess.run(["git", *args], capture_output=True, text=True)
+            return proc.stdout.strip() if proc.returncode == 0 else None
+
+        command = shutil.which("dk-comment-review")
+        root = git("rev-parse", "--show-toplevel")
+        if not command or not root or git("cat-file", "-e", f"{head}^{{commit}}") is None:
+            return [], "", ""
+        fixed = next((git("merge-base", ref, head) for ref in (base_oid, f"origin/{base}", base)
+                      if ref and git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
+        if not fixed:
+            return [], "", ""
+        try:
+            proc = subprocess.run([command, "check", fixed, head], capture_output=True, text=True,
+                                  timeout=COMMENT_CHECK_SECONDS)
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"comment check failed, so it holds nothing: {error}")
+            return [], "", ""
+        rows = [m for m in map(UNCOVERED.match, proc.stdout.splitlines()) if m]
+        if proc.returncode != 1 or not rows:  # 2, or a crash's 1 with no row, is the check failing: it passes
+            return [], "", ""
+        return rows, fixed, root
 
     def bot_verdict(self, head: str, comments: list[Json], reviews: list[Json], threads: list[Json]) -> str | None:
         """The review bot's verdict on head. A review counts when it has a body or starts a thread of its own;
@@ -679,6 +729,8 @@ class Watcher:
                 if unread_lines:
                     self.finish(1, bot_lines + unread_lines)
                 if merge_state and merge_state != "UNKNOWN":  # GitHub has not computed it yet: keep polling
+                    if held := self.unreviewed(base_oid, base, head):
+                        self.finish(1, bot_lines + [held])
                     self.reported.update((checks_key, ready_key))  # a merged watch after this one says it no more
                     self.finish(0, bot_lines + [ready_line + self.behind(base, base_oid, head)])
         if self.until == "merged" and reviewed_ok:
