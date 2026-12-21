@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# dk-comment-review: record the lines a change adds as read by a comment
+# reviewer, and check a branch for added comment lines with no record.
+# Usage, the store and the comment rules: scripts/comment-review.py.
+exec python3 -I "$(dirname "${BASH_SOURCE[0]}")/../scripts/comment-review.py" "$@"
