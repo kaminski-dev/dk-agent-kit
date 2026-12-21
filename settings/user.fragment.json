@@ -13,6 +13,7 @@
     "allow": [
       "Bash(dk-assets push *)",
       "Bash(dk-comment-edit *)",
+      "Bash(dk-comment-review *)",
       "Bash(git push -u origin HEAD)",
       "Bash(git push origin HEAD:pre-main)",
       "Bash(git push)"
