@@ -16,7 +16,6 @@ What each event line asks:
 - `<base> moved to <sha>; could not read whether it touches files in this PR` or `required checks could not be read (HTTP 403 …)`: no action.
 - `ready on <sha>` or `green on <sha>`: the wait is over.
 - `blocked by <n> unresolved threads`: answer each thread ([comments.md](comments.md)), then resolve it.
-- `<n> comment lines no comment reviewer has read, so ready is not reported on <sha>`: start a `dk:comment-reviewer` subagent with the prompt the line gives. It records the lines it reads. Answer each finding as `dk:code-review`'s step 5 does (a fix in a commit, or the comment kept with your reason), push any fix, then start `pr-wait` again. Under `--until merged` the line prints once per head and the watch goes on: its `ready on <sha>` follows the record.
 - `read <n> of <total> <items>, so ready is not reported on <sha>`: the PR holds more comments, reviews or threads than the watcher reads, so it cannot vouch for the rest. Tell the user; the ready gate's verdict ([ready-gate.md](ready-gate.md)) is **Blocked**, naming what went unread.
 - `merged` or `closed without merging`: the PR is done; stop working on it. Under `--until merged`, `merged` asks what **Watch to the merge.** below says.
 - `deadline passed`: no outcome 20 minutes after the last push. Tell the user every condition still unmet, read from the PR: a pending check, an unresolved thread, a `BEHIND` or `DIRTY` merge state or one still `UNKNOWN` or unreadable, or a missing bot verdict (the bot skips drafts).
