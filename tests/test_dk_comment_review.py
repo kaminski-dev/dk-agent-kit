@@ -132,6 +132,46 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(other)
     check("repos: another repo's record does not cover the same line", code == 1, (code, out, err))
 
+    # Which added lines are comments, by file type. Every reported line ends in "why" or is part of a doc comment.
+    kinds = make_repo(tmp, "kinds")
+    files = {
+        "README.md": "# Title\n<!-- a comment -->\n// not code\n",
+        "docs/tool.py": "# under docs/\n",
+        "notes.xyz": "# an unknown type\n",
+        "data.json": '{"url": "http://example.com"}\n',
+        "src/run.sh": '#!/usr/bin/env bash\n# shellcheck disable=SC2086\necho "a # b"  # why\n'
+                      'echo ${#arr[@]} $# ${x#pre}\nurl=http://x.example/#frag\n',
+        "bin/tool": "#!/usr/bin/env python3\nx = 1  # why\n",
+        "src/app.ts": 'const u = "http://example.com"\nconst s = \'// not\'\nlet x = 1 // why\n'
+                      "// eslint-disable-next-line no-console\n// @ts-expect-error\n/** Doc\n * more\n */\n"
+                      "const t = `a // b`\n/* eslint-disable */\n",
+        "src/main.go": "//go:build linux\n\npackage main\n\nx := 1 // why\n//nolint:errcheck\n"
+                       "s := `raw // not`\nr := '/' // why rune\n",
+        "src/lib.rs": "fn f<'a>(x: &'a str) -> &'a str { x } // why\nlet c = '\"'; // why quote\n"
+                      'let s = "a // b";\n',
+        "src/lib.py": '"""Module doc."""\nimport os\n\n\ndef f():\n    """Line one.\n\n    Line two.\n    """\n'
+                      '    x = """not a doc"""\n    s = "# not"\n    y = 1  # type: ignore\n    z = 1  # noqa: E501\n'
+                      '    u = "http://x#y"\n    g(\n        """an argument"""\n    )\n    return 1  # why\n',
+        "src/q.sql": "select 1; -- why\nselect '--not';\n/* why block */\n",
+        "conf.yaml": "key: value  # why\nurl: http://x.example/#y\nmsg: \"a # b\"\n",
+        "src/style.css": "/* why */\na { background: url(http://x.example/a.png) }\n",
+    }
+    for rel, text in files.items():
+        write(kinds, rel, text)
+    commit(kinds)
+    code, out, err = gate(kinds)
+    want = {
+        "src/run.sh:3: echo \"a # b\"  # why", "bin/tool:2: x = 1  # why", "src/app.ts:3: let x = 1 // why",
+        "src/app.ts:6: /** Doc", "src/app.ts:7: * more", "src/app.ts:8: */", "src/main.go:5: x := 1 // why",
+        "src/main.go:8: r := '/' // why rune", "src/lib.rs:1: fn f<'a>(x: &'a str) -> &'a str { x } // why",
+        "src/lib.rs:2: let c = '\"'; // why quote", 'src/lib.py:1: """Module doc."""', 'src/lib.py:6: """Line one.',
+        "src/lib.py:8: Line two.", 'src/lib.py:9: """', "src/lib.py:18: return 1  # why", "src/q.sql:1: select 1; -- why",
+        "src/q.sql:3: /* why block */", "conf.yaml:1: key: value  # why", "src/style.css:1: /* why */",
+    }
+    got = out.splitlines()
+    check("kinds: exactly the comment lines are reported", code == 1 and set(got) == want and len(got) == len(want),
+          (sorted(set(got) - want), sorted(want - set(got))))
+
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
     for args, why in ((("check", "origin/main"), "check with no head"), (("record",), "record with no fixed point"),

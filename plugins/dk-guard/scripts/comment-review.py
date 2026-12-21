@@ -325,7 +325,7 @@ def scan(lang, text):
                 prefix = i
                 while prefix > 0 and i - prefix < 2 and text[prefix - 1] in "rRuUbBfF":
                     prefix -= 1
-                whole = (stmt is None or stmt == prefix) and depth == 0 and len(opener) == 3 \
+                whole = (stmt is None or stmt == prefix) and len(opener) == 3 \
                     and text[prefix:i].lower() in ("", "r", "u")
                 doc = (start, line) if whole else None
             stmt = i if stmt is None else stmt
