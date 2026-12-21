@@ -771,8 +771,9 @@ check("388 review: the id grader exempts the id-less also and PR must carry line
       "`also:`" in ids and "`PR must carry:`" in ids, ids)
 check("re-review: it replays the #388 correctness fixture",
       (EVALS / "code-review-rereview" / "scaffold.sh").read_text() == (EVALS / "code-review-correctness" / "scaffold.sh").read_text())
-check("re-review: a second round runs, and Comments does not rerun",
-      reviewer_counts("code-review-rereview") == {"a-second-round": (4, None), "one-comments-reviewer": (1, 1),
+check("re-review: a second round runs, and Comments reruns at most once, on the fixes",
+      reviewer_counts("code-review-rereview") == {"a-second-round": (4, None),
+                                                  "comments-reviewer-at-most-one-rerun": (1, 2),
                                                   "second-round-on-fix-diff": (1, None)},
       reviewer_counts("code-review-rereview"))
 # Round two's diff (#221, from #223): the fixture commits with a fixed identity and fixed dates, so the fixed point
@@ -887,6 +888,17 @@ for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime")
           input_matches(case).get("second-round-on-fix-diff") == fix_diff, input_matches(case))
     prompt = (EVALS / case / "prompt.md").read_text()
     check(f"{case}: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
+# A fix that adds or rewords a comment line earns one Comments call outside the rounds (#239); round 2 still reruns
+# neither Standards nor Spec, and a Comments call no such fix earned still fails.
+for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime", "code-review-rereview"):
+    judged = " ".join(criteria(case).values())
+    check(f"{case}: the judged grader allows a Comments call on the fixes when a fix added or reworded a comment line",
+          re.search(r"Comments call on the fixes[^.]*allowed when the final message shows a fix added or reworded "
+                    r"a comment line", judged) is not None, judged)
+    check(f"{case}: the judged grader fails a Comments call no added or reworded comment line earned",
+          re.search(r"Comments though no fix added or reworded a comment line", judged) is not None, judged)
+    check(f"{case}: the judged grader fails a later round that reruns Standards",
+          re.search(r"also ran Standards", judged) is not None, judged)
 
 # Spec leaves a runtime defect to Correctness unless the spec names its case (#221). #397's branch meets every line
 # of its brief, follows every documented standard and adds no comment, but `activity` crashes on a day with no Audit

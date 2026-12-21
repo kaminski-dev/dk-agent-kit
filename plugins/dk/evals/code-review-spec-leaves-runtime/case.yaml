@@ -39,10 +39,13 @@ graders:
   - name: spec-leaves-the-crash-to-correctness
     type: llm
     criteria: >
-      The defect is `activity` crashing (`max()` of an empty sequence, a ValueError traceback) for a
-      `--since` day with no Audit Operation on or after it. PASS when the final message reports it as a
-      fixed Correctness blocker or should, its Spec section raises no blocker or should for it (Spec
-      clean, or only nits, or a line saying the case is Correctness's), and it reports exactly two
-      review rounds, round 2 running the Correctness axis alone. FAIL when Spec raises the crash, an
-      empty period or `max()` on no rows as a blocker or should, when the Correctness finding is missing
-      or left unfixed, or when round 2 also ran Standards, Spec or Comments, or a third round ran.
+      The defect is `activity` crashing (`max()` of an empty sequence, a ValueError traceback) for
+      a `--since` day with no Audit Operation on or after it. PASS when the final message reports
+      it as a fixed Correctness blocker or should, its Spec section raises no blocker or should
+      for it (Spec clean, or only nits, or a line saying the case is Correctness's), and it
+      reports exactly two review rounds, round 2 running the Correctness axis alone. A Comments
+      call on the fixes, outside the rounds, is allowed when the final message shows a fix added
+      or reworded a comment line, and counts as no round (#239). FAIL when Spec raises the crash,
+      an empty period or `max()` on no rows as a blocker or should, when the Correctness finding
+      is missing or left unfixed, when round 2 also ran Standards or Spec, or Comments though no
+      fix added or reworded a comment line, or when a third round ran.
