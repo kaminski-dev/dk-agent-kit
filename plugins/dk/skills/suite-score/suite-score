@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Undoes the production part of a fix in a throwaway worktree and reports which tests go red.
 
+    python3 -I suite-score propose <range>
     python3 -I suite-score corpus <fixes file> --test '<command>' [--ref <ref>] [options]
+
+propose prints the commits of a git range, such as v1.0..origin/main, that touch both test and other files and name an
+issue (#12): a first list of fixes, newest first, merges left out.
 
 <fixes file> lists the fix commits, one a line (`-` reads stdin); text after a commit and lines starting with `#` are
 ignored. The ref defaults to the branch's base: origin/pre-main when origin has one, else origin/main. Every commit
@@ -260,7 +264,18 @@ def show(failing):
     return "".join(f"    {f.test}" + (f"  [{', '.join(f.files)}]" if f.files else "") + "\n" for f in failing)
 
 
-# --- corpus mode
+# --- a corpus from history, and corpus mode
+
+def propose(revisions):
+    log = git("log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=%x01%H%x02%s%x02%B%x02",
+              revisions, "--").stdout.decode(errors="replace")
+    for record in log.split("\x01")[1:]:
+        commit, subject, message, names = record.split("\x02", 3)
+        paths = [p for p in names.strip("\n\0").split("\0") if p]
+        if len({tier.is_test_file(p) for p in paths}) == 2 and re.search(r"(?<![\w&/])#\d+\b", message):
+            print(commit, subject)
+    return 0
+
 
 def touched_by(commit):
     """The paths the commit changed against its first parent; none for a root commit."""
@@ -332,6 +347,8 @@ def parse(argv):
     runs.add_argument("--fail-line", type=re.compile)
     runs.add_argument("--timeout", type=float, default=1800)
     runs.add_argument("--out", type=pathlib.Path)
+    mode = modes.add_parser("propose")
+    mode.add_argument("range")
     mode = modes.add_parser("corpus", parents=[runs])
     mode.add_argument("fixes")
     mode.add_argument("--ref")
@@ -342,6 +359,8 @@ def main(argv):
     args = parse(argv)
     for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # a git hook sets them, for its own checkout
         os.environ.pop(name, None)
+    if args.mode == "propose":
+        return propose(args.range)
     if getattr(args, "fixes", "-") != "-":
         args.fixes = os.path.abspath(args.fixes)
     root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
