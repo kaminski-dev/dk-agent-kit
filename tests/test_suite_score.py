@@ -230,6 +230,33 @@ out = branch("--test", "test -f web || { echo 'FAIL: test_web (a.B.c)'; exit 1; 
 check("a directory the change replaced with a file is that file in the run with the change",
       out.returncode == 0 and "test_web" in out.stdout and "red already" not in out.stdout, out.stdout + out.stderr)
 
+# A link to a directory leads out of the worktree: no run may write or delete through it.
+outside = TMP / "outside"
+OWNED = {"lib.py": "LIB = 1\n", "test_lib.py": "import unittest\n"}
+linked = repo({"vendor/lib.py": "LIB = 0\n", "vendor/test_lib.py": ""})
+
+
+def link():
+    shutil.rmtree(linked / "vendor")
+    (linked / "vendor").symlink_to(outside)
+
+
+def unlink():
+    (linked / "vendor").unlink()
+    write(linked, {"vendor/lib.py": "LIB = 2\n", "vendor/test_lib.py": "# ours\n"})
+
+
+for what, change, command in (("a directory with a link", link, "test -L vendor"),
+                              ("a link with a directory", unlink, "! test -L vendor")):
+    write(outside, OWNED)
+    change()
+    commit(linked, "Replace " + what, {})
+    out = score(linked, "branch", "HEAD^", "--test",
+                f"{command} && test -e vendor/test_lib.py || {{ echo 'FAIL: test_vendor (a.B.c)'; exit 1; }}")
+    left = {f.name: f.read_text() for f in outside.iterdir()}
+    check(f"a change that replaces {what} is in the first run, and the files the link names stay",
+          out.returncode != 2 and "red already" not in out.stdout and left == OWNED, (out.stdout + out.stderr, left))
+
 # A fixture is part of the test: were it undone too, a test would go red though the code's part changed nothing it sees.
 restart()
 commit(shop, "Label the cart from a list", {
