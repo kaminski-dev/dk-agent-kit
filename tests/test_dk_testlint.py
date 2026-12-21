@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Runs dk-testlint on throwaway git repos: each rule on the lines a change adds and on the same lines at the base,
 what it leaves alone, the repo's own boundaries, and its exit codes. Every fixture line is written for this test."""
+import importlib.machinery
+import importlib.util
 import os
 import pathlib
 import re
@@ -10,6 +12,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-testlint"
+TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
 failures = []
 
 
@@ -262,6 +265,23 @@ if snippet:
     check("that line runs it with the plugin's root alone, as under the push hook",
           out.returncode == 1 and "own-module-mock" in out.stdout, (out.returncode, out.stdout, out.stderr))
     check("the README gives a gate the same line", f"`{snippet.group(1)}`" in (ROOT / "README.md").read_text())
+
+# dk-guard and dk install apart, so dk-testlint carries its own copy of `tier`'s test-file definition.
+def load(path):
+    loader = importlib.machinery.SourceFileLoader(path.name.replace("-", "_"), str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+mine, tiers = load(CMD).is_test_file, load(TIER).is_test_file
+TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json"]
+OTHERS = ["web/latest.ts", "web/contest.ts", "web/test.ts", "web/a.test.snap.ts", "web/a.tests.ts", "test/a.ts",
+          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests"]
+apart = [path for path in TESTS + OTHERS if mine(path) != tiers(path)]
+check("the test files are those `tier` counts", not apart, apart)
+check("and the paths compared hold both kinds", all(map(mine, TESTS)) and not any(map(mine, OTHERS)),
+      [p for p in TESTS if not mine(p)] + [p for p in OTHERS if mine(p)])
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
