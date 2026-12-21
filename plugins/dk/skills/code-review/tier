@@ -13,7 +13,19 @@ with `*` crossing `/`.
     standard  500 changed lines or fewer, no risk path
     risky     a risk path, or over 500 changed lines
 
-The one line printed starts with the tier and a colon, e.g. `small: 7 changed lines in 2 files, no risk path`.
+The one line printed starts with the tier and a colon and ends with how much of the change is tests, e.g.
+`standard: 212 changed lines in 9 files, no risk path; tests +140 in 2 new files, code +51`: the lines added to test
+files, how many test files <base> does not have (a moved one included), and the lines added to every other file. The
+split only informs: the tier comes from all changed lines.
+
+A test file is one whose name ends in `_test` before its extension, starts with `test_`, or has `.test.` or `.spec.`
+before the extension, or one in a `tests`, `__tests__` or `e2e` directory at any depth. Another script imports this
+definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names the loader:
+
+    loader = importlib.machinery.SourceFileLoader("tier", "<path to tier>")
+    tier = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", loader))
+    loader.exec_module(tier)
+
 Exit 2 when <base> does not resolve.
 """
 import fnmatch
@@ -25,6 +37,14 @@ import sys
 
 SMALL_LINES, SMALL_FILES, STANDARD_LINES = 60, 3, 500
 WORKFLOW = "docs/agents/workflow.md"
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e)/"      # a test directory, at any depth
+                       r"|(^|/)test_[^/]*$"                # test_ledger.py
+                       r"|_test(\.[^/.]+)?$"               # bookings_test.go
+                       r"|\.(test|spec)\.[^/.]+$")         # list.test.tsx
+
+
+def is_test_file(path):
+    return TEST_FILE.search(path) is not None
 
 
 def git(*args, check=True):
@@ -52,20 +72,46 @@ def risk_globs(root):
     return globs or None
 
 
-def changed_lines_and_paths(root, merge_base):
-    lines, paths = 0, set()
+def changes(root, merge_base):
+    """{path: (lines added, lines deleted)} for every path the change touches."""
+    touched = {}
     numstat = git("diff", "--numstat", "--no-renames", "-z", merge_base, "--").stdout
     for record in filter(None, numstat.split("\0")):
         added, deleted, path = record.split("\t", 2)
-        lines += (int(added) if added != "-" else 0) + (int(deleted) if deleted != "-" else 0)
-        paths.add(path)
+        touched[path] = (int(added) if added != "-" else 0, int(deleted) if deleted != "-" else 0)
     untracked = git("ls-files", "--others", "--exclude-standard", "-z").stdout
     for path in filter(None, untracked.split("\0")):
-        paths.add(path)
         data = (root / path).read_bytes() if (root / path).is_file() else b""
-        if b"\0" not in data:
-            lines += data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
-    return lines, sorted(paths)
+        lines = 0 if b"\0" in data else data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+        added, deleted = touched.get(path, (0, 0))
+        touched[path] = (added + lines, deleted)
+    return touched
+
+
+def tier(root, lines, paths):
+    """The tier and its reason: the line's start."""
+    size = f"{lines} changed lines in {len(paths)} files"
+    globs = risk_globs(root)
+    for path in paths:
+        for glob in globs or ():
+            if fnmatch.fnmatchcase(path.lower(), glob.lower()):
+                return f"risky: {path} matches risk path `{glob}` ({size})"
+    if lines > STANDARD_LINES:
+        return f"risky: {size}, over {STANDARD_LINES}"
+    if globs is None:
+        return f"standard: {size}; no risk-path list in {WORKFLOW}, so never small"
+    if lines <= SMALL_LINES and len(paths) <= SMALL_FILES:
+        return f"small: {size}, no risk path"
+    return f"standard: {size}, no risk path"
+
+
+def test_split(touched, merge_base):
+    """How much of the change is tests."""
+    at_base = set(git("ls-tree", "-r", "--name-only", "-z", merge_base).stdout.split("\0"))
+    tests = {path for path in touched if is_test_file(path)}
+    test_lines = sum(touched[path][0] for path in tests)
+    code_lines = sum(added for added, _ in touched.values()) - test_lines
+    return f"tests +{test_lines} in {len(tests - at_base)} new files, code +{code_lines}"
 
 
 def main(argv):
@@ -78,22 +124,9 @@ def main(argv):
     root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
     os.chdir(root)
     merge_base = git("merge-base", base, "HEAD").stdout.strip()
-    lines, paths = changed_lines_and_paths(root, merge_base)
-    size = f"{lines} changed lines in {len(paths)} files"
-    globs = risk_globs(root)
-    for path in paths:
-        for glob in globs or ():
-            if fnmatch.fnmatchcase(path.lower(), glob.lower()):
-                print(f"risky: {path} matches risk path `{glob}` ({size})")
-                return 0
-    if lines > STANDARD_LINES:
-        print(f"risky: {size}, over {STANDARD_LINES}")
-    elif globs is None:
-        print(f"standard: {size}; no risk-path list in {WORKFLOW}, so never small")
-    elif lines <= SMALL_LINES and len(paths) <= SMALL_FILES:
-        print(f"small: {size}, no risk path")
-    else:
-        print(f"standard: {size}, no risk path")
+    touched = changes(root, merge_base)
+    lines = sum(added + deleted for added, deleted in touched.values())
+    print("; ".join([tier(root, lines, sorted(touched)), test_split(touched, merge_base)]))
     return 0
 
 
