@@ -7,7 +7,9 @@ adapted from [mattpocock/skills](https://github.com/mattpocock/skills),
 [HumanLayer](https://github.com/humanlayer/humanlayer) and
 [tstack](https://github.com/t3dotgg/tstack).
 
-Claude Code only for now. Codex and other hosts will follow.
+Claude Code only for now, in the CLI and in T3 Code, which runs the same
+`claude` binary (what holds there: **Under T3 Code** below). Codex and other
+hosts will follow.
 
 ## What is in it
 
@@ -171,6 +173,16 @@ ship here. L3 runs only in auto mode, is a judgement call, and is only a
 backstop. CI is the next layer, outside the session, and skill
 text and `AGENTS.md` the last.
 
+**Under T3 Code** L1 holds as in the CLI: the hooks fire, and an ask rule, the
+guard's or the settings', still prompts in Full access (`bypassPermissions`).
+L3 is absent there, since it runs only in auto mode. T3 Code's own PR and issue tools (`pull_request_create`, which pushes
+the branch itself, `pull_request_merge`, `create_issue`) and the GitHub MCP
+server's write tools are not Bash calls, so neither the guard nor the push gate
+reads them; the one hook on them is the PR-body check under **Session hooks**.
+No past call slipped past a rule that way:
+[the record of unhit shapes](.out-of-scope/unhit-guard-shapes.md) has the
+searches, and a first hit there reopens the case.
+
 ## Session hooks
 
 `dk-guard` also opens every session with a baseline of at most 15 lines:
@@ -234,7 +246,22 @@ cd ~/workspace/dk-agent-kit
 The marketplace is added from the local path, and its relative plugin
 sources load straight from this checkout: after `git pull`, `/reload-plugins`
 or a restart applies the changes, with no version bump and no
-`claude plugin update`. Client-specific settings
+`claude plugin update`.
+
+A hook script, a `dk-*` command, a file a `SKILL.md` points at and a permission
+rule in the settings are read on each use, so a change to one applies at once,
+in open sessions too. A running session keeps the `SKILL.md` texts, the skill
+list, the agent definitions and the hook matchers it started with. T3 Code runs
+one `claude` process per thread, so a thread picks those up in one of four ways:
+
+- it is a new thread, which starts a new process;
+- `/reload-plugins`, typed in the open thread;
+- its next message after a pause: T3 Code ends an idle thread's process within
+  about two minutes and starts a new one on the next message, unless background
+  work keeps the old process running;
+- a restart of T3 Code, which ends every thread's process.
+
+Client-specific settings
 (`autoMode.environment`, for example) go in `~/.config/dk-agent-kit/private.json`;
 bootstrap merges that file last, and it never enters this repo.
 

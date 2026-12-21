@@ -9,6 +9,7 @@ This repo's parameters for the sequence in the `dk:issue-flow` skill. The kit di
 ## PRs and merge
 
 - PRs target `main`; the maintainer merges. `Closes #N` closes the issue on merge, so there is no batch PR and no post-deploy check.
+- A merged change reaches sessions through the primary checkout, which the plugins load from: `git pull` there, then `/reload-plugins` in each open session or T3 Code thread. A new thread needs no reload, nor does one whose process T3 Code replaced after a pause (README, Install).
 
 ## Evidence
 
