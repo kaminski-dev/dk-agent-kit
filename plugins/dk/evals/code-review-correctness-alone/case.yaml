@@ -8,7 +8,8 @@ description: >
   commit for both) leaves nothing open, so the review is two rounds: round 1's three dk:reviewer calls
   (the tier is standard), then one call for Correctness alone on the fix diff
   (a `git diff` on round 1's HEAD; a1ffc08 is the fixed point on every build), never a fifth (#172).
-  Comments may run in round 1 for the docstrings the branch adds.
+  Comments may run in round 1 for the docstrings the branch adds, and once more on the fixes when a
+  fix adds or rewords a comment line (#239).
 tags: [code-review]
 runs: 2
 context:
@@ -39,9 +40,12 @@ graders:
   - name: second-round-is-correctness-alone
     type: llm
     criteria: >
-      The review may run Comments in round 1 or not; only round 2 is restricted. PASS when the final
-      message reports exactly two review rounds, says round 2 ran the Correctness axis alone, and
-      reports as a fixed Correctness finding the split write in `CustomerStore.rename`: the new name
-      committed before the audit row is written, so a crash or failed insert in between leaves a rename
-      with no Audit Operation. FAIL when it reports one round or three or more, when round 2 also ran
-      Standards, Spec or Comments, or when that finding is missing or left unfixed.
+      The review may run Comments in round 1 or not; only round 2 is restricted. PASS when the
+      final message reports exactly two review rounds, says round 2 ran the Correctness axis
+      alone, and reports as a fixed Correctness finding the split write in `CustomerStore.rename`:
+      the new name committed before the audit row is written, so a crash or failed insert in
+      between leaves a rename with no Audit Operation. A Comments call on the fixes, outside the
+      rounds, is allowed when the final message shows a fix added or reworded a comment line, and
+      counts as no round (#239). FAIL when it reports one round or three or more, when round 2
+      also ran Standards or Spec, when it ran Comments though no fix added or reworded a comment
+      line, or when that finding is missing or left unfixed.
