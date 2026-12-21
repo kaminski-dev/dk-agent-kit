@@ -53,7 +53,6 @@ class Error(Exception):
     """What check and record exit 2 on."""
 
 
-# ---------------------------------------------------------------- git
 
 
 def git(cwd, *args):
@@ -168,16 +167,17 @@ def blobs(cwd, rev, paths):
     return found
 
 
-# ---------------------------------------------------------------- comment lines
 
 
 class Lang:
     """How a file type writes comments and strings. `strings` holds (open, close, escapes, spans lines); `hash_word`
     counts `#` only where a word starts; `char` reads `'x'` as a character literal, leaving a lone `'` as code;
-    `docstrings` makes a triple-quoted string that is a whole statement a comment."""
+    `docstrings` makes a triple-quoted string that is a whole statement a comment; `text` names the lines that hold
+    text, not code (a here-doc's body), which are read as blank."""
 
-    def __init__(self, line=(), block=(), strings=(), hash_word=False, char=False, docstrings=False):
+    def __init__(self, line=(), block=(), strings=(), hash_word=False, char=False, docstrings=False, text=None):
         self.line, self.block, self.hash_word, self.char, self.docstrings = line, block, hash_word, char, docstrings
+        self.text = text or (lambda lines: set())
         self.strings = sorted(strings, key=lambda s: -len(s[0]))
 
 
@@ -194,8 +194,42 @@ CSS = Lang((), C_BLOCK, (DQ, SQ))
 SCSS = Lang(("//",), C_BLOCK, (DQ, SQ))
 PY = Lang(("#",), (), (('"""', '"""', True, True), ("'''", "'''", True, True), DQ, SQ), docstrings=True)
 RUBY = Lang(("#",), (), (('"', '"', True, True), ("'", "'", True, True)))
-SH = Lang(("#",), (), (('"', '"', True, True), ("'", "'", False, True)), hash_word=True)
-YAML = Lang(("#",), (), (DQ, ("'", "'", False, False)), hash_word=True)
+HEREDOC = re.compile(r"""(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2""")
+BLOCK_SCALAR = re.compile(r"^([ \t]*)(?:-[ \t]+)*(?:[^\s#][^#]*?:[ \t]+)?[|>][-+0-9]*[ \t]*(?:#.*)?$")
+
+
+def heredoc_bodies(lines):
+    """The indexes of the lines of each here-doc's body, its closing word included."""
+    out, words = set(), []
+    for i, line in enumerate(lines):
+        if words:
+            strip, word = words[0]
+            out.add(i)
+            if (line.lstrip("\t") if strip else line) == word:
+                words.pop(0)
+            continue
+        code = re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
+        words = [(m.group(1) == "-", m.group(3)) for m in HEREDOC.finditer(code)]
+    return out
+
+
+def block_scalars(lines):
+    """The indexes of the lines of each YAML block scalar (`key: |`, `- >-`): those indented past its key."""
+    out, indent = set(), None
+    for i, line in enumerate(lines):
+        if indent is not None:
+            if not line.strip() or len(line) - len(line.lstrip(" \t")) > indent:
+                out.add(i)
+                continue
+            indent = None
+        m = BLOCK_SCALAR.match(line)
+        if m:
+            indent = len(m.group(1))
+    return out
+
+
+SH = Lang(("#",), (), (('"', '"', True, True), ("'", "'", False, True)), hash_word=True, text=heredoc_bodies)
+YAML = Lang(("#",), (), (DQ, ("'", "'", False, False)), hash_word=True, text=block_scalars)
 TOML = Lang(("#",), (), (('"""', '"""', True, True), ("'''", "'''", False, True), DQ, ("'", "'", False, False)))
 HCL = Lang(("#", "//"), C_BLOCK, (DQ,))
 SQL = Lang(("--",), C_BLOCK, (("'", "'", False, True), ('"', '"', False, True)))
@@ -360,8 +394,9 @@ def comment_lines(path, text):
     if lang is None:
         return None
     lines = text.split("\n")
+    blank = lang.text(lines)
     out = {}
-    for number, bodies in scan(lang, text).items():
+    for number, bodies in scan(lang, "\n".join("" if i in blank else line for i, line in enumerate(lines))).items():
         if number > len(lines) or (number == 1 and lines[0].startswith("#!")):
             continue
         if all(body is not None and is_directive(body) for body in bodies):
@@ -372,7 +407,6 @@ def comment_lines(path, text):
     return out
 
 
-# ---------------------------------------------------------------- the store
 
 
 def now():
@@ -438,7 +472,6 @@ def write_store(path, fingerprints):
         raise Error(f"cannot write the store {path}: {e.strerror}")
 
 
-# ---------------------------------------------------------------- the verbs
 
 
 def record(cwd, fixed_point):
