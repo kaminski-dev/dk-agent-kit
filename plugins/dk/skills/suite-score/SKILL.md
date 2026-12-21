@@ -26,7 +26,7 @@ A suite is worth the bugs it would catch if they came back. The score undoes pas
 python3 -I <base directory>/suite-score corpus <fixes file> --test '<command>' --setup '<install>' --ref <ref> --out <scratch directory>
 ```
 
-It runs the tests once with nothing undone, then once per fix, twice when tests elsewhere caught it. Time the first run, and start the command in the background with a `timeout` that covers the list; split a list that needs more than two hours into files with an `--out` each.
+It runs the tests once with nothing undone, then once per fix, twice when a test caught it. Time the first run, and start the command in the background with a `timeout` that covers the list; split a list that needs more than two hours into files with an `--out` each.
 
 ## 4. Report
 
