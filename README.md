@@ -175,11 +175,12 @@ text and `AGENTS.md` the last.
 
 **Under T3 Code** L1 holds as in the CLI: the hooks fire, and an ask rule, the
 guard's or the settings', still prompts in Full access (`bypassPermissions`).
-L3 is absent there, since it runs only in auto mode. T3 Code's own PR and issue tools (`pull_request_create`, which pushes
-the branch itself, `pull_request_merge`, `create_issue`) and the GitHub MCP
-server's write tools are not Bash calls, so neither the guard nor the push gate
-reads them; the one hook on them is the PR-body check under **Session hooks**.
-No past call slipped past a rule that way:
+L3 is absent there, since it runs only in auto mode. T3 Code's own PR and issue
+tools (`pull_request_create`, which pushes the branch itself,
+`pull_request_merge`, `create_issue`) and the GitHub MCP server's write tools
+are not Bash calls, so neither the guard nor the push gate reads them; the one
+hook on them is the PR-body check under **Session hooks**. No past call slipped
+past a rule that way:
 [the record of unhit shapes](.out-of-scope/unhit-guard-shapes.md) has the
 searches, and a first hit there reopens the case.
 
@@ -257,8 +258,8 @@ one `claude` process per thread, so a thread picks those up in one of four ways:
 - it is a new thread, which starts a new process;
 - `/reload-plugins`, typed in the open thread;
 - its next message after a pause: T3 Code ends an idle thread's process within
-  about two minutes and starts a new one on the next message, unless background
-  work keeps the old process running;
+  about two minutes and starts a new one on the next message. Background work
+  keeps the old process, for up to four hours;
 - a restart of T3 Code, which ends every thread's process.
 
 Client-specific settings
