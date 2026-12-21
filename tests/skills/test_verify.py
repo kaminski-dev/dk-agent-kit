@@ -55,7 +55,9 @@ for what, pattern in (
     ("the regression test seen red before its green run", r"regression test seen \*\*red\*\*[^|]*before its green run counts"),
     # "Seen red" was self-reported: a fix that shared a commit with its test could only be stated red (#252).
     ("suite-score's branch mode as the red run",
-     r"\*\*The red run\*\*: `python3 -I <base directory>/\.\./suite-score/suite-score branch <base> --test '<command>'`"),
+     r"\*\*The red run\*\*: `python3 -I <base directory>/\.\./suite-score/suite-score branch <base> --test '<command>' --setup '<install>'`"),
+    # Every worktree starts bare, so tests that need an install end the command before anything is undone (#252).
+    ("where that run's install comes from", r"`<install>` the fresh-worktree setup from `workflow\.md`"),
     ("the test named in the red run's output", r"seen red once the `caught` list names it"),
     ("a mutation by hand when the undone fix does not build", r"`does not build`[^|]*mutate the fix by hand"),
     ("what makes a seam too shallow, without dk:diagnosing-bugs loaded", r"[Nn]o correct seam[^|]*shallower than the bug"),

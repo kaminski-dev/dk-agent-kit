@@ -147,7 +147,6 @@ for what, doc in (("no section", "# Workflow\n\n## Evidence\n\n- `*`\n"),
     check(f"{what}: both rules with no exemption, and no boundaries quoted",
           len(lines) == 4 and not any("boundaries" in line for line in lines), lines)
 
-# What it leaves alone.
 MOCK = "vi.mock('./receipt')\n"
 for what, files in (
     ("a mock of a package", {"web/a.test.ts": "vi.mock('sonner')\nvi.mock('@acme/ui')\njest.mock('node:fs')\n"}),
@@ -275,7 +274,8 @@ def load(path):
     return module
 
 
-mine, tiers = load(CMD).is_test_file, load(TIER).is_test_file
+command, tier = load(CMD), load(TIER)
+mine, tiers = command.is_test_file, tier.is_test_file
 TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json",
          "a/testdata/book.json", "web/list.snap"]
 OTHERS = ["web/latest.ts", "web/contest.ts", "web/test.ts", "web/a.test.snap.ts", "web/a.tests.ts", "test/a.ts",
@@ -284,6 +284,11 @@ apart = [path for path in TESTS + OTHERS if mine(path) != tiers(path)]
 check("the test files are those `tier` counts", not apart, apart)
 check("and the paths compared hold both kinds", all(map(mine, TESTS)) and not any(map(mine, OTHERS)),
       [p for p in TESTS if not mine(p)] + [p for p in OTHERS if mine(p)])
+# And its own reading of a workflow.md section.
+d = repo({"docs/agents/workflow.md": "## Mock boundaries  \n\nWhat `these.ts` are:\n\n* `@/a/*`, `b/*.go`\n  - nested: `c?.ts`\n"
+                                     "`d.ts`\n### Sub\n- `e.ts`\n- none\n\n## Next\n\n- `f.ts`\n"})
+got, want = command.boundaries(d)[1], tier.section_globs(d, "Mock boundaries")
+check("the boundaries are the globs `tier` reads in a section", got == want and len(want) == 4, (got, want))
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

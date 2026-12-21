@@ -163,7 +163,7 @@ check("a fix with a neighbouring line changed since still comes off",
 
 # propose: a corpus from history.
 commit(shop, "Rename a price", {"shop/cart.py": CART, "tests/test_cart.py": ""})
-commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n"})
+commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n", "web/index.html": "web\n"})
 out = score(shop, "propose", "main")
 proposed = [line.split(" ")[0] for line in out.stdout.splitlines()]
 check("propose lists the commits that touch tests and code and name an issue, newest first",
@@ -223,6 +223,13 @@ logs = [set((TMP / "deleted" / f"{run}.log").read_text().split()) & {"test_cart.
         if out.returncode == 1 else out.stderr for run in ("first-run", "undone")]
 check("undoing a change brings back a source file it deleted, not a test", logs == [set(), {"stock.py"}], logs)
 
+restart()
+sh(shop, "git", "rm", "-q", "-r", "web")
+write(shop, {"web": "one file\n"})
+out = branch("--test", "test -f web || { echo 'FAIL: test_web (a.B.c)'; exit 1; }")
+check("a directory the change replaced with a file is that file in the run with the change",
+      out.returncode == 0 and "test_web" in out.stdout and "red already" not in out.stdout, out.stdout + out.stderr)
+
 # A fixture is part of the test: were it undone too, a test would go red though the code's part changed nothing it sees.
 restart()
 commit(shop, "Label the cart from a list", {
@@ -253,8 +260,7 @@ for what, command, says in (
     out = branch("--test", command)
     check(f"{what} exits 2", out.returncode == 2 and says in out.stderr, out.stdout + out.stderr)
 
-# A real run (#252) had a database test go red by chance in the undone run, which turned `caught only by its own
-# tests` into `caught`: a red that would give `caught` counts only when it comes back.
+# A red that would give `caught` counts only when it comes back (#252).
 restart()
 flake = f"import os, unittest\nfrom shop import tax\n\n\nclass Flaky(unittest.TestCase):\n" + case(
     "flaky", f"self.assertTrue(tax.rate('gb') == 0 or os.path.exists({str(TMP / 'flaked')!r}) or "
@@ -300,24 +306,31 @@ check("an --out in the checkout is refused", out.returncode == 2 and "--out" in 
 check("a --fail-line that is no regex exits 2", branch("--fail-line", "(").returncode == 2)
 check("a fixes file that is not there exits 2",
       score(shop, "corpus", str(TMP / "none.txt"), "--test", UNITTEST).returncode == 2)
-fixes.write_text("nowhere\n")
-check("a commit that does not resolve exits 2",
-      score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST).returncode == 2)
+for what, text in (("a commit that does not resolve", b"nowhere\n"), ("a fixes file that is not UTF-8", b"\xff\n")):
+    fixes.write_bytes(text)
+    check(f"{what} exits 2",
+          score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST).returncode == 2)
 
 # A killed run leaves no worktree either, nor the process its test command started.
 marker = TMP / "sleeper"
-before = state(shop)
-run = subprocess.Popen([sys.executable, "-I", str(SCORE), "branch", "main", "--test",
-                        f"echo $$ > {marker}; sleep 60; true"], cwd=shop, env={**os.environ, "TMPDIR": str(TMP)},
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-deadline = time.monotonic() + 30
-while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
-    time.sleep(0.05)
-listed = sh(shop, "git", "worktree", "list").count("\n") + 1
-run.send_signal(signal.SIGTERM)
-run.wait(30)
-check("a run holds one worktree while it runs, and none after a SIGTERM", listed == 2 and state(shop) == before,
-      f"{listed} worktrees during, then {state(shop)}")
+slow = repo({"a.txt": "a\n"})
+sh(slow, "git", "config", "filter.slow.smudge", f"echo $$ > {marker}; sleep 20; cat")
+(slow / ".git/info/attributes").write_text("a.txt filter=slow\n")
+write(slow, {"b.txt": "b\n"})
+for when, d in (("git checks the worktree out", slow), ("the tests run", shop)):
+    marker.unlink(missing_ok=True)
+    before = state(d)
+    run = subprocess.Popen([sys.executable, "-I", str(SCORE), "branch", "main", "--test",
+                            f"echo $$ > {marker}; sleep 60; true"], cwd=d, env={**os.environ, "TMPDIR": str(TMP)},
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.monotonic() + 30
+    while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    listed = sh(d, "git", "worktree", "list").count("\n") + 1
+    run.send_signal(signal.SIGTERM)
+    run.wait(30)
+    check(f"a run holds one worktree while {when}, and none after a SIGTERM", listed == 2 and state(d) == before,
+          f"{listed} worktrees during, then {state(d)}")
 alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
 check("a SIGTERM ends the test command", not alive.strip() or alive.startswith("Z"), alive)
 branch("--test", f"sleep 60 & echo $! > {marker}")

@@ -194,7 +194,7 @@ check("no argument, origin has no pre-main: measured from origin/main", got == "
 code, out, err = tier(d, "no-such-ref")
 check("a base that does not resolve: exit 2 with the ref named", code == 2 and "no-such-ref" in err, (code, out, err))
 
-# How much of the change is tests follows the text the line always had (#249).
+# The split into test and code lines follows the tier and its reason (#249).
 d = repo()
 write(d, "src/app.py", 4)
 write(d, "tests/test_app.py", 9)
