@@ -16,7 +16,9 @@ no `Old rows:` line in the body (`gh pr create`) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
-input), ask for rewriting the shared pre-main branch, a push to the current branch when the
+input) or wrote a comment review record from a caller that is not the comment
+reviewer (`dk-comment-review record` outside a dk:comment-reviewer subagent, as the
+hook input's agent_type names it), ask for rewriting the shared pre-main branch, a push to the current branch when the
 guard cannot tell which branch that is, or answering dk-gc's question for the
 human across the workspace (--workspace with --yes or piped input), and
 hints for `gh pr view --comments`, which drops the body, for an unlabelled
@@ -1991,6 +1993,51 @@ def dk_gc_words(segs):
     return []
 
 
+COMMENT_REVIEWER = "dk:comment-reviewer"
+COMMENT_RECORD = ("deny", "Only a dk:comment-reviewer subagent runs `dk-comment-review record`: a record says a "
+                  "comment reviewer read the lines the change adds, and the PR check trusts it. Start a "
+                  "`dk:comment-reviewer` subagent with `dk:code-review`'s prompt for the Comments axis and the "
+                  "change's fixed point; it records the lines it read as its last step. `dk-comment-review check "
+                  "<base> <head>` is open to every caller.")
+COMMENT_RECORD_RAW = LazyPattern(r"(?:^|(\|\|?|" + OPENERS + r"))\s*" + PREFIX
+                                 + r"(?:(?:python3?|bash|sh|zsh)\s+(?:-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?"
+                                 + r"(?:dk-comment-review|comment-review\.py)\s+['\"]?record(?=$|[\s;&|)'\"])")
+INTERPRETER = LazyPattern(r"python3?|bash|sh|zsh")
+
+
+def check_comment_record(cmd, agent_type):
+    if agent_type == COMMENT_REVIEWER:
+        return []
+    for m in COMMENT_RECORD_RAW.finditer(cmd):
+        if not quoted_text(cmd, m.end(1) if m.group(1) else m.start()):
+            return [COMMENT_RECORD]
+    return []
+
+
+def comment_record_words(segs, agent_type):
+    """`dk-comment-review record`, or its script run by an interpreter or from a variable the call set, from any
+    caller but the comment reviewer."""
+    if agent_type == COMMENT_REVIEWER:
+        return []
+    held = {}
+    for seg in segs:
+        _, words = command(seg)
+        m = re.fullmatch(r"\$\{?([A-Za-z_]\w*)\}?", words[0]) if words else None
+        if m and m.group(1) in held:
+            words = [held[m.group(1)]] + words[1:]
+        held.update((name, value) for name, op, value in assignments(seg.words) if op)
+        if words and INTERPRETER.fullmatch(os.path.basename(words[0])):
+            words = words[1:]
+            while words and words[0].startswith("-") and words[0] not in INLINE_SCRIPT:
+                words = words[1:]
+            if words[:1] and words[0] in INLINE_SCRIPT:  # `bash -c` scripts are segments of their own
+                continue
+        if words[:1] and os.path.basename(words[0]) in ("dk-comment-review", "comment-review.py") \
+                and words[1:2] == ["record"]:
+            return [COMMENT_RECORD]
+    return []
+
+
 WORKTREE_LOOP = ("hint", "This loop removes worktrees by hand. `dk-gc --dry-run`, run in the repo, lists the worktrees "
                  "and branches of its merged PRs and the databases of its closed issues; `dk-gc --yes` removes them "
                  "and keeps a worktree with uncommitted changes.")
@@ -2475,7 +2522,7 @@ def heredoc_backtick_words(segs):
     return next((heredoc_backtick_findings(span) for seg in segs for span in seg.heredoc_backticks), [])
 
 
-def decide(cmd, cwd, background=False):
+def decide(cmd, cwd, background=False, agent_type=None):
     segs = split(cmd)
     if segs is None:  # a command the splitter cannot read gets the raw-string checks, so the guard never fails open
         raw = strip_heredocs(cmd)
@@ -2483,13 +2530,13 @@ def decide(cmd, cwd, background=False):
             + check_postgres(raw) + check_dk_gc(raw) + check_zsh_names(raw) + check_waits(raw) \
             + check_modifiers(raw) + check_command_variable(raw) + check_function_names(raw) \
             + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw) \
-            + check_pr_attribution(cmd, cwd)
+            + check_pr_attribution(cmd, cwd) + check_comment_record(raw, agent_type)
     else:
         findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
-            + side_finding_words(segs) + pr_body_words(segs, cwd)
+            + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]
@@ -2517,7 +2564,7 @@ def main():
     tool_input = data.get("tool_input") or {}
     cmd = tool_input.get("command") or ""
     cwd = data.get("cwd") or os.getcwd()
-    level, reason = decide(cmd, cwd, tool_input.get("run_in_background") is True)
+    level, reason = decide(cmd, cwd, tool_input.get("run_in_background") is True, data.get("agent_type"))
     if level == "allow":
         return
     out = {"hookEventName": "PreToolUse"}

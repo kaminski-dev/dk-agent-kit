@@ -14,7 +14,9 @@ wiring stays covered; a `max_seconds` case fails when the hook takes longer, and
 a case with `says` when the reason leaves out any of its phrases. The process
 cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case. A
 case's `files` ({path under HOME: text, or [text, times]}) are on disk while it
-runs, for a rule that reads a file the command names (`~/scratch/1/pr.md`).
+runs, for a rule that reads a file the command names (`~/scratch/1/pr.md`). A case's
+`agent_type` is the hook input's key of that name, the type of the subagent that makes
+the call; a case without one is the main session's call, whose input has no such key.
 """
 import importlib.util
 import json
@@ -147,21 +149,23 @@ def by_process(case):
     return case.get("process", False) or "max_seconds" in case
 
 
-def decide(guard, cmd, cwd, home, background=False):
+def decide(guard, cmd, cwd, home, background=False, agent_type=None):
     os.environ.clear()  # the environment a hook process gets in run(): the git calls inside decide() inherit it
     os.environ.update({"PATH": PATH, "HOME": home})
     try:
-        return guard.decide(cmd, cwd, background)
+        return guard.decide(cmd, cwd, background, agent_type)
     except Exception as e:  # what the hook process exits nonzero on
         return "crash", f"{type(e).__name__}: {e}"
 
 
-def run(cmd, cwd, home, background=False, max_seconds=None):
+def run(cmd, cwd, home, background=False, max_seconds=None, agent_type=None):
     tool_input = {"command": cmd}
     if background:  # the harness sends the key only when the call sets it
         tool_input["run_in_background"] = True
     payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "PreToolUse",
                "tool_name": "Bash", "tool_input": tool_input}
+    if agent_type:  # sent only from inside a subagent
+        payload["agent_type"] = agent_type
     try:
         out = subprocess.run(["sh", "-c", bash_guard_command()], input=json.dumps(payload), timeout=max_seconds,
                              capture_output=True, text=True, env={"PATH": PATH, "HOME": home})
@@ -196,19 +200,20 @@ def main():
         repos["rows"] = make_rows_checkouts(root, os.path.join(homes[True], "workspace"))
         for case in cases:
             cwd, home = repos[case.get("repo", "none")], homes[case.get("aliases", True)]
-            background = case.get("background", False)
+            background, agent_type = case.get("background", False), case.get("agent_type")
             placed = place_files(home, case.get("files", {}))
             try:
                 if by_process(case):
-                    got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"))
+                    got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"), agent_type)
                 else:
-                    got, reason = decide(guard, case["cmd"], cwd, home, background)
+                    got, reason = decide(guard, case["cmd"], cwd, home, background, agent_type)
             finally:
                 remove(placed)
             ok = got == case["expect"] and all(phrase in reason for phrase in case.get("says", []))
             failed += not ok
             mark = "ok  " if ok else "FAIL"
-            tags = (" [bg]" if background else "") + (" [process]" if by_process(case) else "")
+            tags = (" [bg]" if background else "") + (f" [{agent_type}]" if agent_type else "") \
+                + (" [process]" if by_process(case) else "")
             print(f"{mark} {case['expect']:5} got {got:5} | {case['cmd'].splitlines()[0][:90]}{tags}")
             if not ok and reason:
                 print(f"       reason: {reason}")

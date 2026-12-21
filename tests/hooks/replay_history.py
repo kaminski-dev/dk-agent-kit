@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Replays past tool calls through a dk-guard hook to spot false positives.
 
-Usage: replay_history.py <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "background": true|false})
+Usage: replay_history.py <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "background": true|false,
+                                             "agent_type": the subagent's type, from its .meta.json, or absent})
        replay_history.py --agent <agent_calls.jsonl>   (lines of {"tool_input": {...}} from Agent tool_use blocks)
 The first replays Bash commands through guard-bash's decide(); the second replays Agent calls through
 fork-guard and lists each denial's description with what the fork was handed.
@@ -30,7 +31,8 @@ def replay_bash(path):
     counts, samples = collections.Counter(), collections.defaultdict(collections.Counter)
     for line in open(path):
         row = json.loads(line)
-        level, reason = guard.decide(row["cmd"], row.get("cwd") or os.getcwd(), row.get("background", False))
+        level, reason = guard.decide(row["cmd"], row.get("cwd") or os.getcwd(), row.get("background", False),
+                                     row.get("agent_type"))
         counts[level] += 1
         if level != "allow":
             samples[(level, reason[:60])][row["cmd"].splitlines()[0][:150]] += 1
