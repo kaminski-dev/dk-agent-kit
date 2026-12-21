@@ -231,7 +231,7 @@ sh(d, "git", "remote", "add", "origin", str(bare))
 sh(d, "git", "push", "-q", "origin", "base:refs/heads/main", "work:refs/heads/pre-main")
 sh(d, "git", "fetch", "-q", "origin")
 check("no argument: origin/pre-main", lint(d)[0] == 0, lint(d))
-url = sh(d, "git", "remote", "get-url", "origin")
+url = sh(d, "git", "remote", "get-url", "origin").strip()
 sh(d, "git", "remote", "set-url", "origin", "/no/such/origin.git")
 check("no argument and an origin that does not answer: the fetched origin/pre-main", lint(d)[0] == 0, lint(d))
 sh(d, "git", "remote", "set-url", "origin", url)
@@ -270,7 +270,7 @@ if snippet:
                                          "HOME": os.environ["HOME"], "CLAUDE_PLUGIN_ROOT": str(CMD.parent.parent)})
     check("that line runs it with the plugin's root alone, as under the push hook",
           out.returncode == 1 and "own-module-mock" in out.stdout, (out.returncode, out.stdout, out.stderr))
-    check("the README gives a gate the same line", f"`{snippet.group(1)}`" in (ROOT / "README.md").read_text())
+    check("the README gives a gate the same line", f"`{snippet.group(1)}`".replace("|", r"\|") in (ROOT / "README.md").read_text())  # in a table cell
 
 # dk-guard and dk install apart, so dk-testlint carries its own copy of `tier`'s test-file definition.
 def load(path):

@@ -187,7 +187,7 @@ sh(d, "git", "push", "-q", "origin", "work:refs/heads/pre-main")
 sh(d, "git", "fetch", "-q", "origin")
 code, out, err = tier(d)
 check("no argument, branch level with origin/pre-main: nothing changed, so small", out.startswith("small"), out + err)
-url = sh(d, "git", "remote", "get-url", "origin")
+url = sh(d, "git", "remote", "get-url", "origin").strip()
 sh(d, "git", "remote", "set-url", "origin", "/no/such/origin.git")
 code, out, err = tier(d)
 check("no argument, an origin that does not answer: measured from the fetched origin/pre-main", out.startswith("small"),

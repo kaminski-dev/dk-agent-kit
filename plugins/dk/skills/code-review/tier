@@ -56,8 +56,10 @@ def git(*args, check=True):
 
 
 def default_base():
-    heads = git("ls-remote", "--heads", "origin", "pre-main", check=False)
-    return "origin/pre-main" if heads.returncode == 0 and heads.stdout.strip() else "origin/main"
+    found = git("ls-remote", "--heads", "origin", "pre-main", check=False)
+    if found.returncode != 0:  # origin does not answer: what the last fetch saw
+        found = git("for-each-ref", "refs/remotes/origin/pre-main")
+    return "origin/pre-main" if found.stdout.strip() else "origin/main"
 
 
 def section_globs(root, heading):

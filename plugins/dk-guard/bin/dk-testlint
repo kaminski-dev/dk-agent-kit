@@ -43,7 +43,7 @@ JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 Rule = collections.namedtuple("Rule", "name what extensions pattern needs fix")
 RULES = [
     Rule("own-module-mock", "`vi.mock` or `jest.mock` of a specifier that is relative or starts with `@/` or `~/`", JS,
-         re.compile(r"\b(?:vi|jest)\.mock(?:<[^()]*(?:\([^()]*\)[^()]*)?>)?\(\s*(?:import\(\s*)?"
+         re.compile(r"\b(?:vi|jest)\s*\.\s*mock\s*(?:<[^()]*(?:\([^()]*\)[^()]*)?>\s*)?\(\s*(?:import\(\s*)?"
                     r"(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
          "", "mock at a system boundary only, and let the test run the repo's own module"),
     Rule("sqlmock", "`sqlmock` in a Go test file, and in a file that names it each expectation set on a mock", (".go",),
@@ -68,9 +68,10 @@ def git(*args):
 
 def default_base():
     try:
-        return "origin/pre-main" if git("ls-remote", "--heads", "origin", "pre-main").strip() else "origin/main"
-    except Failed:
-        return "origin/main"
+        found = git("ls-remote", "--heads", "origin", "pre-main")
+    except Failed:  # origin does not answer: what the last fetch saw
+        found = git("for-each-ref", "refs/remotes/origin/pre-main")
+    return "origin/pre-main" if found.strip() else "origin/main"
 
 
 def is_test_file(path):
