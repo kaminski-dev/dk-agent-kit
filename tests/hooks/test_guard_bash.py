@@ -98,6 +98,17 @@ def make_rows_checkouts(root, workspace):
     git(main, "push", "-q", "origin", "main", "main:pre-main")
     git(main, "fetch", "-q", "origin")
     worktree("jetztbar-2334", "feat/2334-reservations-invariant-audit", {"api/query/staff_list.sql": "select 2\n"})
+    worktree("rows-off", "feat/off", {"web/list.tsx": "list\n"})
+    worktree("rows-no-section", "feat/no-section", {"docs/agents/workflow.md": "# Workflow\n", "api/query/b.sql": "b\n"})
+    worktree("rows-batch", "pre-main", {"api/query/c.sql": "c\n"})
+    worktree("rows-uncommitted", "feat/uncommitted", {"web/a.tsx": "a\n"})
+    with open(os.path.join(workspace, "rows-uncommitted", "api", "query", "new.sql"), "w") as f:
+        f.write("new\n")
+    worktree("rows-stacked", "feat/stacked", {"web/b.tsx": "b\n"}, base="feat/2334-reservations-invariant-audit")
+    git(main, "push", "-q", "origin", "feat/2334-reservations-invariant-audit")
+    git(main, "branch", "-q", "feat/nowhere", "feat/2334-reservations-invariant-audit")
+    git(main, "remote", "set-url", "origin", "git@github.com:acme/rows.git")
+    git(main, "config", f"url.{origin}.insteadOf", "git@github.com:acme/rows.git")
     return main
 
 

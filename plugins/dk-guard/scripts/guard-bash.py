@@ -270,6 +270,7 @@ class Segment:
         self.modifier_names = []  # `$name:x`, x a zsh modifier, unquoted or double-quoted
         self.heredoc_backticks = []  # the backtick substitutions in the body of its unquoted here-docs
         self.heredoc_bodies = []  # the text of its here-doc bodies, as written
+        self.fills_heredoc = False  # one of them holds an expansion, so its command reads another text
         self.defines = None  # the function name when the segment is `f()`, `f ()` or `function f`
         self.loop_last = None  # for a one-line `for x (a b) cmd` header, the last segment of the sublist it repeats
         self.inside = frozenset()  # the ids of the subshells and compound commands it runs in
@@ -521,8 +522,9 @@ class Splitter:
                 lines.append(line)
             seg.heredoc_bodies.append("\n".join(lines))
             if expands:
-                body, subs = Splitter("\n".join(lines), self.shell, True, self.depth + 1), []
-                body.double([], subs, None)
+                body, text, subs = Splitter("\n".join(lines), self.shell, True, self.depth + 1), [], []
+                body.double(text, subs, None)
+                seg.fills_heredoc = seg.fills_heredoc or "$" in "".join(text)
                 self.out += body.out
                 seg.subs += subs
                 seg.modifier_names += body.modifier_names
@@ -1475,20 +1477,21 @@ def body_options(args):
     return bodies, files
 
 
-def pr_refs(args):
-    """The --base and --head values (None when not given) in the words of a `gh pr create` after its subcommand."""
-    found, it = {}, iter(args)
+PR_REF_OPTION = LazyPattern(r"--(base|head|repo)(?:=(.*))?|-([BHR])(?:=?(.+))?", re.S)
+PR_REF_LETTERS = {"B": "base", "H": "head", "R": "repo"}
+
+
+def pr_refs(words, fill):
+    """{"base", "head" or "repo": its value} for those a `gh pr create` gives, each passed through `fill`."""
+    found, it = {}, iter(words)
     for w in it:
-        for option, short in (("--base", "-B"), ("--head", "-H")):
-            if w in (option, short):
-                found[option] = next(it, "")
-            elif w.startswith(option + "="):
-                found[option] = w.partition("=")[2]
-            elif w.startswith(short):
-                found[option] = w[2:]
-        if w in PR_VALUE_OPTIONS - {"--base", "-B", "--head", "-H"}:
+        option = PR_REF_OPTION.fullmatch(w)
+        if option:
+            attached = option.group(2) if option.group(1) else option.group(4)
+            found[option.group(1) or PR_REF_LETTERS[option.group(3)]] = fill(next(it, "") if attached is None else attached)
+        elif w in PR_VALUE_OPTIONS or w in ("--body", "-b", "--body-file", "-F"):
             next(it, "")
-    return found.get("--base"), found.get("--head")
+    return found
 
 
 def pr_body_options(words):
@@ -1515,75 +1518,122 @@ def sub_heredocs(seg):
     return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
+def prints_heredoc(seg):
+    """Whether a segment is a `cat` that prints its one here-doc as written."""
+    return seg.words == ["cat"] and len(seg.heredoc_bodies) == 1 and not seg.fills_heredoc
+
+
+def known_text(word, seg, known):
+    """Whether the guard reads all of the text `word` has in the segment: it holds no expansion, or is one variable of
+    `known`, or one here-doc's `cat` (each substitution of the segment is one, since a word does not say which are its)."""
+    variable = VARIABLE.fullmatch(word)
+    return "$" not in word or bool(variable and (variable.group(1) or variable.group(2)) in known) \
+        or word == "$()" and all(len(sub) == 1 and prints_heredoc(sub[0]) for sub in seg.subs)
+
+
 def pr_body_words(segs, cwd):
     """A `gh pr create` or `gh pr edit` whose body holds the attribution line, or a create whose body lacks the
     `Old rows:` line its change owes. The body's texts are --body or -b, each variable in it read as the last value
     the call gave it, in effect or not; a here-doc that feeds it (its stdin for `--body-file -`, a substitution in
     --body or in a variable --body names, one an earlier command writes to the body file since its last `>` there);
-    and the body file on disk, unless the call rewrites that file with `>`."""
+    and the body file on disk, unless the call rewrites that file with `>`. The `Old rows:` rule needs the whole
+    body: it takes a text the guard cannot follow, or an earlier command that names the line, for a body that may
+    have it."""
     walk, assigned, written, switches = Walk(cwd), {}, collections.defaultdict(list), []
+    known = set()  # the variables whose text the guard knows
     for k, seg in enumerate(segs):
         words = walk.follow(seg)
-        for name, op, _ in assignments(seg.words):
+        for name, op, value in assignments(seg.words):
+            known.discard(name)
             if op == "=":
                 assigned[name] = sub_heredocs(seg)
+                known.update([name] if known_text(value, seg, known) else [])
         for op, target in seg.redirects:
             if op in (">", ">|", ">!", "&>"):
-                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies)]
+                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies, prints_heredoc(seg))]
             elif op in (">>", "&>>"):
-                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies))
-        path = walk.path(seg)
+                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies, prints_heredoc(seg)))
         if words and os.path.basename(words[0]) in ("git", "gh"):
+            path = walk.path(seg)
             switches += filter(None, [switch_of(seg, words, path)])
         found = pr_body_options(words)
         if found is None:
             continue
         bodies, files = found
         texts = [walk.resolve(b, seg)[0] for b in bodies]
+        whole = bool(bodies or files) and all(known_text(b, seg, known) for b in bodies)
         if any("$" in b for b in bodies):
             texts += sub_heredocs(seg)
             texts += [h for b in bodies for m in VARIABLE.finditer(b) for h in assigned.get(m.group(1) or m.group(2), [])]
         for name, attached in files:
             if name == "-":
                 texts += seg.heredoc_bodies
+                whole = whole and bool(seg.heredoc_bodies) and not seg.fills_heredoc and not seg.piped_in
                 continue
             file = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
             writes = written.get(file, [])
-            texts += [b for _, bodies_ in writes for b in bodies_]
-            if not any(op in (">", ">|", ">!", "&>") for op, _ in writes):
+            texts += [b for _, bodies_, _ in writes for b in bodies_]
+            whole = whole and all(follows for _, _, follows in writes)
+            if not any(op in (">", ">|", ">!", "&>") for op, _, _ in writes):
                 texts.append(read_body_file(file))
+                whole = whole and bool(texts[-1])
         if any(map(carries_attribution, texts)):
             return [ATTRIBUTION_FINDING]
-        args = gh_args(words)
-        if args[1] != "edit" and all(texts) and texts:
-            refs = [walk.resolve(value, seg)[0] if value else value for value in pr_refs(args[2:])]
-            finding = old_rows_finding("\n".join(texts), path, *refs, SwitchesBefore(seg.step, switches))
-            if finding:
+        if gh_args(words)[1] != "edit" and whole and not any(
+                OLD_ROWS.search(text) for before in segs[:k] for text in (*before.words, *before.heredoc_bodies)):
+            refs = pr_refs(words, lambda value: walk.resolve(value, seg)[0])
+            if finding := old_rows_finding("\n".join(texts), path, refs, SwitchesBefore(seg.step, switches)):
                 return [finding]
     return []
 
 
 WORKFLOW = "docs/agents/workflow.md"
-OLD_ROWS_LINE = LazyPattern(r"^[ \t>*_#+-]*Old rows[*_ \t]*:", re.I | re.M)  # not the Tier line's `; old rows: <path>`
+OLD_ROWS = LazyPattern(r"Old rows[*_ \t]*:", re.I)
+OLD_ROWS_LINE = LazyPattern(r"^[ \t>*_#+-]*" + OLD_ROWS.pattern, re.I | re.M)  # not the Tier line's `; old rows: <path>`
 
 
-def old_rows_finding(body, path, base, head, switches):
-    """The deny for a PR opened in `path` from `head` into `base` (None: gh's defaults) whose change touches a
-    stored-row path while `body` has no `Old rows:` line, or None. It asks git nothing before the body is found to
-    lack the line, and gives None for a checkout or ref it cannot resolve and for any error of its own."""
+def old_rows_finding(body, path, refs, switches):
+    """The deny for a PR opened in the directory `path` with `refs` (pr_refs) whose change touches a stored-row path
+    while `body` has no `Old rows:` line, or None. It asks git nothing before the body is found to lack the line, and
+    gives None for a checkout, branch or base it cannot resolve and for any error of its own."""
     try:
-        if OLD_ROWS_LINE.search(FENCED_BLOCK.sub("", body)):
+        if path is None or OLD_ROWS_LINE.search(FENCED_BLOCK.sub("", body)):
             return None
-        root = git_read(path, "rev-parse", "--show-toplevel")
-        touched = root and touched_stored_rows(root, base)
+        root = pr_checkout(path, refs, switches)
+        touched = root and touched_stored_row(root, refs.get("base"))
     except Exception:
         return None
-    return touched and ("deny", f"This change touches the stored-row path {touched} ({WORKFLOW}), and the PR body has no "
-                        "`**Old rows:**` line. dk:verify's step 1 owes such a change its proof on rows older than it (the "
-                        "Read rule over stored rows and Migration rows of its table): put that evidence on an "
-                        "`**Old rows:**` line in the body's Evidence, as dk:pr says, or say there that the repo has no "
-                        "history data and what that leaves unproven. For --body-file, edit the file in a call of its own: "
-                        "the guard reads it before this call runs.")
+    return ("deny", f"This change touches the stored-row path {touched} ({WORKFLOW}), and the PR body has no "
+            "`**Old rows:**` line. dk:verify's step 1 owes such a change its proof on rows older than it (the Read rule "
+            "over stored rows and Migration rows of its table): put that evidence on an `**Old rows:**` line in the "
+            "body's Evidence, as dk:pr says, or say there that the repo has no history data and what that leaves "
+            "unproven. For --body-file, edit the file in a call of its own: the guard reads it before this call "
+            "runs.") if touched else None
+
+
+def pr_checkout(path, refs, switches):
+    """The root of the checkout that holds the change of a PR opened in `path`: the one there when it is on the PR's
+    head branch, else the repo's worktree that is. None when there is none, when the PR is another repo's, when a
+    switch earlier in the call may leave another tree, and for a batch PR, whose tickets' PRs carried the line."""
+    head = refs.get("head", "").rpartition(":")[2]
+    root = git_read(path, "rev-parse", "--show-toplevel")
+    if not root or switches.move(path) or "repo" in refs and not is_origin(root, refs["repo"]):
+        return None
+    here = switches(path)
+    if ({head} if head else here) <= SHARED and refs.get("base", "main") in PROTECTED:
+        return None
+    if not head or here == {head}:
+        return root
+    worktrees = (git_read(root, "worktree", "list", "--porcelain") or "").split("\n\n")
+    return next((w.partition("\n")[0].partition(" ")[2] for w in worktrees
+                 if f"branch refs/heads/{head}" in w.split("\n")), None)
+
+
+def is_origin(root, repo):
+    """Whether the checkout's origin is `repo`, given as gh takes it: `owner/name`, with or without a host, or a URL."""
+    def name(url):
+        return re.split(r"[:/]", re.sub(r"(?:\.git)?/?$", "", url.lower()))[-2:]
+    return name(repo) == name(git_read(root, "config", "remote.origin.url") or "")
 
 
 def stored_row_globs(root):
@@ -1598,12 +1648,20 @@ def stored_row_globs(root):
             for glob in re.findall(r"`([^`]+)`", line)] if section else []
 
 
-def touched_stored_rows(root, base):
+def tier_base(root):
+    """The base a change is measured from when the call names none: default_base of dk:code-review's `tier`, held to
+    it by tests/test_tier.py; None when origin does not answer."""
+    heads = git_read(root, "ls-remote", "--heads", "origin", "pre-main")
+    return None if heads is None else "pre-main" if heads else "main"
+
+
+def touched_stored_row(root, base):
     """The first stored-row path the checkout at `root` changes since its merge base with origin's `base`, committed
     or not, or None."""
     import fnmatch
     globs = stored_row_globs(root)
-    merge_base = globs and git_read(root, "merge-base", f"origin/{base}", "HEAD")
+    base = globs and (base or tier_base(root))
+    merge_base = base and git_read(root, "merge-base", f"origin/{base}", "HEAD")
     if not merge_base:
         return None
     changed = [git_read(root, "diff", "--name-only", "--no-renames", "-z", merge_base, "--"),
