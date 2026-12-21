@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CMD = ROOT / "plugins/dk-guard/bin/dk-comment-review"
@@ -171,6 +172,24 @@ with tempfile.TemporaryDirectory() as tmp:
     got = out.splitlines()
     check("kinds: exactly the comment lines are reported", code == 1 and set(got) == want and len(got) == len(want),
           (sorted(set(got) - want), sorted(want - set(got))))
+
+    # A record drops entries older than 30 days; check alone drops nothing.
+    aging = make_repo(tmp, "aging")
+    day = 86400
+    for branch, age in (("feat/old", 31), ("feat/young", 29), ("feat/fresh", 0)):
+        git(aging, "switch", "-q", "-c", branch, "origin/main")
+        write(aging, f"src/{branch[5:]}.py", f"# recorded {age} days ago\n")
+        commit(aging)
+        run(aging, "record", "origin/main", extra={"DK_COMMENT_REVIEW_NOW": str(time.time() - age * day)})
+        if branch == "feat/young":
+            code, out, err = gate(aging, head="feat/old")
+            check("prune: a 31-day-old entry still counts until the next record", (code, out) == (0, ""),
+                  (code, out, err))
+    code, out, err = gate(aging, head="feat/old")
+    check("prune: a 31-day-old entry is gone after the next record",
+          (code, out) == (1, "src/old.py:1: # recorded 31 days ago\n"), (code, out, err))
+    code, out, err = gate(aging, head="feat/young")
+    check("prune: a 29-day-old entry stays", (code, out) == (0, ""), (code, out, err))
 
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
