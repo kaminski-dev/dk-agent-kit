@@ -242,6 +242,22 @@ if re.search(r"behaviour code changed since the last round|round brings only nit
 if not re.search(r"the rounds run, the axes each round ran", answer):
     errors.append("skills/code-review: its Answer findings report must name the axes each round ran, "
                   "so the stop condition can be checked from the report (#172)")
+# A comment line a fix adds or rewords has no reviewer's record until one reads it (#259's per-line record), so it
+# earns one Comments call outside the rounds; a deleted comment needs no reading (#239).
+for what, pattern in (
+    ("Comments rerunning once, alone, when a fix adds or rewords a comment line",
+     r"Comments runs once more, alone, [^.]*fix[^.]* adds or rewords a comment line"),
+    ("the Comments rerun once per review, outside the budget",
+     r"Comments runs once more[^.]*once per review, outside the budget"),
+    ("the Comments rerun's prompt carrying the Comments ledger rows",
+     r"Comments runs once more[^.]*its prompt carrying the Comments ledger rows"),
+    ("a fix that only deletes a comment earning no Comments rerun", r"only deletes a comment[^.]*no Comments rerun"),
+):
+    if not re.search(pattern, next_round):
+        errors.append(f"skills/code-review: its **Next round** step does not name {what}")
+if not re.search(r"the axes each round ran[^.]*Comments rerun", answer):
+    errors.append("skills/code-review: its Answer findings report does not list the Comments rerun beside the axes "
+                  "each round ran (#239)")
 if not re.search(r"\*\*Also line\.\*\*[^\n]*without ledger rows", answer):
     errors.append("skills/code-review: its Answer findings step must apply each report's \"also\" line without ledger rows")
 
