@@ -164,6 +164,9 @@ for what, pattern in (
     ("the finding line", r"`<id> \[nit\] <file>:<line> "),
     ("every finding as a nit", r"^Each finding is a `nit`"),
     ("Stale as a nit", r"^- \*\*Stale\*\*:[^\n]*`nit`"),
+    # #261: the record is what the PR check trusts, and evals load only the dk plugin, where the command is missing.
+    ("its last step, the record at the prompt's fixed point", r"^Your last step[^\n]*`dk-comment-review record <fixed-point>[ `]"),
+    ("the report kept to its format, the record's outcome left to the check", r"report stays exactly as `## Report` lays it out"),
 ):
     if not re.search(pattern, comment_reviewer, re.M):
         errors.append(f"agents/comment-reviewer: does not name {what}")

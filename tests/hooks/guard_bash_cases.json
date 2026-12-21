@@ -424,6 +424,8 @@
   {"cmd": "bash -c 'dk-comment-review record main'", "expect": "deny", "says": ["dk:comment-reviewer"]},
   {"cmd": "git status && dk-comment-review record main; echo 'x", "expect": "deny", "says": ["dk:comment-reviewer"]},
   {"cmd": "dk-comment-review record main; echo 'x", "agent_type": "dk:comment-reviewer", "expect": "allow"},
+  {"why": "#261: the reviewer's own call, as its agent file writes it", "cmd": "dk-comment-review record 3f2a9c1 >/dev/null 2>&1 || true", "agent_type": "dk:comment-reviewer", "expect": "allow"},
+  {"cmd": "dk-comment-review record 3f2a9c1 >/dev/null 2>&1 || true", "agent_type": "dk:reviewer", "expect": "deny", "says": ["dk:comment-reviewer"]},
   {"cmd": "grep -n 'dk-comment-review record' README.md; echo 'x", "expect": "allow"},
   {"why": "#261: the one record call in a month of transcripts (#260's demo, from a general-purpose agent) ran the command from a variable the call set", "cmd": "S=/private/tmp/claude-501/x/scratchpad/260; CMD=/Users/danielkaminski/workspace/dk-agent-kit-260/plugins/dk-guard/bin/dk-comment-review; export DK_COMMENT_REVIEW_DIR=$S/demo-store; (\nset -x\ncd $S/demo\n$CMD check origin/main HEAD; echo \"exit $?\"\n$CMD record origin/main; echo \"exit $?\"\n) > $S/demo.log 2>&1; cat $S/demo.log", "agent_type": "general-purpose", "expect": "deny", "says": ["dk:comment-reviewer"]},
   {"cmd": "CMD=plugins/dk-guard/bin/dk-comment-review; \"${CMD}\" record main", "expect": "deny", "says": ["dk:comment-reviewer"]},
