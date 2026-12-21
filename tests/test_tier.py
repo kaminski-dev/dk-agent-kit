@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs dk:code-review's tier script against fixture repos: each threshold, a risk path overriding size, a repo
 with no risk-path list, deletions and untracked files counted, the split into test and code lines that follows it,
-the old-rows flag that ends it, and the default list dk:setup's template carries."""
+the old-rows flag that ends it, dk-guard's copies of its reading, and the default list dk:setup's template carries."""
 import importlib.machinery
 import importlib.util
 import os
@@ -13,6 +13,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
+GUARD = ROOT / "plugins" / "dk-guard" / "scripts" / "guard-bash.py"
 TEMPLATE = ROOT / "plugins" / "dk" / "skills" / "setup" / "workflow-parameters.md"
 
 LIST = "# Workflow\n\n## Risk paths\n\n- Migrations: `*migrations/*`\n- Mail: `*mail*`, `*sms*`\n\n## Evidence\n\n- `*.go`\n"
@@ -296,6 +297,44 @@ imported = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier
 loader.exec_module(imported)
 wrong = [p for p in TESTS if not imported.is_test_file(p)] + [p for p in CODE if imported.is_test_file(p)]
 check("another script imports the same definition", not wrong, wrong)
+
+# dk-guard installs without dk, so it holds copies of the section's reading and of the default base: each gives what
+# tier gives (#251).
+guard_spec = importlib.util.spec_from_file_location("guard_bash", GUARD)
+guard = importlib.util.module_from_spec(guard_spec)
+guard_spec.loader.exec_module(guard)
+for name, workflow in (
+    ("a list", LIST + ROWS),
+    ("a list mid-file, with starred, indented and prose lines",
+     "## Stored-row paths  \n\nWhat `these.go` are:\n\n* `a/*`, `B/*.sql`\n  - nested: `c?.go`\n`d.go`\n### Sub\n- `e.go`\n\n"
+     "## Next\n\n- `f.go`\n"),
+    ("no glob", "## Stored-row paths\n\n- none\n"),
+    ("a deeper heading", "### Stored-row paths\n\n- `a.go`\n"),
+    ("no section", LIST),
+    ("no workflow.md", None),
+):
+    d = repo(workflow=workflow)
+    want = imported.section_globs(d, "Stored-row paths") or []
+    check(f"the guard reads the same stored-row globs as tier: {name}", guard.stored_row_globs(str(d)) == want,
+          (guard.stored_row_globs(str(d)), want))
+for name, heads in (("a pre-main on origin", ["main", "pre-main"]), ("no pre-main on origin", ["main"])):
+    d = repo(workflow=LIST + ROWS)
+    bare = pathlib.Path(tempfile.mkdtemp(prefix="dk-tier-origin-")) / "origin.git"
+    sh(d, "git", "init", "-q", "--bare", str(bare))
+    sh(d, "git", "remote", "add", "origin", str(bare))
+    write(d, "store/guests.go", 1)
+    commit(d)
+    sh(d, "git", "push", "-q", "origin", "base:refs/heads/main", *([] if len(heads) == 1 else ["work:refs/heads/pre-main"]))
+    sh(d, "git", "fetch", "-q", "origin")
+    write(d, "db/migrations/2.sql", 1)
+    code, out, err = tier(d)
+    flag = out.partition("; old rows: ")[2]
+    check(f"with {name}, the guard finds the path tier flags", flag and guard.touched_stored_row(str(d), None) == flag,
+          (out, err, guard.touched_stored_row(str(d), None)))
+    os.chdir(d)  # default_base reads the current directory, as tier does
+    bases = imported.default_base(), "origin/" + guard.tier_base(str(d))
+    check(f"with {name}, the guard takes tier's default base", bases == (f"origin/{heads[-1]}",) * 2, bases)
+    os.chdir(ROOT)
 
 # dk:setup's template list is one the script reads, and it covers the default risk areas.
 section = re.search(r"^## Risk paths\n.*?(?=^## |\Z)", TEMPLATE.read_text(), re.M | re.S)
