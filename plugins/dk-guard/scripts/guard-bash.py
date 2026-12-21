@@ -1696,6 +1696,7 @@ COMMENT_REVIEW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comme
 COMMENT_CHECK_SECONDS = 15  # the check's share of the hook's 30 s; past it the PR opens
 UNCOVERED = LazyPattern(r"^(.+?):(\d+): (.*)$")
 SHOWN_LINES = 10
+COMMENT_DENIAL = "no comment reviewer has read"
 REMOTE_URL = LazyPattern(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/[^/]+?(?:\.git)?/*$", re.I)
 
 
@@ -1725,12 +1726,14 @@ def comment_review_finding(path, refs, switches):
         return None
     shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
     more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
-    return ("deny", f"This PR adds {len(rows)} comment line{'s' * (len(rows) > 1)} no comment reviewer has read: "
+    return ("deny", f"This PR adds {len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}: "
             f"{shown}{more}. Start a `dk:comment-reviewer` subagent now, with this prompt as written:\n\n"
             f"Axis: Comments, ids CM.\nFixed point: {fixed}. Diff: `cd {shlex.quote(root)} && git diff "
-            f"{fixed}...HEAD`.\n\nIt records the lines it reads as its last step. Answer its findings as "
-            "dk:code-review's step 5 does (a fix that adds or rewords a comment line gets its own reviewer call), "
-            "then run this call again. The review is yours to run: no question to the maintainer.")
+            f"{fixed}...HEAD`.\n\nIt records the lines it reads as its last step, so this call passes once it is "
+            "done. Answer each finding it reports as dk:code-review's step 5 does: fix it in a commit on this branch, "
+            "or keep the comment with your reason. Deleting a comment needs no second review; a fix that adds or "
+            "rewords a comment line gets its own reviewer call. Then run this call again, in this same turn: the "
+            "review, the fixes and the retry are yours to settle, with no question to the maintainer.")
 
 
 def owned(root):
