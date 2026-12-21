@@ -139,5 +139,72 @@ for what, doc in (("no section", "# Workflow\n\n## Evidence\n\n- `*`\n"),
     check(f"{what}: both rules with no exemption, and no boundaries quoted",
           len(lines) == 5 and not any("boundaries" in line for line in lines), lines)
 
+# What it leaves alone.
+MOCK = "vi.mock('./receipt')\n"
+for what, files in (
+    ("a mock of a package", {"web/a.test.ts": "vi.mock('sonner')\nvi.mock('@acme/ui')\njest.mock('node:fs')\n"}),
+    ("the same text outside a test file", {"web/receipt-stub.ts": MOCK, "internal/fake.go": GO, "web/latest.ts": MOCK}),
+    ("a test file in another language", {"tests/test_lint.py": f"SAMPLE = {MOCK!r}\n{MOCK}", "tests/notes.md": GO + MOCK}),
+    ("vi.mocked", {"web/a.test.ts": "vi.mocked('./receipt')\n"}),
+    ("a comment", {"web/a.test.ts": f"// {MOCK}/*\n * {MOCK} */\nrun() // {MOCK}",
+                   "internal/a_test.go": "package a\n\n// sqlmock is gone\n/* sqlmock */\n"}),
+):
+    d = repo()
+    write(d, files)
+    commit(d)
+    expect(f"left alone: {what}", d, [])
+d = repo({"web/a.test.ts": MOCK + "run()\n", "web/b.test.ts": MOCK})
+write(d, {"web/a.test.ts": "run()\n"})
+(d / "web/b.test.ts").unlink()
+commit(d)
+expect("left alone: a removed line and a deleted file", d, [])
+OLD = MOCK + "".join(f"step({i})\n" for i in range(20))
+d = repo({"web/a.test.ts": OLD})
+sh(d, "git", "mv", "web/a.test.ts", "web/b.test.ts")
+write(d, {"web/b.test.ts": OLD + "vi.mock('../till')\n"})
+commit(d)
+expect("a moved file: only the line it gained", d, ["web/b.test.ts:22: own-module-mock"])
+
+# Every shape of a test file's name, and of the call.
+SHAPES = ["web/a.spec.js", "web/__tests__/a.jsx", "e2e/a.mts", "tests/web/setup.ts", "web/test_a.cjs", "web/a_test.tsx"]
+d = repo()
+write(d, {path: MOCK for path in SHAPES})
+commit(d)
+expect("a test file by its name or its directory", d, sorted(f"{path}:1: own-module-mock" for path in SHAPES))
+CALLS = {
+    "jest.mock": "jest.mock('../receipt')\n",
+    "a ~/ specifier": 'vi.mock("~/receipt")\n',
+    "a call that breaks after the bracket": "vi.mock(\n  './receipt',\n)\n",
+    "a type argument": "vi.mock<typeof import('./receipt')>('./receipt', fake)\n",
+    "an import() argument": "vi.mock(import('./receipt'), fake)\n",
+    "a line under a URL and a quoted glob": "open('https://x.test/*')\nvi.mock('./receipt') // see './b'\n",
+}
+for what, text in CALLS.items():
+    d = repo()
+    write(d, {"web/a.test.ts": text})
+    commit(d)
+    expect(f"{what}", d, [f"web/a.test.ts:{2 if 'URL' in what else 1}: own-module-mock"])
+d = repo({"web/a.test.ts": "vi.mock(\n  'sonner',\n)\n"})
+write(d, {"web/a.test.ts": "vi.mock(\n  './receipt',\n)\n"})
+commit(d)
+expect("a base call whose specifier line the change rewrites", d, ["web/a.test.ts:2: own-module-mock"])
+
+# Uncommitted work is part of the change, wherever in the repo the command starts.
+d = repo({"web/unstaged.test.ts": "run()\n"})
+write(d, {"web/staged.test.ts": MOCK})
+sh(d, "git", "add", "-A")
+write(d, {"web/unstaged.test.ts": "run()\n" + MOCK, "web/ünew file.test.ts": MOCK})
+want = ["web/staged.test.ts:1: own-module-mock", "web/unstaged.test.ts:2: own-module-mock",
+        "web/ünew file.test.ts:1: own-module-mock"]
+expect("staged, unstaged and untracked lines", d, want)
+(d / "docs").mkdir()
+code, lines, err = lint(d, "base", cwd=d / "docs")
+check("run from a subdirectory: the same findings", code == 1 and len(lines) == 3, (code, lines, err))
+
+d = repo({"web/[ab]/x.test.ts": MOCK + "run()\n", "web/a/x.test.ts": "run()\n"})
+write(d, {"web/[ab]/x.test.ts": MOCK + "walk()\n", "web/a/x.test.ts": "walk()\n"})
+commit(d)
+expect("a path that reads as a glob of another", d, [])
+
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

@@ -22,12 +22,16 @@ JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 Rule = collections.namedtuple("Rule", "name extensions pattern needs fix")
 RULES = [
     Rule("own-module-mock", JS,
-         re.compile(r"\b(?:vi|jest)\.mock\(\s*(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
+         re.compile(r"\b(?:vi|jest)\.mock(?:<[^()]*(?:\([^()]*\)[^()]*)?>)?\(\s*(?:import\(\s*)?"
+                    r"(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
          "", "mock at a system boundary only, and let the test run the repo's own module"),
     Rule("sqlmock", (".go",),
          re.compile(r"\bsqlmock\b|\.Expect(?:Query|Exec|Prepare|Begin|BeginTx|Commit|Rollback|Ping|Close|ationsWereMet)\("),
          "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
 ]
+# A string, so that a `//` or `/*` inside one opens no comment, or a comment.
+STRING_OR_COMMENT = re.compile(r"""(?P<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""",
+                               re.S)
 
 
 class Failed(Exception):
@@ -35,7 +39,7 @@ class Failed(Exception):
 
 
 def git(*args):
-    out = subprocess.run(["git", *args], capture_output=True)
+    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True)
     if out.returncode != 0:
         raise Failed(f"git {' '.join(args)}: {out.stderr.decode(errors='replace').strip()}")
     return out.stdout.decode(errors="surrogateescape")
@@ -56,8 +60,14 @@ def is_test(path):
             or not {"tests", "__tests__", "e2e"}.isdisjoint(folders))
 
 
+def without_comments(text):
+    """The text with each comment blank, on the lines it had."""
+    return STRING_OR_COMMENT.sub(lambda m: m.group() if m.group("string") else re.sub(r"[^\n]", " ", m.group()), text)
+
+
 def changed(merge_base):
-    """{path: its path at the merge base} of the files the change leaves in the working tree."""
+    """{path: its path at the merge base, None for an untracked file} of the files the change leaves in the working
+    tree."""
     fields = iter(git("diff", "--name-status", "-M", "-z", merge_base, "--").split("\0"))
     paths = {}
     for status in filter(None, fields):
@@ -65,6 +75,7 @@ def changed(merge_base):
         new = next(fields) if status[0] in "RC" else old
         if status[0] != "D":
             paths[new] = old
+    paths.update(dict.fromkeys(filter(None, git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))))
     return paths
 
 
@@ -97,17 +108,20 @@ def findings(root, merge_base):
         rules = [r for r in RULES if path.endswith(r.extensions)]
         if not rules or not is_test(path) or exempt(path) or not (root / path).is_file():
             continue
-        text = (root / path).read_bytes().decode(errors="replace")
+        text = without_comments((root / path).read_bytes().decode(errors="replace"))
         hits = []
         for rule in (r for r in rules if r.needs in text):
             for m in rule.pattern.finditer(text):
-                if exempt(m.groupdict().get("specifier", "")):
-                    continue
-                hits.append((text.count("\n", 0, m.start()) + 1, rule))
-        added = added_lines(merge_base, old, path) if hits else set()
-        for line, rule in sorted(set(hits), key=lambda h: (h[0], h[1].name)):
-            if line in added:
-                yield f"{path}:{line}: {rule.name}: {rule.fix}{quoted}"
+                if not exempt(m.groupdict().get("specifier", "")):
+                    first = text.count("\n", 0, m.start()) + 1
+                    hits.append((rule, range(first, first + m.group().count("\n") + 1)))
+        if not hits:
+            continue
+        added = set(range(1, text.count("\n") + 2)) if old is None else added_lines(merge_base, old, path)
+        reported = {(min(added.intersection(span)), rule.name, rule.fix) for rule, span in hits
+                    if added.intersection(span)}
+        for line, name, fix in sorted(reported):
+            yield f"{path}:{line}: {name}: {fix}{quoted}"
 
 
 def main(argv):
