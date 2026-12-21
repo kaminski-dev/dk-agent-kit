@@ -56,7 +56,7 @@ for what, pattern in (
     # "Seen red" was self-reported: a fix that shared a commit with its test could only be stated red (#252).
     ("suite-score's branch mode as the red run",
      r"\*\*The red run\*\*: `python3 -I <base directory>/\.\./suite-score/suite-score branch <base> --test '<command>'`"),
-    ("the test named in the red run's output", r"its `caught` list names the test"),
+    ("the test named in the red run's output", r"seen red once the `caught` list names it"),
     ("a mutation by hand when the undone fix does not build", r"`does not build`[^|]*mutate the fix by hand"),
     ("what makes a seam too shallow, without dk:diagnosing-bugs loaded", r"[Nn]o correct seam[^|]*shallower than the bug"),
     ("the control run on the original scenario in the test's place",
