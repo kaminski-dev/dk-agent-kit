@@ -28,4 +28,10 @@ if not scheduled or not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs d
                                   scheduled.group(1), re.S):
     errors.append("skills/verify-doc-check: its **Scheduled run** section does not check dk-runs due first")
 
+# The suites are a fact of the doc, so the check reads that section and runs what it names (#249).
+for step, pattern in (("2. Source wave", r"Split the doc by its sections \([^)]*\bsuites\b"),
+                      ("3. Live pass", r"^- each suite the doc names runs")):
+    if not re.search(pattern, text.partition(f"## {step}")[2].partition("\n## ")[0], re.M):
+        errors.append(f"skills/verify-doc-check: step {step} leaves out the doc's suites")
+
 lib.finish("dk:verify-doc-check")

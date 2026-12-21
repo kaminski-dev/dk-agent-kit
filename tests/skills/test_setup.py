@@ -53,4 +53,8 @@ for what, pattern in (("both prompts", r"`/dk:retro scheduled`.*`/dk:verify-doc-
     if not re.search(pattern, monthly):
         errors.append(f"skills/setup: its **Monthly runs** offer does not name {what}")
 
+# The verify doc names each area's suite, so a fix's case has a place to go (#249).
+if not re.search(r"^\| `docs/agents/verify\.md` \| [^|]*\bsuites\b", setup, re.M):
+    errors.append("skills/setup: its file table does not list the suites among docs/agents/verify.md's facts")
+
 lib.finish("dk:setup")
