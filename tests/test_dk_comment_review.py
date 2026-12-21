@@ -85,6 +85,53 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(app)
     check("check: deleting the unrecorded comment passes", (code, out) == (0, ""), (code, out, err))
 
+    # record reads the change as tier counts it: committed, staged, unstaged and untracked lines.
+    web = make_repo(tmp, "web")
+    write(web, "src/a.py", "x = 1  # committed\n")
+    commit(web)
+    write(web, "src/b.py", "# staged\n")
+    git(web, "add", "src/b.py")
+    write(web, "src/a.py", "x = 1  # committed\n# unstaged\n")
+    write(web, "src/new.py", "# untracked\n")
+    code, out, err = run(web, "record", "origin/main")
+    check("record: reports the lines it recorded", code == 0 and out.startswith("recorded 4 added lines"), (code, out))
+    commit(web)
+    code, out, err = gate(web)
+    check("record: staged, unstaged and untracked lines are covered once committed", (code, out) == (0, ""),
+          (code, out, err))
+
+    # One repo's worktrees share its store: a record made in one covers the same lines in another.
+    wt = os.path.join(tmp, "web-wt")
+    git(web, "worktree", "add", "-q", "-b", "feat/other", wt, "origin/main")
+    write(wt, "src/c.py", "# made in the worktree\n")
+    commit(wt)
+    code, out, err = run(wt, "record", "origin/main")
+    code, out, err = gate(web, head="feat/other")
+    check("worktrees: a record made in one covers the same lines checked from another", (code, out) == (0, ""),
+          (code, out, err))
+
+    # A repo is named by origin's <owner>/<repo>, as dk-runs names it, so two clones of it share one store.
+    one = make_repo(tmp, "one", "git@github.com:acme/shop.git")
+    two = os.path.join(tmp, "two")
+    git(tmp, "clone", "-q", one, two)
+    git(two, "remote", "set-url", "origin", "https://github.com/acme/shop")
+    git(two, "switch", "-q", "-c", "feat/two", "origin/main")
+    write(two, "src/a.py", "x = 1  # in the clone\n")
+    commit(two)
+    code, out, err = gate(two)
+    check("repos: an added comment in the clone has no record yet", code == 1, (code, out, err))
+    git(one, "fetch", "-q", two, "feat/two:feat/two")
+    git(one, "switch", "-q", "feat/two")
+    run(one, "record", "origin/main")
+    code, out, err = gate(two)
+    check("repos: a record in a clone with another URL for the same origin repo covers the line",
+          (code, out) == (0, ""), (code, out, err))
+    other = make_repo(tmp, "other", "git@github.com:acme/other.git")
+    write(other, "src/a.py", "x = 1  # in the clone\n")
+    commit(other)
+    code, out, err = gate(other)
+    check("repos: another repo's record does not cover the same line", code == 1, (code, out, err))
+
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
     for args, why in ((("check", "origin/main"), "check with no head"), (("record",), "record with no fixed point"),
