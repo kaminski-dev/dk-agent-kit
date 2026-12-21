@@ -82,7 +82,7 @@ flowchart LR
   fix --> watch
   watch -- "nothing left on the head" --> gate{"ready gate"}
   gate --> verdict(["one verdict<br/>ready, waiting or blocked"])
-  verdict --> merged["pr-wait --until merged<br/>in the background"]
+  verdict --> merged["watch to the merge<br/>pr-wait --until merged,<br/>or T3 Code's own watch"]
   merged -- "a conflict" --> rebase["rebase and push"]
   rebase --> merged
   merged -- "merged" --> after(["after-merge steps<br/>waiting tickets start"])
@@ -97,6 +97,10 @@ gate hands the PR to the maintainer with one verdict, and a condition the agent
 cannot read counts as Blocked. The session that hands the PR over then
 watches it with `pr-wait --until merged` until the merge: a conflict gets a
 rebase and a push, a merge the after-merge steps, with no one relaying either.
+Under T3 Code, which rules out Monitor for PR waits, `pr-wait` runs in the
+background up to the ready gate, and T3 Code's own `watch_pull_request` watches
+to the merge. It does not wake on a base that moved over the PR's files without
+a conflict.
 A base `workflow.md` names under **No CI** skips the watcher's wait for checks
 to register. A PR that went stale while others merged gets
 `/dk:modernize`: it rebases the PR, or describes a rework or recommends
