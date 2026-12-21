@@ -346,10 +346,12 @@ if shutil.which("go"):
         "tax/round.go": "package tax\n\nfunc Round() int { return 20 }\n",
         "tax/round_test.go": GO_TEST.format("tax", "Round", "if Round() != 20 { t.Fatal() }")})
     fixes.write_text(f"{first}\n{second}\n")
-    out = score(app, "corpus", str(fixes), "--ref", "main", "--test", "go test ./...")
+    out = score(app, "corpus", str(fixes), "--ref", "main", "--test", "go test ./...",
+                "--out", str(TMP / "go-out"))
     check("go test: a failing subtest is its test, in its package's file",
-          f"{first[:9]}  caught only by its own tests" in out.stdout
-          and "    example.com/app/tax TestRate  [tax/tax_test.go]\n" in out.stdout, out.stdout + out.stderr)
+          f"{first[:9]}  caught only by its own tests" in out.stdout and
+          json.loads((TMP / "go-out" / "results.json").read_text())[0]["failing"]
+          == [{"test": "example.com/app/tax TestRate", "files": ["tax/tax_test.go"]}], out.stdout + out.stderr)
     check("go test: a package that no longer compiles", f"{second[:9]}  does not build" in out.stdout,
           out.stdout + out.stderr)
     for what, clock, call, failing in (

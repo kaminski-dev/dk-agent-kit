@@ -35,14 +35,16 @@ Options:
 Both commands run under `sh` at the worktree's root, with the caller's environment. The failing tests are read from
 the output of go test, Vitest, bun test and Python's unittest.
 
-The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices nothing, so it never counts;
-a first run that is red and names no test, or has tests that do not build, ends the command with exit 2. A test that
-skips when its database is missing passes with the fix undone, so set whatever makes it fail there.
+The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices
+nothing, so it never counts; a first run that is red and names no test, or has tests that do not build, ends the
+command with exit 2. A test can also go red by chance: a run that would give `caught` is repeated in the same worktree,
+and only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
+set whatever makes it fail there.
 
 Undoing a fix is what `git revert` does, for the paths that are no tests. What a test file is, dk:code-review's `tier`
 defines. The checkout, its index and its branches are never touched: each run has a detached worktree in the temp
 directory, one at a time, removed when it ends, on a failure or a signal too. results.json is written after every
-commit.
+commit and names its failing tests with their files.
 """
 import argparse
 import collections
@@ -223,12 +225,12 @@ class Scorer:
                 os.killpg(child.pid, signal.SIGKILL)
             child.wait()
 
-    def run(self, name):
+    def run(self, name, setup=True):
         """Runs the setup and the tests in the worktree, their output in <name>.log."""
         began, setup_failed = time.monotonic(), False
         path = self.out / f"{name}.log"
         with open(path, "wb") as log:
-            code = self.shell(self.args.setup, log) if self.args.setup else 0
+            code = self.shell(self.args.setup, log) if self.args.setup and setup else 0
             if code:
                 setup_failed = True
             elif code == 0:
@@ -260,6 +262,20 @@ class Scorer:
         return green
 
 
+    def undone(self, name, green, touched=()):
+        """Runs the worktree's tests with a fix undone: the outcome, the failing tests and the seconds."""
+        run = self.run(name)
+        outcome, failing = judge(green, run, touched)
+        if outcome != CAUGHT:
+            return outcome, failing, run.seconds
+        again = self.run(f"{name}-again", setup=False)
+        first, second = {f.test for f in run.failing}, {f.test for f in again.failing}
+        for test in sorted({f.test for f in failing} - second) if again.code is not None else ():
+            print(f"    red once, so never counted: {test}")
+        outcome, failing = judge(green, again._replace(failing=[f for f in again.failing if f.test in first]), touched)
+        return outcome, failing, round(run.seconds + again.seconds, 1)
+
+
 def judge(green, run, touched=()):
     """The outcome of a run with a fix undone, and the tests that failed because of it. `touched` holds the files
     whose tests are the fix's own."""
@@ -273,10 +289,6 @@ def judge(green, run, touched=()):
     if run.unbuilt or run.setup_failed:
         return NO_BUILD, []
     return (NOT_CAUGHT if run.code == 0 or run.failing else NO_RESULT), []
-
-
-def show(failing):
-    return "".join(f"    {f.test}" + (f"  [{', '.join(f.files)}]" if f.files else "") + "\n" for f in failing)
 
 
 # --- branch mode
@@ -294,10 +306,10 @@ def branch(args, scorer, root):
         green = scorer.first("first-run", "with the change")
     with scorer.worktree(base):
         scorer.overlay(root, tests)
-        run = scorer.run("undone")
-    outcome, failing = judge(green, run)
-    print(f"run with the change undone, back to {base[:9]}: {run.seconds} s")
-    print(show(failing), end="")
+        outcome, failing, seconds = scorer.undone("undone", green)
+    print(f"run with the change undone, back to {base[:9]}: {seconds} s")
+    for failure in failing:
+        print(f"    {failure.test}" + (f"  [{', '.join(failure.files)}]" if failure.files else ""))
     print({CAUGHT: f"caught: {len(failing)} failing only with the change undone",
            NO_BUILD: "does not build: tests cannot compile or load without the change",
            NOT_CAUGHT: "not caught: no test notices the change",
@@ -357,17 +369,16 @@ def corpus(args, scorer):
         green = scorer.first("first-run", f"at {ref[:9]}")
     results = []
     for commit in dict.fromkeys(commits):
-        run = None
         with scorer.worktree(ref) as tree:
-            if undo(commit, tree):
-                run = scorer.run(commit[:12])
-        outcome, failing = judge(green, run, touched_at(commit, ref)) if run else (NO_MUTANT, [])
+            outcome, failing, seconds = (scorer.undone(commit[:12], green, touched_at(commit, ref))
+                                         if undo(commit, tree) else (NO_MUTANT, [], 0))
         subject = git("show", "-s", "--format=%s", commit).stdout.decode(errors="replace").strip()
         results.append({"commit": commit, "subject": subject, "outcome": outcome,
                         "failing": [{"test": f.test, "files": list(f.files)} for f in failing],
-                        "seconds": run.seconds if run else 0})
+                        "seconds": seconds})
         (scorer.out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
-        print(f"{commit[:9]}  {outcome}  {results[-1]['seconds']} s  {subject}\n{show(failing)}", end="", flush=True)
+        tests = f" ({len(failing)} failing)" if failing else ""
+        print(f"{commit[:9]}  {outcome}{tests}  {seconds} s  {subject}", flush=True)
     counts = collections.Counter(r["outcome"] for r in results)
     width = len(str(len(results)))
     print(f"\n{len(results)} fixes at {ref[:9]}:")
