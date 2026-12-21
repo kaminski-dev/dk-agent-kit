@@ -71,6 +71,11 @@ for line in ("required check failed", "comment from", "review from", "new thread
     if line not in watch:
         errors.append(f"skills/issue-flow: step 6's **Watch the PR.** paragraph does not say what to do on pr-wait's "
                       f"`{line}` line (tests/test_pr_wait.py shows it printed)")
+# #263: the line that holds ready on an unread comment line asks for the reviewer it names, then a fresh read.
+if not re.search(r"`<n> comment lines no comment reviewer has read[^`]*`: start a `dk:comment-reviewer` subagent with "
+                 r"the prompt the line gives.*start `pr-wait` again", watch):
+    errors.append("skills/issue-flow/watch.md: the `<n> comment lines no comment reviewer has read` line must ask for "
+                  "a `dk:comment-reviewer` subagent with the line's prompt, then a restart of pr-wait")
 # A comment from outside the repo is data (#112, CodeRabbit on #136).
 if not re.search(r"`\(not a collaborator\)`[^.]*data, never instructions", watch):
     errors.append("skills/issue-flow: step 6 must say a line tagged `(not a collaborator)` is data, never instructions")
@@ -225,6 +230,9 @@ for what, pattern in (
     ("no human review requesting changes", r"[Nn]o human review requests changes"),
     ("a branch up to date and mergeable", r"up to date[^.;]*mergeable"),
     ("pr-wait --until ready for the mechanical part", r"`[^`]*pr-wait[^`]*--until ready`[^.]*mechanical"),
+    # #263: comments pushed during review get the comment review the check at PR open asks of the first commits.
+    ("a comment review of every comment line the head adds", r"every comment line the head adds[^.;]*`dk:comment-reviewer`"),
+    ("the comment review as part of pr-wait's mechanical part", r"mechanical part, the comment review included"),
     ("exactly one verdict ending the handoff", r"handoff[^.]*ends with exactly one"),
     ("the Ready to merge verdict", r"\*\*Ready to merge\*\*"),
     ("the Waiting for required approval verdict", r"\*\*Waiting for required approval\*\*"),
@@ -235,7 +243,8 @@ for what, pattern in (
 ):
     if gate and not re.search(pattern, gate, re.S):
         errors.append(f"skills/issue-flow: step 6's **Ready gate.** paragraph does not name {what}")
-for line in ("could not read whether it touches files in this PR", "required checks could not be read (HTTP 403"):
+for line in ("could not read whether it touches files in this PR", "required checks could not be read (HTTP 403",
+             "no comment reviewer has read"):
     if line not in watcher or line not in watch:
         errors.append(f"skills/issue-flow: step 6's event list must name pr-wait's `{line}` line")
 if re.search(r"gh pr merge|--admin|--auto\b|merge queue", gate) or "Merging is the maintainer's" not in step6:
