@@ -392,6 +392,8 @@ CASES = {
         0, ["reviews 12"], "deadline"),
     "a comment line of the head no comment reviewer has read holds ready": (dict(
         polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1, UNREVIEWED, "#1 ready on"),
+    "a head that adds no comment line is ready as today": (dict(
+        polls=[remarks("plain")], checks=GREEN, checkout="remarks"), 0, ["ready on <plain:7>"], "comment reviewer"),
 }
 
 
@@ -512,6 +514,23 @@ def restart(root, name, before, after, code, want, unwanted):
     return check(name, proc, out, err, code, want, unwanted)
 
 
+def reviewed_then_ready(root):
+    """A watcher held by a comment line no reviewer read, then dk:comment-reviewer's record, then the next watcher:
+    it reports ready on the same head."""
+    name = "once the comment reviewer has read the head's lines, the next watcher reports ready"
+    fix = fill(dict(polls=[remarks("commented")], checks=GREEN, checkout="remarks"))
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    first = check(name + " (before the record)", proc, out, err, 1, fill(UNREVIEWED), "#1 ready on")
+    if first.startswith("FAIL"):
+        return first
+    record(root, env)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    return check(name, proc, out, err, 0, fill(["ready on <commented:7>"]), "comment reviewer")
+
+
 OUTGROWN = [pr(threads=[thread(inline(7), resolved=True, total=101)])]
 # name: (polls before the restart or the state file in place of a first run, polls after it, exit code, lines stdout
 # must hold, text stdout must not hold)
@@ -592,7 +611,7 @@ def main():
         checkout(root, "no-ci", "- **No CI**: `main` runs no CI, so checks never register.")
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
-            jobs += [pool.submit(second_watcher, root)]
+            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             results = [job.result() for job in jobs]
     for line in results:
