@@ -406,6 +406,12 @@ CASES = {
     "a machine without dk-comment-review is ready as today": (dict(
         polls=[remarks("commented")], checks=GREEN, checkout="remarks", no_review=True),
         0, ["ready on <commented:7>"], "comment reviewer"),
+    "until merged: a comment line no reviewer has read holds ready on, and the watch goes on": (dict(
+        polls=[remarks("commented")] * 3 + [pr(state="MERGED")], checks=GREEN, checkout="remarks",
+        args=["--until", "merged"]), 0, [UNREVIEWED[0], "#1 merged:"], "#1 ready on"),
+    "until merged: a head whose comment lines a reviewer has read prints ready on": (dict(
+        polls=[remarks("commented")] * 3 + [pr(state="MERGED")], checks=GREEN, checkout="remarks", record=True,
+        args=["--until", "merged"]), 0, ["#1 ready on <commented:7>", "#1 merged:"], "comment reviewer"),
     "a head the checkout does not hold is ready as today": (dict(
         polls=[pr(base="<main>", reviews=[review(7, "x")])], checks=GREEN, checkout="remarks"),
         0, ["ready on 1111111"], "comment reviewer"),

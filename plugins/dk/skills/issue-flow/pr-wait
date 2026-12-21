@@ -785,8 +785,11 @@ class Watcher:
             if unresolved:
                 self.emit(f"blocked:{head}:{' '.join(unresolved)}", blocked_line)
             elif not unread_lines and merge_state not in (None, "UNKNOWN", "BEHIND", "DIRTY"):
-                self.reported.add(checks_key)
-                self.emit(ready_key, ready_line)
+                if held := self.unreviewed(pr, base_oid, base, head):  # checked each poll, so a record ends it
+                    self.emit(f"comments:{head}", held)
+                else:
+                    self.reported.add(checks_key)
+                    self.emit(ready_key, ready_line)
         if all_done and (stable or self.baseline):
             self.emit(checks_key, f"checks finished on {short}: {summary}")
         if self.until == "any-change" and self.events:
