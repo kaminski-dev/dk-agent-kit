@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Undoes the production part of a fix in a throwaway worktree and reports which tests go red.
 
+    python3 -I suite-score branch <base> --test '<command>' [options]
     python3 -I suite-score propose <range>
     python3 -I suite-score corpus <fixes file> --test '<command>' [--ref <ref>] [options]
+
+branch keeps the tests of the current change, everything since the merge base with <base>, uncommitted and untracked
+files included, and restores its other paths from that merge base. Its last line is `caught: …` or `does not build: …`,
+both exit 0, or `not caught: …`, exit 1: no test notices the change. `no result: …` exits 2.
 
 propose prints the commits of a git range, such as v1.0..origin/main, that touch both test and other files and name an
 issue (#12): a first list of fixes, newest first, merges left out.
@@ -30,7 +35,7 @@ Options:
 Both commands run under `sh` at the worktree's root, with the caller's environment. The failing tests are read from
 the output of go test, Vitest, bun test and Python's unittest.
 
-The tests run once at the ref before anything is undone. A test already red there notices nothing, so it never counts;
+The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices nothing, so it never counts;
 a first run that is red and names no test, or has tests that do not build, ends the command with exit 2. A test that
 skips when its database is missing passes with the fix undone, so set whatever makes it fail there.
 
@@ -195,6 +200,16 @@ class Scorer:
                 shutil.rmtree(self.tree, ignore_errors=True)
                 git("worktree", "remove", "--force", str(self.tree), check=False)
 
+    def overlay(self, root, paths):
+        """Gives the worktree the checkout's version of these paths, deletions included."""
+        for path in paths:
+            source, target = root / path, self.tree / path
+            if target.is_symlink() or target.is_file():
+                target.unlink()
+            if source.is_symlink() or source.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target, follow_symlinks=False)
+
     def shell(self, command, log):
         """The command's exit code, None when it hit the timeout. Whatever it left running ends with it."""
         child = subprocess.Popen(["sh", "-c", command], cwd=self.tree, stdin=subprocess.DEVNULL, stdout=log,
@@ -262,6 +277,33 @@ def judge(green, run, touched=()):
 
 def show(failing):
     return "".join(f"    {f.test}" + (f"  [{', '.join(f.files)}]" if f.files else "") + "\n" for f in failing)
+
+
+# --- branch mode
+
+def branch(args, scorer, root):
+    if resolve(args.base) is None:
+        stop(f"{args.base} does not resolve to a commit")
+    base = git("merge-base", args.base, "HEAD").stdout.decode().strip()
+    changed = sorted(tier.changes(root, base))
+    tests = [p for p in changed if tier.is_test_file(p)]
+    if tests == changed:
+        stop(f"nothing to undo: the change since {base[:9]} touches no path but tests")
+    with scorer.worktree(base):
+        scorer.overlay(root, changed)
+        green = scorer.first("first-run", "with the change")
+    with scorer.worktree(base):
+        scorer.overlay(root, tests)
+        run = scorer.run("undone")
+    outcome, failing = judge(green, run)
+    print(f"run with the change undone, back to {base[:9]}: {run.seconds} s")
+    print(show(failing), end="")
+    print({CAUGHT: f"caught: {len(failing)} failing only with the change undone",
+           NO_BUILD: "does not build: tests cannot compile or load without the change",
+           NOT_CAUGHT: "not caught: no test notices the change",
+           NO_RESULT: "no result: the run timed out, or went red and named no test"}[outcome]
+          + f"; {scorer.out / 'undone.log'}")
+    return {NOT_CAUGHT: 1, NO_RESULT: 2}.get(outcome, 0)
 
 
 # --- a corpus from history, and corpus mode
@@ -347,6 +389,8 @@ def parse(argv):
     runs.add_argument("--fail-line", type=re.compile)
     runs.add_argument("--timeout", type=float, default=1800)
     runs.add_argument("--out", type=pathlib.Path)
+    mode = modes.add_parser("branch", parents=[runs])
+    mode.add_argument("base")
     mode = modes.add_parser("propose")
     mode.add_argument("range")
     mode = modes.add_parser("corpus", parents=[runs])
@@ -373,7 +417,8 @@ def main(argv):
         signal.signal(getattr(signal, name), lambda number, _: sys.exit(128 + number))
     temp = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score.")).resolve()
     try:
-        return corpus(args, Scorer(args, out, temp))
+        scorer = Scorer(args, out, temp)
+        return branch(args, scorer, root) if args.mode == "branch" else corpus(args, scorer)
     finally:
         shutil.rmtree(temp, ignore_errors=True)
 
