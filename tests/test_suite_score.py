@@ -286,6 +286,14 @@ check("a setup that fails before anything is undone exits 2",
 out = branch("--out", str(shop / "out"))
 check("an --out in the checkout is refused", out.returncode == 2 and "--out" in out.stderr, out.stdout + out.stderr)
 
+# Exit 1 says no test notices, so bad input never ends on it.
+check("a --fail-line that is no regex exits 2", branch("--fail-line", "(").returncode == 2)
+check("a fixes file that is not there exits 2",
+      score(shop, "corpus", str(TMP / "none.txt"), "--test", UNITTEST).returncode == 2)
+fixes.write_text("nowhere\n")
+check("a commit that does not resolve exits 2",
+      score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST).returncode == 2)
+
 # A killed run leaves no worktree either, nor the process its test command started.
 marker = TMP / "sleeper"
 before = state(shop)
