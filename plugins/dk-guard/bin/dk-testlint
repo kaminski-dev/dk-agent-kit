@@ -4,7 +4,23 @@
   dk-testlint [<base>]
 
 <base> defaults to origin/pre-main when origin has a pre-main branch, else origin/main. The change is everything
-since the merge base with <base>: commits, staged, unstaged and untracked files.
+since the merge base with <base>: commits, staged, unstaged and untracked files. Only the lines it adds are
+reported, so a repo with old mocks can start at once. The rules, on test files:
+
+<rules>
+
+A test file has a `_test` or `test_` name, `.test.` or `.spec.` before its extension, or a `tests`, `__tests__` or
+`e2e` directory above it. A repo names its real boundaries as backticked globs in the bullets of a
+`## Mock boundaries` section of docs/agents/workflow.md, the format of `## Risk paths`: a specifier, as the test
+writes it, or a test path that one of them matches is not reported (without regard to case, `*` crossing `/`).
+
+Each finding is one line, `<path>:<line>: <rule>: <what to do>`. Exit 0 without a finding, 1 with one, 2 when <base>
+does not resolve or git cannot tell the change.
+
+A gate that dk-guard's push hook runs has the plugin's root in its environment and not this command on its PATH, so
+the gate script finds it with:
+
+  testlint=$(command -v dk-testlint) || testlint=${CLAUDE_PLUGIN_ROOT:?install the dk-guard plugin}/bin/dk-testlint
 """
 import collections
 import fnmatch
@@ -17,15 +33,15 @@ import sys
 WORKFLOW = "docs/agents/workflow.md"
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
-# extensions: the test files the rule reads. pattern: what it reports; its group `specifier`, when it has one, is
-# the module mocked. needs: a text the file holds when the rule applies to it.
-Rule = collections.namedtuple("Rule", "name extensions pattern needs fix")
+# what: its line in --help. extensions: the test files it reads. pattern: what it reports; its group `specifier`,
+# when it has one, is the module mocked. needs: a text the file holds when the rule applies to it.
+Rule = collections.namedtuple("Rule", "name what extensions pattern needs fix")
 RULES = [
-    Rule("own-module-mock", JS,
+    Rule("own-module-mock", "`vi.mock` or `jest.mock` of a specifier that is relative or starts with `@/` or `~/`", JS,
          re.compile(r"\b(?:vi|jest)\.mock(?:<[^()]*(?:\([^()]*\)[^()]*)?>)?\(\s*(?:import\(\s*)?"
                     r"(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
          "", "mock at a system boundary only, and let the test run the repo's own module"),
-    Rule("sqlmock", (".go",),
+    Rule("sqlmock", "`sqlmock` in a Go test, an expectation set on it included", (".go",),
          re.compile(r"\bsqlmock\b|\.Expect(?:Query|Exec|Prepare|Begin|BeginTx|Commit|Rollback|Ping|Close|ationsWereMet)\("),
          "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
 ]
@@ -125,9 +141,21 @@ def findings(root, merge_base):
 
 
 def main(argv):
+    usage = __doc__.replace("<rules>", "\n".join(f"  {r.name:<16}  {r.what}" for r in RULES))
+    if argv in (["--help"], ["-h"]):
+        print(usage, end="")
+        return 0
+    if len(argv) > 1 or any(a.startswith("-") for a in argv):
+        print(usage, end="", file=sys.stderr)
+        return 2
     try:
         os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
-        lines = list(findings(pathlib.Path("."), git("merge-base", argv[0] if argv else default_base(), "HEAD").strip()))
+        base = argv[0] if argv else default_base()
+        try:
+            git("rev-parse", "--verify", "-q", f"{base}^{{commit}}")
+        except Failed:
+            raise Failed(f"{base} does not resolve to a commit") from None
+        lines = list(findings(pathlib.Path("."), git("merge-base", base, "HEAD").strip()))
     except Failed as e:
         print(f"dk-testlint: {e}", file=sys.stderr)
         return 2

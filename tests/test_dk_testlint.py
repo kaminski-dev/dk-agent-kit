@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Runs dk-testlint on throwaway git repos: each rule on the lines a change adds and on the same lines at the base,
 what it leaves alone, the repo's own boundaries, and its exit codes. Every fixture line is written for this test."""
+import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,7 +66,7 @@ def expect(name, d, want, *args):
     check(name, got == (1 if want else 0, want), got)
 
 
-def on_base_too(name, files, want):
+def rule_case(name, files, want):
     """`files` added by the change give `want`; the same files at the base give nothing, however the change edits them."""
     d = repo()
     write(d, files)
@@ -75,14 +77,6 @@ def on_base_too(name, files, want):
     commit(d)
     expect(f"{name}: already on the base", d, [])
 
-
-# One case per rule: the change's files, and the findings they give.
-on_base_too("own-module-mock", {"src/things/page.test.tsx": """\
-import { vi } from 'vitest'
-
-vi.mock('@/lib/hooks/use-things', () => ({ useThings: () => [] }))
-vi.mock('./thing-picker', () => ({ ThingPicker: () => null }))
-"""}, ["src/things/page.test.tsx:3: own-module-mock", "src/things/page.test.tsx:4: own-module-mock"])
 
 GO = """\
 package shelf
@@ -99,8 +93,19 @@ func TestListBooks(t *testing.T) {
 	_ = NewShelf(db).List()
 }
 """
-on_base_too("sqlmock", {"internal/shelf/shelf_test.go": GO}, [
-    f"internal/shelf/shelf_test.go:{line}: sqlmock" for line in (6, 10, 11)])
+PAGE = """\
+import { vi } from 'vitest'
+
+vi.mock('@/lib/hooks/use-things', () => ({ useThings: () => [] }))
+vi.mock('./thing-picker', () => ({ ThingPicker: () => null }))
+"""
+# One case per rule: the file the change adds, and the lines it reports there.
+CASES = {
+    "own-module-mock": ("src/things/page.test.tsx", PAGE, (3, 4)),
+    "sqlmock": ("internal/shelf/shelf_test.go", GO, (6, 10, 11)),
+}
+for rule, (path, text, at) in CASES.items():
+    rule_case(rule, {path: text}, [f"{path}:{line}: {rule}" for line in at])
 d = repo({"internal/shelf/shelf_test.go": GO})
 write(d, {"internal/shelf/shelf_test.go": GO.replace("\t_ =", '\tmock.ExpectExec("DELETE FROM books")\n\t_ =')})
 commit(d)
@@ -205,6 +210,52 @@ d = repo({"web/[ab]/x.test.ts": MOCK + "run()\n", "web/a/x.test.ts": "run()\n"})
 write(d, {"web/[ab]/x.test.ts": MOCK + "walk()\n", "web/a/x.test.ts": "walk()\n"})
 commit(d)
 expect("a path that reads as a glob of another", d, [])
+
+# The base: the argument, or origin/pre-main when origin has it, else origin/main, as `tier` reads it.
+d = repo()
+write(d, {"web/a.test.ts": MOCK})
+commit(d)
+bare = pathlib.Path(tempfile.mkdtemp(prefix="dk-testlint-origin-")) / "origin.git"
+sh(d, "git", "init", "-q", "--bare", str(bare))
+sh(d, "git", "remote", "add", "origin", str(bare))
+sh(d, "git", "push", "-q", "origin", "base:refs/heads/main", "work:refs/heads/pre-main")
+sh(d, "git", "fetch", "-q", "origin")
+check("no argument: origin/pre-main", lint(d)[0] == 0, lint(d))
+sh(d, "git", "push", "-q", "origin", "--delete", "pre-main")
+check("no argument and no pre-main on origin: origin/main", lint(d)[0] == 1, lint(d))
+
+# What it cannot read is exit 2, never a pass or a finding.
+code, lines, err = lint(d, "no-such-ref")
+check("a base that does not resolve: exit 2 with the ref named",
+      code == 2 and not lines and "no-such-ref does not resolve" in err, (code, lines, err))
+code, lines, err = lint(pathlib.Path(tempfile.mkdtemp(prefix="dk-testlint-none-")), "base")
+check("outside a repo: exit 2", code == 2 and not lines and "not a git repository" in err, (code, lines, err))
+sh(d, "git", "checkout", "-q", "--orphan", "unrelated")
+commit(d)
+code, lines, err = lint(d, "base")
+check("a base with no common history: exit 2", code == 2 and not lines and "merge-base" in err, (code, lines, err))
+for args in (["--strict"], ["base", "work"]):
+    code, lines, err = lint(d, *args)
+    check(f"{' '.join(args)}: exit 2 with the usage", code == 2 and "dk-testlint [<base>]" in err, (code, lines, err))
+
+# --help documents each rule, the section, and the line that finds the command under the push hook.
+code, lines, err = lint(d, "--help")
+text = "\n".join(lines)
+rules = re.findall(r"^  ([a-z-]+)  +\S", text, re.M)
+check("--help names the section and the exit codes", code == 0 and "`## Mock boundaries`" in text
+      and "docs/agents/workflow.md" in text and "Exit 0" in text, (code, text, err))
+check("each rule --help lists has its case here", sorted(rules) == sorted(CASES), (rules, sorted(CASES)))
+snippet = re.search(r"^ +(testlint=.*)$", text, re.M)
+check("--help gives a gate the line that finds the command", snippet is not None, text)
+if snippet:
+    d = repo()
+    write(d, {"web/a.test.ts": MOCK})
+    out = subprocess.run(["/bin/bash", "-c", snippet.group(1) + '\n"$testlint" base'], cwd=d, capture_output=True,
+                         text=True, env={"PATH": os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
+                                                                if not (pathlib.Path(p) / "dk-testlint").exists()),
+                                         "HOME": os.environ["HOME"], "CLAUDE_PLUGIN_ROOT": str(CMD.parent.parent)})
+    check("that line runs it with the plugin's root alone, as under the push hook",
+          out.returncode == 1 and "own-module-mock" in out.stdout, (out.returncode, out.stdout, out.stderr))
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
