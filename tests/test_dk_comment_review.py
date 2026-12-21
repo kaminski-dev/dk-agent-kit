@@ -160,6 +160,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "src/doc.sh": "cat > body.md <<'EOF'\n# A heading, not a comment\nDon't stop here\nEOF\n"
                       "cat <<-END # why heredoc\n\t# tab-indented body\n\tEND\n# why after\n",
         "src/style.css": "/* why */\na { background: url(http://x.example/a.png) }\n",
+        "src/with space.py": "x = 1  # why spaced\n", 'src/qu"ote é.py': "# why quoted\n",
     }
     for rel, text in files.items():
         write(kinds, rel, text)
@@ -172,7 +173,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "src/lib.rs:2: let c = '\"'; // why quote", 'src/lib.py:1: """Module doc."""', 'src/lib.py:6: """Line one.',
         "src/lib.py:8: Line two.", 'src/lib.py:9: """', "src/lib.py:18: return 1  # why", "src/q.sql:1: select 1; -- why",
         "src/q.sql:3: /* why block */", "conf.yaml:1: key: value  # why", "conf.yaml:4: text: >  # why folded", "conf.yaml:11: # why after",
-        "src/doc.sh:5: cat <<-END # why heredoc", "src/doc.sh:8: # why after", "src/style.css:1: /* why */",
+        "src/doc.sh:5: cat <<-END # why heredoc", "src/doc.sh:8: # why after", "src/style.css:1: /* why */", "src/with space.py:1: x = 1  # why spaced", 'src/qu"ote é.py:1: # why quoted',
     }
     got = out.splitlines()
     check("kinds: exactly the comment lines are reported", code == 1 and set(got) == want and len(got) == len(want),

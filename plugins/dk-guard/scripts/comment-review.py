@@ -157,7 +157,7 @@ def blobs(cwd, rev, paths):
         end = out.index(b"\n", at)
         header = out[at:end].split()
         at = end + 1
-        if len(header) != 3:  # "<rev>:<path> missing"
+        if header[-1:] == [b"missing"]:
             continue
         size = int(header[2])
         data = out[at:at + size]
