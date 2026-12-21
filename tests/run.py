@@ -90,7 +90,9 @@ CHECKS = [
                                   *(SKILLS + f"{s}/SKILL.md" for s in ("tdd", "verify", "code-review", "pr")),
                                   SKILLS + "triage/ready.py", SKILLS + "setup/issue-tracker.md",
                                   "docs/agents/issue-tracker.md"]),
-    Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md"]),
+    # It loads the guard, which holds a copy of tier's stored-row section reading and base choice (#251).
+    Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md",
+                                 HOOKS + "guard-bash.py"]),
     # It imports tier for what a test file is.
     Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
@@ -106,6 +108,8 @@ CHECKS = [
     Check("tests/test_dk_gc.sh", [BIN + "dk-gc"]),
     Check("tests/test_dk_assets.sh", [BIN + "dk-assets"], fast=True),
     Check("tests/test_dk_runs.py", [BIN + "dk-runs"], fast=True),
+    # It compares the command's test-file definition with tier's.
+    Check("tests/test_dk_testlint.py", [BIN + "dk-testlint", SKILLS + "code-review/tier", "README.md"]),
     Check("tests/test_tla_toolchain.sh", [SKILLS + "ordering-check/tla-toolchain"]),
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
                                             SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
