@@ -39,8 +39,8 @@ the output of go test, Vitest, bun test and Python's unittest.
 
 The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices
 nothing, so it never counts; a first run that is red and names no test, or has tests that do not build, ends the
-command with exit 2. A test can also go red by chance: a run that would give `caught` is repeated in the same worktree,
-and only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
+command with exit 2. A test can also go red by chance: a run in which a test fails is repeated in the same worktree, and
+only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
 set whatever makes it fail there.
 
 Undoing a fix reverse-applies its patch, with a three-way merge, for the paths that are no tests. What a test file is,
@@ -278,7 +278,7 @@ class Scorer:
         """Runs the worktree's tests with a fix undone: the outcome, the failing tests and the seconds."""
         run = self.run(name)
         outcome, failing = judge(green, run, touched)
-        if outcome != CAUGHT:
+        if outcome not in (CAUGHT, OWN):
             return outcome, failing, run.seconds
         again = self.run(f"{name}-again", setup=False)
         first, second = {f.test for f in run.failing}, {f.test for f in again.failing}
