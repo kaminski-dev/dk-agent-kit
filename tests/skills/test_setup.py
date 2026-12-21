@@ -70,4 +70,8 @@ if not re.search(r"^\| `\.claude/gate\.sh` \|", setup, re.M):
 if not re.search(r"^- \*\*Mock boundaries\*\*: .*`## Mock boundaries`.*backticked globs.*`dk-testlint`", params, re.M):
     errors.append("skills/setup: workflow-parameters.md has no **Mock boundaries** slot naming the section and dk-testlint")
 
+# The verify doc names each area's suite, so a fix's case has a place to go (#249).
+if not re.search(r"^\| `docs/agents/verify\.md` \| [^|]*\bsuites\b", setup, re.M):
+    errors.append("skills/setup: its file table does not list the suites among docs/agents/verify.md's facts")
+
 lib.finish("dk:setup")

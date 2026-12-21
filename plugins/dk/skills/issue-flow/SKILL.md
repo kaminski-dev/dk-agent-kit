@@ -46,7 +46,7 @@ Then record it, so review counts it as requested: comment `Scope amendment: <wha
 
 ## 4. Commit per green step
 
-Each commit is one verifiable unit: the gates from `AGENTS.md` pass on what it touches before the next unit starts. For a bug, the failing test lands first and the fix on top, so the history shows red then green. Messages are English, imperative, and name the issue: `Fix X when Y (#N)`. Their attribution trailers follow step 1's **Ownership.** Calls that can pass 10 minutes name a `timeout` up to 1800000.
+Each commit is one verifiable unit: the gates from `AGENTS.md` pass on what it touches before the next unit starts. For a bug, the failing test lands first and the fix on top, so the history shows red then green. Before writing that test, read `dk:verify`'s Bug fix row (`../verify/SKILL.md` from this skill's base directory) for where its case goes. Messages are English, imperative, and name the issue: `Fix X when Y (#N)`. Their attribution trailers follow step 1's **Ownership.** Calls that can pass 10 minutes name a `timeout` up to 1800000.
 
 ## 5. Screenshots and evidence
 

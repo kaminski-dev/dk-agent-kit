@@ -13,6 +13,9 @@ DK = ROOT / "plugins" / "dk"
 # A dispatched subagent starts with a fresh context window; a fork carries the orchestrator's whole context (#114).
 FRESH = "fresh context window"
 
+# How dk:verify's Bug fix row says where a regression case goes; the places that point at the row never say it (#249).
+CASE_HOME = re.compile(r"new test file|\bjoins?\b|row of its table|story in its harness", re.I)
+
 errors = []
 
 

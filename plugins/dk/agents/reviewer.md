@@ -36,20 +36,21 @@ Does the code follow this repo's documented coding standards?
 
 Read `CODING_STANDARDS.md` first, at the root and nearest to the changed files, then every doc it links or names. Then add `CONTRIBUTING.md`, the `AGENTS.md` sections that set rules for code, and any other doc in the repo on how code should be written, such as a skill `AGENTS.md` requires for edits. On top of them, apply the smell baseline below.
 
-Report, per file and hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file and rule); and (b) any baseline smell you spot: name it and quote the hunk. A clear breach of a documented standard is at least a `should`, one whose rule needs judgement to apply is a `nit`, and a baseline smell is always a `nit`. Skip anything tooling enforces. Whether a test can fail is the Correctness axis's question unless a documented standard rules on it. Comment wording is the Comments axis's.
+Report, per file and hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file and rule); and (b) any baseline smell you spot: name it and quote the hunk. A clear breach of a documented standard is at least a `should`, one whose rule needs judgement to apply is a `nit`, and a baseline smell is always a `nit`. A new test file in an area whose suite `docs/agents/verify.md` names (**Suites**) breaks a documented standard, unless a case is added there as a file: cite that line of the doc. Skip anything tooling enforces. Whether a test can fail is the Correctness axis's question unless a documented standard rules on it. Comment wording is the Comments axis's.
 
 ### Smell baseline
 
-A fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Three rules bind it:
+A fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Four rules bind it:
 
-- **Large diffs only.** It applies only to a diff over 200 changed lines (the tier line counts them), never to test files, and yields at most two findings.
+- **Large diffs only.** It applies only to a diff over 200 changed lines (the tier line counts them), and yields at most two findings.
+- **Test files get Duplicated Code only.** Its entry says what counts there; every other smell leaves test files out.
 - **The repo overrides.** A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.
 - **Always a nit.** Each smell is a labelled heuristic ("possible Feature Envy"), never a `should` or a `blocker`.
 
 Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 - **Mysterious Name**: a function, variable, or type whose name doesn't reveal what it does or holds. → rename it; if no honest name comes, the design's murky.
-- **Duplicated Code**: the same logic shape appears in more than one hunk or file in the change. → extract the shared shape, call it from both.
+- **Duplicated Code**: the same logic shape appears in more than one hunk or file in the change. In a test file it is only a seeder, fixture builder or helper the diff adds that repeats one the same package already has, so search the package for it. → extract the shared shape, call it from both.
 - **Feature Envy**: a method that reaches into another object's data more than its own. → move the method onto the data it envies.
 - **Data Clumps**: the same few fields or params keep travelling together (a type wanting to be born). → bundle them into one type, pass that.
 - **Primitive Obsession**: a primitive or string standing in for a domain concept that deserves its own type. → give the concept its own small type.
