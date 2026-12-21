@@ -149,6 +149,18 @@ out = score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST)
 check("a fix whose test file was renamed since is still caught only by its own tests",
       f"{own[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
 
+# A neighbouring line changed since: git reverts such a fix, and a plain reverse patch would not apply.
+drift = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": "",
+              "shop/tax.py": "".join(f"R{i} = {i}\n" for i in range(9))})
+fix = commit(drift, "Raise the rate (#1)", {
+    "shop/tax.py": "".join(f"R{i} = {40 if i == 4 else i}\n" for i in range(9)),
+    "tests/test_tax.py": suite("Tax", case("r4", "self.assertEqual(tax.R4, 40)"))})
+commit(drift, "Raise another", {"shop/tax.py": "".join(f"R{i} = {({4: 40, 6: 60}).get(i, i)}\n" for i in range(9))})
+fixes.write_text(fix + "\n")
+out = score(drift, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST)
+check("a fix with a neighbouring line changed since still comes off",
+      f"{fix[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+
 # propose: a corpus from history.
 commit(shop, "Rename a price", {"shop/cart.py": CART, "tests/test_cart.py": ""})
 commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n"})
@@ -216,6 +228,126 @@ out = branch()
 check("a branch that changes nothing but tests exits 2", out.returncode == 2 and "nothing to undo" in out.stderr,
       out.stdout + out.stderr)
 check("a base that does not resolve exits 2", branch(base="nowhere").returncode == 2)
+
+# A red that is no test noticing the change.
+restart()
+commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})
+out = branch()
+check("a test red before anything is undone notices nothing",
+      out.returncode == 1 and "never counted: test_always" in out.stdout, out.stdout + out.stderr)
+for what, command, says in (
+    ("a test command that fails before anything is undone", "exit 3", "names no failing test"),
+    ("tests that do not build before anything is undone",
+     "touch tests/test_x.py; echo import nothing > tests/test_x.py; " + UNITTEST, "do not build"),
+):
+    out = branch("--test", command)
+    check(f"{what} exits 2", out.returncode == 2 and says in out.stderr, out.stdout + out.stderr)
+
+restart()
+commit(shop, "Tax no British order", FREE)
+UNDONE = "grep -q gb shop/tax.py"
+out = branch("--test", f"{UNDONE} || exit 3")
+check("a run red without a test to name is no result and exits 2",
+      out.returncode == 2 and "\nno result: " in out.stdout, out.stdout + out.stderr)
+began = time.monotonic()
+out = branch("--test", f"{UNDONE} || sleep 60", "--timeout", "2")
+check("a run past its timeout is no result and is ended", out.returncode == 2 and "\nno result: " in out.stdout
+      and time.monotonic() - began < 30, out.stdout + out.stderr)
+out = branch("--setup", "cp shop/tax.py built", "--test", "grep -q gb built || { echo 'FAIL: test_built (a.B.c)'; exit 1; }")
+check("the setup runs in each worktree, after the undoing",
+      out.returncode == 0 and "test_built" in out.stdout, out.stdout + out.stderr)
+out = branch("--setup", UNDONE)
+check("a setup that fails only with the change undone does not build",
+      out.returncode == 0 and "\ndoes not build: " in out.stdout, out.stdout + out.stderr)
+out = branch("--setup", "exit 1")
+check("a setup that fails before anything is undone exits 2",
+      out.returncode == 2 and "the setup failed" in out.stderr, out.stdout + out.stderr)
+out = branch("--out", str(shop / "out"))
+check("an --out in the checkout is refused", out.returncode == 2 and "--out" in out.stderr, out.stdout + out.stderr)
+
+# A killed run leaves no worktree either, nor the process its test command started.
+marker = TMP / "sleeper"
+before = state(shop)
+run = subprocess.Popen([sys.executable, "-I", str(SCORE), "branch", "main", "--test",
+                        f"echo $$ > {marker}; sleep 60; true"], cwd=shop, env={**os.environ, "TMPDIR": str(TMP)},
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+deadline = time.monotonic() + 30
+while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
+    time.sleep(0.05)
+listed = sh(shop, "git", "worktree", "list").count("\n") + 1
+run.send_signal(signal.SIGTERM)
+run.wait(30)
+check("a run holds one worktree while it runs, and none after a SIGTERM", listed == 2 and state(shop) == before,
+      f"{listed} worktrees during, then {state(shop)}")
+alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
+check("a SIGTERM ends the test command", not alive.strip() or alive.startswith("Z"), alive)
+branch("--test", f"sleep 60 & echo $! > {marker}")
+alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
+check("a server the tests leave running ends with its run", not alive.strip() or alive.startswith("Z"), alive)
+
+# What each runner prints when a test fails, and when one does not compile or load.
+RUNNERS = (
+    ("Vitest", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > the list > sorts by name\nAssertionError: no\n",
+     ["src/list.test.tsx > the list > sorts by name  [web/src/list.test.tsx]"]),
+    ("Vitest with a project and colour",
+     " RUN  v4.1.8 $PWD/web\n\033[41m FAIL \033[49m \033[30m\033[46m node \033[49m\033[39m src/list.test.tsx\033[2m > \033[22msorts\n",
+     ["src/list.test.tsx > sorts  [web/src/list.test.tsx]"]),
+    ("Vitest, a file that does not load", " FAIL  src/list.test.tsx [ src/list.test.tsx ]\nError: Cannot find module\n", None),
+    ("bun test", "src/list.test.tsx:\nerror: expect(received).toBe(expected)\n(fail) the list > sorts [4.40ms]\n",
+     ["src/list.test.tsx > the list > sorts  [admin/src/list.test.tsx, web/src/list.test.tsx]"]),
+    ("bun test, a file that does not load",
+     "src/list.test.tsx:\n\n# Unhandled error between tests\n-------\nSyntaxError: Export named 'x' not found\n", None),
+)
+restart()
+commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "", **FREE})
+for name, output, failing in RUNNERS:
+    script = TMP / "runner.sh"
+    script.write_text(f"{UNDONE} && exit 0\nprintf '%b' \"{output}\"\nexit 1\n".replace("\033", "\\033"))
+    out = branch("--test", f"sh {script}")
+    want = "caught: 1 " if failing else "does not build: "
+    check(f"{name}: {want.strip()}", out.returncode == 0 and f"\n{want}" in out.stdout
+          and all(f"    {f}\n" in out.stdout for f in failing or ()), out.stdout + out.stderr)
+out = branch("--test", f"{UNDONE} || {{ echo 'not ok 4 - taxes (web/src/list.test.tsx)'; exit 1; }}",
+             "--fail-line", r"^not ok \d+ - (?P<test>\S+) \((?P<file>\S+)\)")
+check("--fail-line reads a runner the command does not know",
+      out.returncode == 0 and "    taxes  [web/src/list.test.tsx]\n" in out.stdout, out.stdout + out.stderr)
+
+# go test, for real: the outcomes in one module, with a subtest and a second package, then a panic and a hang.
+if shutil.which("go"):
+    GO_TEST = 'package {0}\n\nimport "testing"\n\nfunc Test{1}(t *testing.T) {{ {2} }}\n'
+    app = repo({"go.mod": "module example.com/app\n\ngo 1.21\n", "tax/tax.go": "package tax\n\nfunc Rate() int { return 21 }\n",
+                "bill/bill.go": 'package bill\n\nimport "example.com/app/tax"\n\nfunc Tax(n int) int { return n * tax.Rate() / 100 }\n',
+                "bill/bill_test.go": GO_TEST.format("bill", "Bill", "if Tax(0) != 0 { t.Fatal() }")})
+    first = commit(app, "Lower the rate (#1)", {
+        "tax/tax.go": "package tax\n\nfunc Rate() int { return 19 }\n",
+        "tax/tax_test.go": GO_TEST.format("tax", "Rate", 't.Run("low rate", func(t *testing.T) { if Rate() != 19 { t.Fatal() } })')})
+    second = commit(app, "Round a rate (#2)", {
+        "tax/round.go": "package tax\n\nfunc Round() int { return 20 }\n",
+        "tax/round_test.go": GO_TEST.format("tax", "Round", "if Round() != 20 { t.Fatal() }")})
+    fixes.write_text(f"{first}\n{second}\n")
+    out = score(app, "corpus", str(fixes), "--ref", "main", "--test", "go test ./...")
+    check("go test: a failing subtest is its test, in its package's file",
+          f"{first[:9]}  caught only by its own tests" in out.stdout
+          and "    example.com/app/tax TestRate  [tax/tax_test.go]\n" in out.stdout, out.stdout + out.stderr)
+    check("go test: a package that no longer compiles", f"{second[:9]}  does not build" in out.stdout,
+          out.stdout + out.stderr)
+    for what, clock, call, failing in (
+        ("a panic outside a test names its package", 'panic("no clock")', "go Clock(); time.Sleep(time.Second)",
+         "example.com/app/bill"),
+        ("a test that hangs past go's own timeout is named", "select {}", "Clock()",
+         "example.com/app/bill TestClock  [bill/clock_test.go]"),
+    ):
+        sh(app, "git", "checkout", "-q", "-B", "base", "main")
+        commit(app, "Add a clock", {"bill/clock.go": f"package bill\n\nfunc Clock() {{ {clock} }}\n"})
+        sh(app, "git", "checkout", "-q", "-B", "work")
+        commit(app, "Start the clock (#3)", {
+            "bill/clock.go": "package bill\n\nfunc Clock() {}\n",
+            "bill/clock_test.go": 'package bill\n\nimport (\n\t"testing"\n\t"time"\n)\n\n'
+                                  f"func TestClock(t *testing.T) {{ {call}; _ = time.Second }}\n"})
+        out = score(app, "branch", "base", "--test", "go test -timeout 5s ./...")
+        check(f"go test: {what}", out.returncode == 0 and f"    {failing}\n" in out.stdout, out.stdout + out.stderr)
+else:
+    print("SKIP go test: no go on PATH")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"{len(failures)} failures")
