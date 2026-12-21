@@ -1795,12 +1795,10 @@ def pr_open_refs(words, fill):
         return pr_refs(words, fill)
     if args[:1] != ["api"] or api_reads(args[1:]):
         return None
-    fields, endpoint, method, it = {}, None, "POST", iter(args[1:])
+    fields, endpoint, it = {}, None, iter(args[1:])
     for w in it:
         if w in ("-X", "--method"):
-            method = next(it, "")
-        elif w.startswith(("-X", "--method=")):
-            method = w.partition("=")[2] if w.startswith("--") else w[2:].lstrip("=")
+            next(it, None)
         elif w in API_SHORT_FIELDS or w in API_FIELDS:
             fields.setdefault(*next(it, "").partition("=")[::2])
         elif w[:2] in API_SHORT_FIELDS:
@@ -1812,7 +1810,7 @@ def pr_open_refs(words, fill):
         elif endpoint is None and not w.startswith("-"):
             endpoint = w
     pulls = re.fullmatch(r"/?repos/([^/]+/[^/]+)/pulls/?", fill(endpoint or ""))
-    if not pulls or method.upper() != "POST":
+    if not pulls:  # a write to `pulls` itself is a create: an update or a comment goes to a PR's own path
         return None
     refs = {name: fill(fields[name]) for name in ("head", "base") if fields.get(name)}
     if "{" not in pulls.group(1):  # gh fills {owner}/{repo} from the checkout's own repo
