@@ -570,7 +570,8 @@ class Splitter:
         return "".join(buf), quoted, subs
 
     def double(self, buf, subs, term):
-        """Read a double-quoted string up to `term` (None: to the end, for a here-doc body)."""
+        """Read a double-quoted string up to `term` (None: to the end, for a here-doc body, whose
+        escaped `$` is left out: its text is read for what the shell fills in)."""
         while True:
             c = self.peek()
             if not c:
@@ -581,7 +582,7 @@ class Splitter:
                 self.i += 1
                 return
             if c == "\\" and self.peek(1) and self.peek(1) in '$`"\\\n':
-                if self.peek(1) != "\n":
+                if self.peek(1) != "\n" and (term or self.peek(1) != "$"):
                     buf.append(self.peek(1))
                 self.i += 2
             elif self.at_expansion():
@@ -1520,13 +1521,15 @@ def sub_heredocs(seg):
     return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
-LINE_FILL = LazyPattern(r"^[ \t>*_#+-]*\$", re.M)
+TIER_FILL = LazyPattern(r"^\*\*Tier:\*\* \$(?:\(\)|\w+|\{\w+\})[ \t]*$", re.M)  # one line, as `tier` prints it
+FILL = LazyPattern(r"\$[({A-Za-z_]")
 
 
 def lines_known(text, known):
-    """Whether the guard knows how each line of `text` starts: with no expansion but a variable in `known`. An
-    expansion further in (`**Tier:** $T`, a screenshot's URL) starts no line."""
-    return not LINE_FILL.search(VARIABLE.sub(lambda m: "" if (m.group(1) or m.group(2)) in known else m.group(), text))
+    """Whether the guard knows how each line of `text` starts: it holds no expansion, which may fill in several
+    lines, but a variable in `known` and the Tier line's."""
+    text = VARIABLE.sub(lambda m: "" if (m.group(1) or m.group(2)) in known else m.group(), text)
+    return not FILL.search(TIER_FILL.sub("", text))
 
 
 def prints_heredoc(seg, known):
@@ -1548,7 +1551,7 @@ def pr_body_words(segs, cwd):
     --body or in a variable --body names, one an earlier command writes to the body file since its last `>` there);
     and the body file on disk, unless the call rewrites that file with `>`. The `Old rows:` rule needs the whole
     body: it takes a text the guard cannot follow, or an earlier command that names the line, for a body that may
-    have it."""
+    have it. An earlier command says nothing about a body the call gives with no file and no variable."""
     walk, assigned, written, switches = Walk(cwd), {}, collections.defaultdict(list), []
     known = set()  # the variables whose lines the guard knows
     for k, seg in enumerate(segs):
@@ -1590,8 +1593,9 @@ def pr_body_words(segs, cwd):
                 whole = whole and bool(texts[-1])
         if any(map(carries_attribution, texts)):
             return [ATTRIBUTION_FINDING]
-        if gh_args(words)[1] != "edit" and whole and not any(
-                OLD_ROWS.search(text) for before in segs[:k] for text in (*before.words, *before.heredoc_bodies)):
+        elsewhere = any(name != "-" for name, _ in files) or any("$" in text for text in texts)
+        if gh_args(words)[1] != "edit" and whole and not (elsewhere and any(
+                OLD_ROWS.search(text) for before in segs[:k] for text in (*before.words, *before.heredoc_bodies))):
             refs = pr_refs(words, lambda value: walk.resolve(value, seg)[0])
             if finding := old_rows_finding("\n".join(texts), path, refs, SwitchesBefore(seg.step, switches)):
                 return [finding]
