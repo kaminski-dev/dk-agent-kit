@@ -16,12 +16,15 @@ import sys
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
 # extensions: the test files the rule reads. pattern: what it reports; its group `specifier`, when it has one, is
-# the module mocked.
-Rule = collections.namedtuple("Rule", "name extensions pattern fix")
+# the module mocked. needs: a text the file holds when the rule applies to it.
+Rule = collections.namedtuple("Rule", "name extensions pattern needs fix")
 RULES = [
     Rule("own-module-mock", JS,
          re.compile(r"\b(?:vi|jest)\.mock\(\s*(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
-         "mock at a system boundary only, and let the test run the repo's own module"),
+         "", "mock at a system boundary only, and let the test run the repo's own module"),
+    Rule("sqlmock", (".go",),
+         re.compile(r"\bsqlmock\b|\.Expect(?:Query|Exec|Prepare|Begin|BeginTx|Commit|Rollback|Ping|Close|ationsWereMet)\("),
+         "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
 ]
 
 
@@ -79,7 +82,7 @@ def findings(root, merge_base):
             continue
         text = (root / path).read_bytes().decode(errors="replace")
         hits = []
-        for rule in rules:
+        for rule in (r for r in rules if r.needs in text):
             for m in rule.pattern.finditer(text):
                 hits.append((text.count("\n", 0, m.start()) + 1, rule))
         added = added_lines(merge_base, old, path) if hits else set()

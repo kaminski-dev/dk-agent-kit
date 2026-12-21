@@ -84,5 +84,27 @@ vi.mock('@/lib/hooks/use-things', () => ({ useThings: () => [] }))
 vi.mock('./thing-picker', () => ({ ThingPicker: () => null }))
 """}, ["src/things/page.test.tsx:3: own-module-mock", "src/things/page.test.tsx:4: own-module-mock"])
 
+GO = """\
+package shelf
+
+import (
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+)
+
+func TestListBooks(t *testing.T) {
+	db, mock, _ := sqlmock.New()
+	mock.ExpectQuery("SELECT title FROM books").WillReturnRows(rows)
+	_ = NewShelf(db).List()
+}
+"""
+on_base_too("sqlmock", {"internal/shelf/shelf_test.go": GO}, [
+    f"internal/shelf/shelf_test.go:{line}: sqlmock" for line in (6, 10, 11)])
+d = repo({"internal/shelf/shelf_test.go": GO})
+write(d, {"internal/shelf/shelf_test.go": GO.replace("\t_ =", '\tmock.ExpectExec("DELETE FROM books")\n\t_ =')})
+commit(d)
+expect("an expectation added to a Go test that has sqlmock already", d, ["internal/shelf/shelf_test.go:12: sqlmock"])
+
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
