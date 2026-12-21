@@ -191,6 +191,29 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(aging, head="feat/young")
     check("prune: a 29-day-old entry stays", (code, out) == (0, ""), (code, out, err))
 
+    # Records running at once in several worktrees all keep their lines, also when one of them drops aged entries.
+    busy = make_repo(tmp, "busy")
+    write(busy, "src/aged.py", "".join(f"# aged {i}\n" for i in range(3000)))
+    commit(busy)
+    run(busy, "record", "origin/main", extra={"DK_COMMENT_REVIEW_NOW": str(time.time() - 40 * day)})
+    trees = []
+    for k in range(8):
+        tree = os.path.join(tmp, f"busy-{k}")
+        git(busy, "worktree", "add", "-q", "-b", f"feat/busy-{k}", tree, "origin/main")
+        write(tree, f"src/w{k}.py", "".join(f"# worktree {k} line {i}\n" for i in range(2000)))
+        commit(tree)
+        trees.append(tree)
+    procs = [subprocess.Popen([str(CMD), "record", "origin/main"], cwd=tree, env=env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True) for tree in trees]
+    errors = [p.communicate()[1] for p in procs if p.wait() != 0]
+    missing = {}
+    for k, tree in enumerate(trees):
+        code, out, err = gate(busy, head=f"feat/busy-{k}")
+        if code != 0:
+            missing[k] = len(out.splitlines())
+    check("parallel: eight records at once in eight worktrees all keep their lines", not errors and not missing,
+          (errors, missing))
+
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
     for args, why in ((("check", "origin/main"), "check with no head"), (("record",), "record with no fixed point"),
