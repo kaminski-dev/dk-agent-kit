@@ -53,7 +53,7 @@ Done when `$RUN/tree` is checked out at the base you name in the report, the fre
 
 ## 2. Source wave
 
-Split the doc by its sections (stack start, database, stubs, suites, seeding, history data, login, endpoints, browser, and any others it has). Launch one read-only `dk:codebase-analyzer` per section, all in one message. Each gets the section's text and the worktree path, checks every claim it makes against the source (each script and path exists, each env var is read under that name, each port, route, seeded user and migration tool matches), and returns: claims confirmed, likely drift with `file:line`, and the one live step that exercises the section.
+Split the doc by its sections (stack start, database, stubs, suites, seeding, login, endpoints, browser, and any others it has). Launch one read-only `dk:codebase-analyzer` per section, all in one message. Each gets the section's text and the worktree path, checks every claim it makes against the source (each script and path exists, each env var is read under that name, each port, route, seeded user and migration tool matches), and returns: claims confirmed, likely drift with `file:line`, and the one live step that exercises the section.
 
 Done when every section has a returned list. Spot-check each cited drift yourself before it counts.
 
@@ -66,7 +66,6 @@ Run the doc's recipe in its own order, exactly as written, under `dk:verify` ste
 - each stub the doc names starts, or its absence shows the log line the doc quotes;
 - each suite the doc names runs green;
 - seeding runs on the migrated database;
-- the history data loads into the migrated database;
 - the login yields a read and a write that succeed;
 - one route under each endpoint prefix answers;
 - the frontend loads at 1280 px and at 390 × 844 and the seeded user logs in.
