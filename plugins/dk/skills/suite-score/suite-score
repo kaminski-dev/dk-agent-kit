@@ -204,17 +204,19 @@ class Scorer:
     def overlay(self, root, paths):
         """Gives the worktree the checkout's version of these paths, deletions included. It follows no linked directory,
         since the files behind one are not the worktree's."""
-        def link_above(top, path):
-            return next((top / p for p in reversed(pathlib.PurePath(path).parents) if (top / p).is_symlink()), None)
+        def above(top, path):
+            """The link or file that stands where a directory of the path would be, or None."""
+            parents = [top / p for p in reversed(pathlib.PurePath(path).parents)]
+            return next((p for p in parents if p.is_symlink() or p.is_file()), None)
 
         for path in paths:
             source, target = root / path, self.tree / path
-            stays = not link_above(root, path) and (source.is_symlink() or source.is_file())
-            link = link_above(self.tree, path)
-            if link and not stays:
+            stays = not above(root, path) and (source.is_symlink() or source.is_file())
+            other = above(self.tree, path)
+            if other and not stays:
                 continue
-            if link:
-                link.unlink()
+            if other:
+                other.unlink()
             elif target.is_symlink() or target.is_file():
                 target.unlink()
             elif stays and target.is_dir():

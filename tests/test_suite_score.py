@@ -230,6 +230,16 @@ out = branch("--test", "test -f web || { echo 'FAIL: test_web (a.B.c)'; exit 1; 
 check("a directory the change replaced with a file is that file in the run with the change",
       out.returncode == 0 and "test_web" in out.stdout and "red already" not in out.stdout, out.stdout + out.stderr)
 
+restart()
+sh(shop, "git", "rm", "-q", "web/index.html")
+write(shop, {"web": "one file\n"})
+commit(shop, "Make the web a file", {})
+(shop / "web").unlink()
+write(shop, {"web/index.html": "web\n", "web/test_web.txt": "web\n"})
+out = score(shop, "branch", "HEAD", "--test", "test -e web/index.html || { echo 'FAIL: test_web (a.B.c)'; exit 1; }")
+check("a file the change replaced with a directory gives way to the tests in it",
+      out.returncode == 0 and "test_web" in out.stdout, out.stdout + out.stderr)
+
 # A link to a directory leads out of the worktree: no run may write or delete through it.
 outside = TMP / "outside"
 OWNED = {"lib.py": "LIB = 1\n", "test_lib.py": "import unittest\n"}
