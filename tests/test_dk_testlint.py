@@ -261,6 +261,7 @@ if snippet:
                                          "HOME": os.environ["HOME"], "CLAUDE_PLUGIN_ROOT": str(CMD.parent.parent)})
     check("that line runs it with the plugin's root alone, as under the push hook",
           out.returncode == 1 and "own-module-mock" in out.stdout, (out.returncode, out.stdout, out.stderr))
+    check("the README gives a gate the same line", f"`{snippet.group(1)}`" in (ROOT / "README.md").read_text())
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

@@ -32,6 +32,8 @@ import subprocess
 import sys
 
 WORKFLOW = "docs/agents/workflow.md"
+# The definition dk:code-review's `tier` documents. The two plugins install apart, so each carries its own.
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$|\.(test|spec)\.[^/.]+$")
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
 # what: its line in --help. extensions: the test files it reads. pattern: what it reports; its group `specifier`,
@@ -69,12 +71,8 @@ def default_base():
         return "origin/main"
 
 
-def is_test(path):
-    """`tier` in dk:code-review holds the same definition; the two plugins install apart."""
-    *folders, name = path.split("/")
-    stem = name.split(".")[0]
-    return (stem.startswith("test_") or stem.endswith("_test") or bool(re.search(r"\.(test|spec)\.[^.]+$", name))
-            or not {"tests", "__tests__", "e2e"}.isdisjoint(folders))
+def is_test_file(path):
+    return TEST_FILE.search(path) is not None
 
 
 def read_code(path):
@@ -131,7 +129,7 @@ def findings(root, merge_base):
 
     for path, old in sorted(changed(merge_base).items()):
         rules = [r for r in RULES if path.endswith(r.extensions)]
-        if not rules or not is_test(path) or exempt(path) or not (root / path).is_file():
+        if not rules or not is_test_file(path) or exempt(path) or not (root / path).is_file():
             continue
         text, strings = read_code(root / path)
         hits = []
