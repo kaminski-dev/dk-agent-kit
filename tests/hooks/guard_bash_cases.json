@@ -1094,5 +1094,8 @@
   {"cmd": "gh pr view --json number,url && gh pr list --head feat/262-unreviewed", "repo": "remarks", "expect": "allow"},
   {"cmd": "gh api repos/{owner}/{repo}/pulls --jq '.[].number'", "repo": "remarks", "expect": "allow"},
   {"cmd": "gh api -X PATCH repos/acme/remarks/pulls/5 -f base=pre-main", "repo": "remarks", "expect": "allow"},
-  {"cmd": "gh api repos/acme/remarks/pulls/5/comments -f body=Fixed", "repo": "remarks", "expect": "allow"}
+  {"cmd": "gh api repos/acme/remarks/pulls/5/comments -f body=Fixed", "repo": "remarks", "expect": "allow"},
+  {"why": "#262 scope amendment: a body built by printf or echo inside --body's substitution is read for the attribution line; the headless run's call, which the rule let through", "cmd": "git push -u origin feat/9-media-hook 2>&1 && gh pr create --base main --title \"Note why the server render answers false\" --body \"$(printf 'Closes #9\\n\\n🤖 Generated with [Claude Code](https://claude.com/claude-code)')\" 2>&1", "expect": "deny", "says": ["dk:pr"]},
+  {"cmd": "gh pr edit 5 --body \"$(echo \"Closes #9\"; echo; echo '🤖 Generated with [Claude Code](https://claude.com/claude-code)')\"", "expect": "deny"},
+  {"cmd": "gh pr create --title t --body \"$(printf 'The guard denies `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.\\n\\nCloses #9')\"", "expect": "allow"}
 ]

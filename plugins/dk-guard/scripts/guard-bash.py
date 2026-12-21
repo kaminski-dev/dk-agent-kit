@@ -1526,6 +1526,12 @@ def sub_heredocs(seg):
     return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
+def sub_words(seg):
+    """The words of the commands inside the segment's substitutions, at any depth, one text per command: what a
+    `printf` or `echo` there prints."""
+    return [" ".join(inner.words) for sub in seg.subs for inner in sub]
+
+
 TIER_FILL = LazyPattern(r"^\*\*Tier:\*\* \$(?:\(\)|\w+|\{\w+\})[ \t]*$", re.M)  # one line, as `tier` prints it
 FILL = LazyPattern(r"\$[({A-Za-z_]")
 
@@ -1581,7 +1587,7 @@ def pr_body_words(segs, cwd):
         texts = [walk.resolve(b, seg)[0] for b in bodies]
         whole = bool(bodies or files) and all(known_text(b, seg, known) for b in bodies)
         if any("$" in b for b in bodies):
-            texts += sub_heredocs(seg)
+            texts += sub_heredocs(seg) + sub_words(seg)
             texts += [h for b in bodies for m in VARIABLE.finditer(b) for h in assigned.get(m.group(1) or m.group(2), [])]
         for name, attached in files:
             if name == "-":
