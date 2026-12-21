@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Runs pr-attribution.py as a real PreToolUse hook on MCP pull request payloads (#234).
+"""Runs pr-attribution.py as a real PreToolUse hook on MCP pull request payloads (#234, #251).
 
 The host's PR tools (`mcp__t3-code__pull_request_create`, `mcp__github__update_pull_request` and the like) never
 reach the Bash guard. The hook denies a create or update whose `body` holds the `Generated with [Claude Code]` line
-outside a code span or fenced block, prints nothing otherwise, and fails open. The matcher hooks.json gives it
+outside a code span or fenced block, and a create whose `body` lacks the `Old rows:` line its change owes; it prints
+nothing otherwise, and fails open. The matcher hooks.json gives it
 takes the PR tools of any server and no other tool.
 """
+import contextlib
 import json
 import os
 import re
@@ -27,21 +29,21 @@ OTHER_TOOLS = ("mcp__github__add_issue_comment", "mcp__github__create_pull_reque
                "create_pull_request")
 
 
-def run(tool_input=None, tool="mcp__t3-code__pull_request_create", raw=None, hook=HOOK):
-    payload = {"session_id": "test", "cwd": HERE, "hook_event_name": "PreToolUse",
+def run(tool_input=None, tool="mcp__t3-code__pull_request_create", raw=None, hook=HOOK, cwd=HERE):
+    payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "PreToolUse",
                "tool_name": tool, "tool_input": tool_input}
     out = subprocess.run([sys.executable, "-I", hook], input=raw if raw is not None else json.dumps(payload),
                          capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
     return out.returncode, json.loads(out.stdout) if out.stdout.strip() else None, out.stderr
 
 
-def assert_denied(result):
+def assert_denied(result, says=("dk:pr", "Closes #N")):
     code, out, err = result
     assert code == 0, (code, err)
     spec = (out or {}).get("hookSpecificOutput", {})
     assert spec.get("hookEventName") == "PreToolUse" and spec.get("permissionDecision") == "deny", out
     reason = spec.get("permissionDecisionReason", "")
-    assert "dk:pr" in reason and "Closes #N" in reason and reason.startswith("dk-guard: "), reason
+    assert all(phrase in reason for phrase in says) and reason.startswith("dk-guard: "), reason
 
 
 def assert_allowed(result):
@@ -75,6 +77,51 @@ def case_a_body_without_the_line_or_with_it_as_code_is_allowed():
     assert_allowed(run({"title": "t", "body": f"The guard denies `{LINE}`.\n\n{BODY}"}))
     assert_denied(run({"title": "t", "body": f"Intro `a` and ``b`\n\n{LINE}\n\n{BODY} `c`"}))
     assert_allowed(run({"number": 12, "title": "Only the title"}, tool="mcp__t3-code__pull_request_update"))
+
+
+@contextlib.contextmanager
+def rows_checkout():
+    """(main checkout, worktree on `feat/rows` whose change touches a listed stored-row path)."""
+    with tempfile.TemporaryDirectory() as root:
+        origin, main, tree = (os.path.join(root, name) for name in ("rows.git", "rows", "rows-9"))
+
+        def git(path, *args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
+                           capture_output=True)
+
+        for path, bare in ((origin, ["--bare"]), (main, [])):
+            subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", *bare, path], check=True)
+        os.makedirs(os.path.join(main, "docs", "agents"))
+        with open(os.path.join(main, "docs", "agents", "workflow.md"), "w") as f:
+            f.write("# Workflow\n\n## Stored-row paths\n\n- Migrations: `*migrations/*`\n")
+        git(main, "add", "-A")
+        git(main, "commit", "-q", "-m", "x")
+        git(main, "remote", "add", "origin", origin)
+        git(main, "push", "-q", "origin", "main", "main:pre-main")
+        git(main, "fetch", "-q", "origin")
+        git(main, "worktree", "add", "-q", "-b", "feat/rows", tree)
+        os.makedirs(os.path.join(tree, "migrations"))
+        with open(os.path.join(tree, "migrations", "2.sql"), "w") as f:
+            f.write("select 1;\n")
+        git(tree, "add", "-A")
+        git(tree, "commit", "-q", "-m", "x")
+        yield main, tree
+
+
+def case_a_create_call_whose_change_touches_a_stored_row_path_needs_the_old_rows_line():
+    says = ("dk:verify", "Old rows:", "migrations/2.sql")
+    with rows_checkout() as (main, tree):
+        assert_denied(run({"title": "t", "body": BODY}, cwd=tree), says)
+        assert_denied(run({"title": "t", "body": BODY, "base": "pre-main", "head": "feat/rows"}, cwd=main), says)
+        create = "mcp__github__create_pull_request"
+        refs = {"owner": os.path.basename(os.path.dirname(main)), "repo": "rows", "base": "pre-main", "head": "feat/rows"}
+        assert_denied(run({"title": "t", "body": BODY, **refs}, tool=create, cwd=main), says)
+        assert_allowed(run({"title": "t", "body": BODY, **refs, "repo": "other"}, tool=create, cwd=main))
+        assert_allowed(run({"title": "t", "body": BODY + "\n\n- **Old rows:** none differ."}, cwd=tree))
+        assert_allowed(run({"title": "t", "body": BODY}, cwd=main))
+        assert_allowed(run({"number": 12, "body": BODY}, tool="mcp__t3-code__pull_request_update", cwd=tree))
+        assert_allowed(run({"title": "t", "body": BODY, "base": ["pre-main"]}, cwd=tree))
+        assert_denied(run({"title": "t", "body": BODY + "\n\n" + LINE}, cwd=tree))
 
 
 def case_malformed_input_fails_open():
