@@ -1475,6 +1475,22 @@ def body_options(args):
     return bodies, files
 
 
+def pr_refs(args):
+    """The --base and --head values (None when not given) in the words of a `gh pr create` after its subcommand."""
+    found, it = {}, iter(args)
+    for w in it:
+        for option, short in (("--base", "-B"), ("--head", "-H")):
+            if w in (option, short):
+                found[option] = next(it, "")
+            elif w.startswith(option + "="):
+                found[option] = w.partition("=")[2]
+            elif w.startswith(short):
+                found[option] = w[2:]
+        if w in PR_VALUE_OPTIONS - {"--base", "-B", "--head", "-H"}:
+            next(it, "")
+    return found.get("--base"), found.get("--head")
+
+
 def pr_body_options(words):
     """body_options of a `gh pr create` (or its alias `new`) or `gh pr edit`, or None for another command."""
     args = gh_args(words) or []
@@ -1499,13 +1515,14 @@ def sub_heredocs(seg):
     return [b for sub in seg.subs for inner in sub for b in inner.heredoc_bodies]
 
 
-def pr_attribution_words(segs, cwd):
-    """A `gh pr create` or `gh pr edit` whose body holds the attribution line: in --body or -b, each variable in it
-    read as the last value the call gave it, in effect or not; in a here-doc that feeds it (its stdin for
-    `--body-file -`, a substitution in --body or in a variable --body names, one an earlier command writes to the
-    body file since its last `>` there); or in the body file on disk, unless the call rewrites that file with `>`."""
-    walk, assigned, written = Walk(cwd), {}, collections.defaultdict(list)
-    for seg in segs:
+def pr_body_words(segs, cwd):
+    """A `gh pr create` or `gh pr edit` whose body holds the attribution line, or a create whose body lacks the
+    `Old rows:` line its change owes. The body's texts are --body or -b, each variable in it read as the last value
+    the call gave it, in effect or not; a here-doc that feeds it (its stdin for `--body-file -`, a substitution in
+    --body or in a variable --body names, one an earlier command writes to the body file since its last `>` there);
+    and the body file on disk, unless the call rewrites that file with `>`."""
+    walk, assigned, written, switches = Walk(cwd), {}, collections.defaultdict(list), []
+    for k, seg in enumerate(segs):
         words = walk.follow(seg)
         for name, op, _ in assignments(seg.words):
             if op == "=":
@@ -1515,6 +1532,9 @@ def pr_attribution_words(segs, cwd):
                 written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies)]
             elif op in (">>", "&>>"):
                 written[walk.guess(target, seg)].append((op, seg.heredoc_bodies))
+        path = walk.path(seg)
+        if words and os.path.basename(words[0]) in ("git", "gh"):
+            switches += filter(None, [switch_of(seg, words, path)])
         found = pr_body_options(words)
         if found is None:
             continue
@@ -1527,18 +1547,75 @@ def pr_attribution_words(segs, cwd):
             if name == "-":
                 texts += seg.heredoc_bodies
                 continue
-            path = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
-            writes = written.get(path, [])
+            file = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
+            writes = written.get(file, [])
             texts += [b for _, bodies_ in writes for b in bodies_]
             if not any(op in (">", ">|", ">!", "&>") for op, _ in writes):
-                texts.append(read_body_file(path))
+                texts.append(read_body_file(file))
         if any(map(carries_attribution, texts)):
             return [ATTRIBUTION_FINDING]
+        args = gh_args(words)
+        if args[1] != "edit" and all(texts) and texts:
+            refs = [walk.resolve(value, seg)[0] if value else value for value in pr_refs(args[2:])]
+            finding = old_rows_finding("\n".join(texts), path, *refs, SwitchesBefore(seg.step, switches))
+            if finding:
+                return [finding]
     return []
 
 
+WORKFLOW = "docs/agents/workflow.md"
+OLD_ROWS_LINE = LazyPattern(r"^[ \t>*_#+-]*Old rows[*_ \t]*:", re.I | re.M)  # not the Tier line's `; old rows: <path>`
+
+
+def old_rows_finding(body, path, base, head, switches):
+    """The deny for a PR opened in `path` from `head` into `base` (None: gh's defaults) whose change touches a
+    stored-row path while `body` has no `Old rows:` line, or None. It asks git nothing before the body is found to
+    lack the line, and gives None for a checkout or ref it cannot resolve and for any error of its own."""
+    try:
+        if OLD_ROWS_LINE.search(FENCED_BLOCK.sub("", body)):
+            return None
+        root = git_read(path, "rev-parse", "--show-toplevel")
+        touched = root and touched_stored_rows(root, base)
+    except Exception:
+        return None
+    return touched and ("deny", f"This change touches the stored-row path {touched} ({WORKFLOW}), and the PR body has no "
+                        "`**Old rows:**` line. dk:verify's step 1 owes such a change its proof on rows older than it (the "
+                        "Read rule over stored rows and Migration rows of its table): put that evidence on an "
+                        "`**Old rows:**` line in the body's Evidence, as dk:pr says, or say there that the repo has no "
+                        "history data and what that leaves unproven. For --body-file, edit the file in a call of its own: "
+                        "the guard reads it before this call runs.")
+
+
+def stored_row_globs(root):
+    """The globs of the ## Stored-row paths section of the checkout's workflow.md: section_globs of dk:code-review's
+    `tier`, which this plugin cannot rely on being installed. tests/test_tier.py holds the two together."""
+    try:
+        with open(os.path.join(root, WORKFLOW), encoding="utf-8", errors="replace") as f:
+            section = re.search(r"^## Stored-row paths[ \t]*\n(.*?)(?=^## |\Z)", f.read(), re.M | re.S)
+    except OSError:
+        return []
+    return [glob for line in section.group(1).splitlines() if re.match(r"\s*[-*] ", line)
+            for glob in re.findall(r"`([^`]+)`", line)] if section else []
+
+
+def touched_stored_rows(root, base):
+    """The first stored-row path the checkout at `root` changes since its merge base with origin's `base`, committed
+    or not, or None."""
+    import fnmatch
+    globs = stored_row_globs(root)
+    merge_base = globs and git_read(root, "merge-base", f"origin/{base}", "HEAD")
+    if not merge_base:
+        return None
+    changed = [git_read(root, "diff", "--name-only", "--no-renames", "-z", merge_base, "--"),
+               git_read(root, "ls-files", "--others", "--exclude-standard", "-z")]
+    if None in changed:
+        return None
+    return next((file for file in sorted(filter(None, "\0".join(changed).split("\0"))) for glob in globs
+                 if fnmatch.fnmatchcase(file.lower(), glob.lower())), None)
+
+
 def check_pr_attribution(cmd, cwd):
-    """pr_attribution_words for a command the splitter cannot read: the raw text from the call on when it carries
+    """The attribution-line rule of pr_body_words for a command the splitter cannot read: the raw text from the call on when it carries
     --body, since a quoted body may span lines the raw words stop at, and its body files. Which here-doc feeds what
     is not known here, so every here-doc body of the call counts when the body may come from one: stdin, a `$` in
     --body, or a body file the raw text redirects into, which is then not read from disk."""
@@ -2339,7 +2416,7 @@ def decide(cmd, cwd, background=False):
             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
-            + side_finding_words(segs) + pr_attribution_words(segs, cwd)
+            + side_finding_words(segs) + pr_body_words(segs, cwd)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]
