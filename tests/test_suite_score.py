@@ -141,6 +141,25 @@ check("the counts per outcome are printed", all(f"{n}  {o}\n" in out.stdout for 
     ("caught", 1), ("caught only by its own tests", 1), ("not caught", 1), ("does not build", 1), ("no mutant", 1))),
       out.stdout)
 
+# A test file moved since the fix still holds the fix's own tests.
+sh(shop, "git", "mv", "tests/test_tax.py", "tests/test_rates.py")
+commit(shop, "Rename the tax tests", {})
+fixes.write_text(own + "\n")
+out = score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST)
+check("a fix whose test file was renamed since is still caught only by its own tests",
+      f"{own[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+
+# propose: a corpus from history.
+commit(shop, "Rename a price", {"shop/cart.py": CART, "tests/test_cart.py": ""})
+commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n"})
+out = score(shop, "propose", "main")
+proposed = [line.split(" ")[0] for line in out.stdout.splitlines()]
+check("propose lists the commits that touch tests and code and name an issue, newest first",
+      proposed == [symbol, gone, dead, both, own], out.stdout + out.stderr)
+check("propose prints each commit's subject", "Tax a German order at 19 (#1)" in out.stdout, out.stdout)
+check("propose keeps to the range", score(shop, "propose", f"{dead}..main").stdout.count("\n") == 2)
+check("a range that does not resolve exits 2", score(shop, "propose", "nowhere..main").returncode == 2)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
