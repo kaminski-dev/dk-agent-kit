@@ -316,6 +316,14 @@ fixes.write_text(lone + "\n")
 out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST)
 check("a flaky test elsewhere leaves a fix caught only by its own tests",
       f"{lone[:9]}  caught only by its own tests" in out.stdout, out.stdout + out.stderr)
+(TMP / "flaked").unlink(missing_ok=True)
+alone = commit(shop, "Tax no Greek order (#8)", {
+    "shop/tax.py": FREE["shop/tax.py"].replace("'gb': 0", "'gb': 0, 'ie': 0, 'gr': 0"),
+    "tests/test_flaky.py": flake.replace("'gb'", "'gr'")})
+fixes.write_text(alone + "\n")
+out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST)
+check("a fix whose own test is red once and green in the next run is not caught",
+      f"{alone[:9]}  not caught" in out.stdout, out.stdout + out.stderr)
 
 restart()
 commit(shop, "Tax no British order", FREE)

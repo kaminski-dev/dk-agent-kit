@@ -188,6 +188,8 @@ CALLS = {
     "jest.mock": "jest.mock('../receipt')\n",
     "a ~/ specifier": 'vi.mock("~/receipt")\n',
     "a call that breaks after the bracket": "vi.mock(\n  './receipt',\n)\n",
+    "a comment before the bracket": "jest.mock /* ours */ ('./receipt')\n",
+    "a call broken over lines": "vi\n  .mock\n  ('./receipt')\n",
     "a type argument": "vi.mock<typeof import('./receipt')>('./receipt', fake)\n",
     "an import() argument": "vi.mock(import('./receipt'), fake)\n",
     "a line under a URL and a quoted glob": "open('https://x.test/*')\nvi.mock('./receipt') // see './b'\n",
@@ -229,6 +231,10 @@ sh(d, "git", "remote", "add", "origin", str(bare))
 sh(d, "git", "push", "-q", "origin", "base:refs/heads/main", "work:refs/heads/pre-main")
 sh(d, "git", "fetch", "-q", "origin")
 check("no argument: origin/pre-main", lint(d)[0] == 0, lint(d))
+url = sh(d, "git", "remote", "get-url", "origin")
+sh(d, "git", "remote", "set-url", "origin", "/no/such/origin.git")
+check("no argument and an origin that does not answer: the fetched origin/pre-main", lint(d)[0] == 0, lint(d))
+sh(d, "git", "remote", "set-url", "origin", url)
 sh(d, "git", "push", "-q", "origin", "--delete", "pre-main")
 check("no argument and no pre-main on origin: origin/main", lint(d)[0] == 1, lint(d))
 
