@@ -106,5 +106,38 @@ write(d, {"internal/shelf/shelf_test.go": GO.replace("\t_ =", '\tmock.ExpectExec
 commit(d)
 expect("an expectation added to a Go test that has sqlmock already", d, ["internal/shelf/shelf_test.go:12: sqlmock"])
 
+# The repo's own boundaries: a specifier or a test path one of the section's globs matches is not reported.
+DOC = "docs/agents/workflow.md"
+BOUNDARIES = """\
+# Workflow
+
+## Mock boundaries
+
+- Print shop client: `@/lib/print-shop*`
+- Catalogue import: `*/importer/*`
+
+## Evidence
+
+- `./thing-picker`
+"""
+OUTSIDE = {"web/order.test.ts": "vi.mock('@/lib/Print-Shop/client')\nvi.mock('./thing-picker')\n",
+           "internal/importer/run_test.go": GO}
+d = repo({DOC: BOUNDARIES})
+write(d, OUTSIDE)
+commit(d)
+expect("only the mock no boundary matches is reported", d, ["web/order.test.ts:2: own-module-mock"])
+code, lines, err = lint(d, "base")
+check("the finding says to mock at a system boundary and quotes the section's bullets",
+      len(lines) == 1 and "mock at a system boundary" in lines[0] and "Print shop client: `@/lib/print-shop*`" in lines[0]
+      and "Catalogue import: `*/importer/*`" in lines[0] and "Evidence" not in lines[0], lines)
+for what, doc in (("no section", "# Workflow\n\n## Evidence\n\n- `*`\n"),
+                  ("a section that names no glob", "# Workflow\n\n## Mock boundaries\n\nNone.\n")):
+    d = repo({DOC: doc})
+    write(d, OUTSIDE)
+    commit(d)
+    code, lines, err = lint(d, "base")
+    check(f"{what}: both rules with no exemption, and no boundaries quoted",
+          len(lines) == 5 and not any("boundaries" in line for line in lines), lines)
+
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

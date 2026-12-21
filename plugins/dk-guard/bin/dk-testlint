@@ -7,12 +7,14 @@
 since the merge base with <base>: commits, staged, unstaged and untracked files.
 """
 import collections
+import fnmatch
 import os
 import pathlib
 import re
 import subprocess
 import sys
 
+WORKFLOW = "docs/agents/workflow.md"
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
 # extensions: the test files the rule reads. pattern: what it reports; its group `specifier`, when it has one, is
@@ -75,20 +77,37 @@ def added_lines(merge_base, old, new):
     return lines
 
 
+def boundaries(root):
+    """The bullets of the ## Mock boundaries section, and the backticked globs in them."""
+    doc = root / WORKFLOW
+    section = re.search(r"^## Mock boundaries[ \t]*\n(.*?)(?=^## |\Z)",
+                        doc.read_text(errors="replace") if doc.is_file() else "", re.M | re.S)
+    bullets = re.findall(r"^\s*[-*] +(.*?)\s*$", section.group(1) if section else "", re.M)
+    return bullets, [g for b in bullets for g in re.findall(r"`([^`]+)`", b)]
+
+
 def findings(root, merge_base):
+    bullets, globs = boundaries(root)
+    quoted = f". This repo's boundaries: {'; '.join(bullets)}" if bullets else ""
+
+    def exempt(subject):
+        return any(fnmatch.fnmatchcase(subject.lower(), g.lower()) for g in globs)
+
     for path, old in sorted(changed(merge_base).items()):
         rules = [r for r in RULES if path.endswith(r.extensions)]
-        if not rules or not is_test(path) or not (root / path).is_file():
+        if not rules or not is_test(path) or exempt(path) or not (root / path).is_file():
             continue
         text = (root / path).read_bytes().decode(errors="replace")
         hits = []
         for rule in (r for r in rules if r.needs in text):
             for m in rule.pattern.finditer(text):
+                if exempt(m.groupdict().get("specifier", "")):
+                    continue
                 hits.append((text.count("\n", 0, m.start()) + 1, rule))
         added = added_lines(merge_base, old, path) if hits else set()
         for line, rule in sorted(set(hits), key=lambda h: (h[0], h[1].name)):
             if line in added:
-                yield f"{path}:{line}: {rule.name}: {rule.fix}"
+                yield f"{path}:{line}: {rule.name}: {rule.fix}{quoted}"
 
 
 def main(argv):
