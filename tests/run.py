@@ -91,6 +91,8 @@ CHECKS = [
                                   SKILLS + "triage/ready.py", SKILLS + "setup/issue-tracker.md",
                                   "docs/agents/issue-tracker.md"]),
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md"]),
+    # It imports tier for what a test file is.
+    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
     Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
