@@ -81,6 +81,7 @@ CHECKS = [
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
     skill("retro"),
     skill("setup"),
+    skill("suite-score"),
     skill("triage"),
     skill("verify"),
     skill("verify-doc-check", BIN + "dk-runs"),
