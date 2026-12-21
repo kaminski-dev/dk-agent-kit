@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs dk:code-review's tier script against fixture repos: each threshold, a risk path overriding size, a repo
-with no risk-path list, deletions and untracked files counted, the split into test and code lines that ends the line,
-and the default list dk:setup's template carries."""
+with no risk-path list, deletions and untracked files counted, the split into test and code lines that follows it,
+the old-rows flag that ends it, and the default list dk:setup's template carries."""
 import importlib.machinery
 import importlib.util
 import os
@@ -193,7 +193,7 @@ check("no argument, origin has no pre-main: measured from origin/main", got == "
 code, out, err = tier(d, "no-such-ref")
 check("a base that does not resolve: exit 2 with the ref named", code == 2 and "no-such-ref" in err, (code, out, err))
 
-# The line ends with how much of the change is tests, after the text it always had (#249).
+# How much of the change is tests follows the text the line always had (#249).
 d = repo()
 write(d, "src/app.py", 4)
 write(d, "tests/test_app.py", 9)
@@ -242,6 +242,39 @@ for n, want in ((60, "small: 60 changed lines in 1 files, no risk path"),
         commit(d)
         code, out, err = tier(d, "base")
         check(f"{n} lines in {path}: the tier comes from all changed lines", out == f"{want}; {split}", out + err)
+
+# A stored-row path makes the change risky at any size and ends the line with the flag, after the split (#251).
+ROWS = "\n## Stored-row paths\n\n- Migrations: `*migrations/*`\n- Lists: `*Query/Guests*`, `store/guests.go`\n"
+SPLIT = "; tests +0 in 0 new files, code +1"
+for name, path, workflow, want in (
+    ("a stored-row path that is no risk path", "store/guests.go", LIST + ROWS,
+     f"risky: store/guests.go matches stored-row path `store/guests.go` (1 changed lines in 1 files){SPLIT}"
+     "; old rows: store/guests.go"),
+    ("a stored-row path, matched without regard to case, in a repo with no risk-path list", "api/query/guests_list.go",
+     "# Workflow\n" + ROWS,
+     f"risky: api/query/guests_list.go matches stored-row path `*Query/Guests*` (1 changed lines in 1 files){SPLIT}"
+     "; old rows: api/query/guests_list.go"),
+    ("a path that is on both lists", "db/migrations/2.sql", LIST + ROWS,
+     f"risky: db/migrations/2.sql matches risk path `*migrations/*` (1 changed lines in 1 files){SPLIT}"
+     "; old rows: db/migrations/2.sql"),
+    ("a list, and a change off it", "src/new.py", LIST + ROWS,
+     f"small: 1 changed lines in 1 files, no risk path{SPLIT}"),
+    ("no ## Stored-row paths section", "store/guests.go", LIST,
+     f"small: 1 changed lines in 1 files, no risk path{SPLIT}"),
+    ("a ## Stored-row paths section with no glob", "store/guests.go", LIST + "\n## Stored-row paths\n\nNone yet.\n",
+     f"small: 1 changed lines in 1 files, no risk path{SPLIT}"),
+):
+    d = repo(workflow=workflow)
+    write(d, path, 1)
+    commit(d)
+    code, out, err = tier(d, "base")
+    check(f"old rows, {name}", out == want, out + err)
+d = repo(workflow=LIST + ROWS)
+for path in ("store/guests.go", "api/query/guests_list.go"):
+    write(d, path, 1)
+code, out, err = tier(d, "base")
+check("two stored-row paths, untracked: the flag names the first", out.endswith("; old rows: api/query/guests_list.go"),
+      out + err)
 
 # What counts as a test file: on the line, in --help, and for a script that imports the definition.
 TESTS = ("store/bookings_test.go", "test_ledger.py", "app/test_ledger.py", "web/list.test.tsx", "web/list.spec.ts",
