@@ -17,10 +17,12 @@ ignored. The ref defaults to the branch's base: origin/pre-main when origin has 
 gets one outcome, and the counts end the output:
 
     caught                        a test fails
-    caught only by its own tests  every failing test lives in a file the fix commit touched
+    caught only by its own tests  every failing test lives in a file the fix commit touched; a file name of the
+                                  runner's that fits several files counts as the touched one
     not caught                    everything passes
     does not build                no test fails, but tests cannot compile or load against the undone code
-    no mutant                     the fix's reverse patch does not apply at the ref
+    no mutant                     the fix touches nothing but tests, or its code does not come off at the ref: changed
+                                  or renamed since
     no result                     the run timed out, or went red and named no test this command can read
 
 Options:
@@ -41,10 +43,10 @@ command with exit 2. A test can also go red by chance: a run that would give `ca
 and only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
 set whatever makes it fail there.
 
-Undoing a fix is what `git revert` does, for the paths that are no tests. What a test file is, dk:code-review's `tier`
-defines. The checkout, its index and its branches are never touched: each run has a detached worktree in the temp
-directory, one at a time, removed when it ends, on a failure or a signal too. results.json is written after every
-commit and names its failing tests with their files.
+Undoing a fix reverse-applies its patch, with a three-way merge, for the paths that are no tests. What a test file is,
+dk:code-review's `tier` defines. The checkout, its index and its branches are never touched: each run has a detached
+worktree in the temp directory, one at a time, removed when it ends, on a failure or a signal too. results.json is
+written after every commit and names its failing tests with their files.
 """
 import argparse
 import collections
@@ -97,8 +99,6 @@ def resolve(ref):
     return out.stdout.decode().strip() or None
 
 
-# --- the runners' output
-
 class Reader:
     """Reads a run's output: the failing tests, and the test files or packages that did not compile or load."""
 
@@ -142,9 +142,9 @@ class Reader:
             # go test: the names come first, then their package's line.
             elif m := re.match(r"--- FAIL: (\S+) \(", line):
                 go_tests.append(m.group(1))
-            elif line == "running tests:":  # its own timeout names the tests that hang
+            elif re.fullmatch(r"\t?running tests:", line):  # its own timeout lists the tests that hang
                 hanging = True
-            elif hanging and (m := re.match(r"\t([^\s/]+)\S* \(", line)):
+            elif hanging and (m := re.match(r"\t{1,2}([^\s/]+)\S* \(", line)):  # Go 1.26 adds a tab to the list
                 go_tests.append(m.group(1))
             elif m := re.match(r"FAIL\t(\S+) \[(?:build|setup) failed\]", line):
                 unbuilt.append(m.group(1))
@@ -184,8 +184,6 @@ class Reader:
         return list(failing.values()), unbuilt
 
 
-# --- one run in a throwaway worktree
-
 class Scorer:
     def __init__(self, args, out, temp):
         self.args, self.out, self.tree = args, out, temp / "tree"
@@ -197,18 +195,33 @@ class Scorer:
             git("-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", str(self.tree), commit)
             yield self.tree
         finally:
-            git("worktree", "remove", "--force", str(self.tree), check=False)
+            remove = ("worktree", "remove", "--force", "--force", str(self.tree))  # twice: an unfinished one is locked
+            git(*remove, check=False)
             if self.tree.exists():
                 shutil.rmtree(self.tree, ignore_errors=True)
-                git("worktree", "remove", "--force", str(self.tree), check=False)
+                git(*remove, check=False)
 
     def overlay(self, root, paths):
-        """Gives the worktree the checkout's version of these paths, deletions included."""
+        """Gives the worktree the checkout's version of these paths, deletions included. It follows no linked directory,
+        since the files behind one are not the worktree's."""
+        def above(top, path):
+            """The link or file that stands where a directory of the path would be, or None."""
+            parents = [top / p for p in reversed(pathlib.PurePath(path).parents)]
+            return next((p for p in parents if p.is_symlink() or p.is_file()), None)
+
         for path in paths:
             source, target = root / path, self.tree / path
-            if target.is_symlink() or target.is_file():
+            stays = not above(root, path) and (source.is_symlink() or source.is_file())
+            other = above(self.tree, path)
+            if other and not stays:
+                continue
+            if other:
+                other.unlink()
+            elif target.is_symlink() or target.is_file():
                 target.unlink()
-            if source.is_symlink() or source.is_file():
+            elif stays and target.is_dir():
+                shutil.rmtree(target)
+            if stays:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target, follow_symlinks=False)
 
@@ -261,7 +274,6 @@ class Scorer:
         sys.stdout.flush()
         return green
 
-
     def undone(self, name, green, touched=()):
         """Runs the worktree's tests with a fix undone: the outcome, the failing tests and the seconds."""
         run = self.run(name)
@@ -291,8 +303,6 @@ def judge(green, run, touched=()):
     return (NOT_CAUGHT if run.code == 0 or run.failing else NO_RESULT), []
 
 
-# --- branch mode
-
 def branch(args, scorer, root):
     if resolve(args.base) is None:
         stop(f"{args.base} does not resolve to a commit")
@@ -318,8 +328,6 @@ def branch(args, scorer, root):
     return {NOT_CAUGHT: 1, NO_RESULT: 2}.get(outcome, 0)
 
 
-# --- a corpus from history, and corpus mode
-
 def propose(revisions):
     log = git("log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=%x01%H%x02%s%x02%B%x02",
               revisions, "--").stdout.decode(errors="replace")
@@ -339,7 +347,7 @@ def touched_by(commit):
 
 
 def undo(commit, tree):
-    """Undoes the commit's paths that are no tests in the worktree; False when they do not come off there."""
+    """Undoes the commit's paths that are no tests in the worktree; False when there are none or nothing comes off."""
     paths = [p for p in touched_by(commit) if not tier.is_test_file(p)]
     if not paths:
         return False
@@ -387,8 +395,6 @@ def corpus(args, scorer):
     print(f"results: {scorer.out / 'results.json'}")
     return 0
 
-
-# --- the command line
 
 def pattern(text):
     try:
@@ -444,5 +450,5 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except OSError as error:  # exit 1 says that no test notices the change
+    except (OSError, UnicodeDecodeError) as error:  # exit 1 says that no test notices the change
         stop(error)

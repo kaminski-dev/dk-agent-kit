@@ -163,7 +163,7 @@ check("a fix with a neighbouring line changed since still comes off",
 
 # propose: a corpus from history.
 commit(shop, "Rename a price", {"shop/cart.py": CART, "tests/test_cart.py": ""})
-commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n"})
+commit(shop, "Say how to pay (#6)", {"docs/pay.md": "Pay.\n", "web/index.html": "web\n"})
 out = score(shop, "propose", "main")
 proposed = [line.split(" ")[0] for line in out.stdout.splitlines()]
 check("propose lists the commits that touch tests and code and name an issue, newest first",
@@ -224,6 +224,60 @@ logs = [set((TMP / "deleted" / f"{run}.log").read_text().split()) & {"test_cart.
 check("undoing a change brings back a source file it deleted, not a test", logs == [set(), {"stock.py"}], logs)
 
 restart()
+sh(shop, "git", "rm", "-q", "-r", "web")
+write(shop, {"web": "one file\n"})
+out = branch("--test", "test -f web || { echo 'FAIL: test_web (a.B.c)'; exit 1; }")
+check("a directory the change replaced with a file is that file in the run with the change",
+      out.returncode == 0 and "test_web" in out.stdout and "red already" not in out.stdout, out.stdout + out.stderr)
+
+restart()
+sh(shop, "git", "rm", "-q", "web/index.html")
+write(shop, {"web": "one file\n"})
+commit(shop, "Make the web a file", {})
+(shop / "web").unlink()
+write(shop, {"web/index.html": "web\n", "web/test_web.txt": "web\n"})
+out = score(shop, "branch", "HEAD", "--test", "test -e web/index.html || { echo 'FAIL: test_web (a.B.c)'; exit 1; }")
+check("a file the change replaced with a directory gives way to the tests in it",
+      out.returncode == 0 and "test_web" in out.stdout, out.stdout + out.stderr)
+
+# A link to a directory leads out of the worktree: no run may write or delete through it.
+outside = TMP / "outside"
+OWNED = {"lib.py": "LIB = 1\n", "test_lib.py": "import unittest\n"}
+linked = repo({"vendor/lib.py": "LIB = 0\n", "vendor/test_lib.py": ""})
+
+
+def link():
+    shutil.rmtree(linked / "vendor")
+    (linked / "vendor").symlink_to(outside)
+
+
+def unlink():
+    (linked / "vendor").unlink()
+    write(linked, {"vendor/lib.py": "LIB = 2\n", "vendor/test_lib.py": "# ours\n"})
+
+
+for what, change, command in (("a directory with a link", link, "test -L vendor"),
+                              ("a link with a directory", unlink, "! test -L vendor")):
+    write(outside, OWNED)
+    change()
+    commit(linked, "Replace " + what, {})
+    out = score(linked, "branch", "HEAD^", "--test",
+                f"{command} && test -e vendor/test_lib.py || {{ echo 'FAIL: test_vendor (a.B.c)'; exit 1; }}")
+    left = {f.name: f.read_text() for f in outside.iterdir()}
+    check(f"a change that replaces {what} is in the first run, and the files the link names stay",
+          out.returncode != 2 and "red already" not in out.stdout and left == OWNED, (out.stdout + out.stderr, left))
+
+# A fixture is part of the test: were it undone too, a test would go red though the code's part changed nothing it sees.
+restart()
+commit(shop, "Label the cart from a list", {
+    "shop/unused.py": "def label():\n    return 'list'\n", "shop/testdata/labels.txt": "cart\n", "shop/label.snap": "cart\n",
+    "tests/test_labels.py": "import pathlib, unittest\n\n\nclass Labels(unittest.TestCase):\n" + case(
+        "reads", "[pathlib.Path('shop', p).read_text() for p in ('testdata/labels.txt', 'label.snap')]")})
+out = branch()
+check("a fixture under testdata/ and a snapshot stay when the change is undone",
+      out.returncode == 1 and "\nnot caught" in out.stdout, out.stdout + out.stderr)
+
+restart()
 out = branch()
 check("a branch that changes nothing but tests exits 2", out.returncode == 2 and "nothing to undo" in out.stderr,
       out.stdout + out.stderr)
@@ -243,8 +297,7 @@ for what, command, says in (
     out = branch("--test", command)
     check(f"{what} exits 2", out.returncode == 2 and says in out.stderr, out.stdout + out.stderr)
 
-# A real run (#252) had a database test go red by chance in the undone run, which turned `caught only by its own
-# tests` into `caught`: a red that would give `caught` counts only when it comes back.
+# A red that would give `caught` counts only when it comes back (#252).
 restart()
 flake = f"import os, unittest\nfrom shop import tax\n\n\nclass Flaky(unittest.TestCase):\n" + case(
     "flaky", f"self.assertTrue(tax.rate('gb') == 0 or os.path.exists({str(TMP / 'flaked')!r}) or "
@@ -290,24 +343,31 @@ check("an --out in the checkout is refused", out.returncode == 2 and "--out" in 
 check("a --fail-line that is no regex exits 2", branch("--fail-line", "(").returncode == 2)
 check("a fixes file that is not there exits 2",
       score(shop, "corpus", str(TMP / "none.txt"), "--test", UNITTEST).returncode == 2)
-fixes.write_text("nowhere\n")
-check("a commit that does not resolve exits 2",
-      score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST).returncode == 2)
+for what, text in (("a commit that does not resolve", b"nowhere\n"), ("a fixes file that is not UTF-8", b"\xff\n")):
+    fixes.write_bytes(text)
+    check(f"{what} exits 2",
+          score(shop, "corpus", str(fixes), "--ref", "main", "--test", UNITTEST).returncode == 2)
 
 # A killed run leaves no worktree either, nor the process its test command started.
 marker = TMP / "sleeper"
-before = state(shop)
-run = subprocess.Popen([sys.executable, "-I", str(SCORE), "branch", "main", "--test",
-                        f"echo $$ > {marker}; sleep 60; true"], cwd=shop, env={**os.environ, "TMPDIR": str(TMP)},
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-deadline = time.monotonic() + 30
-while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
-    time.sleep(0.05)
-listed = sh(shop, "git", "worktree", "list").count("\n") + 1
-run.send_signal(signal.SIGTERM)
-run.wait(30)
-check("a run holds one worktree while it runs, and none after a SIGTERM", listed == 2 and state(shop) == before,
-      f"{listed} worktrees during, then {state(shop)}")
+slow = repo({"a.txt": "a\n"})
+sh(slow, "git", "config", "filter.slow.smudge", f"echo $$ > {marker}; sleep 20; cat")
+(slow / ".git/info/attributes").write_text("a.txt filter=slow\n")
+write(slow, {"b.txt": "b\n"})
+for when, d in (("git checks the worktree out", slow), ("the tests run", shop)):
+    marker.unlink(missing_ok=True)
+    before = state(d)
+    run = subprocess.Popen([sys.executable, "-I", str(SCORE), "branch", "main", "--test",
+                            f"echo $$ > {marker}; sleep 60; true"], cwd=d, env={**os.environ, "TMPDIR": str(TMP)},
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.monotonic() + 30
+    while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    listed = sh(d, "git", "worktree", "list").count("\n") + 1
+    run.send_signal(signal.SIGTERM)
+    run.wait(30)
+    check(f"a run holds one worktree while {when}, and none after a SIGTERM", listed == 2 and state(d) == before,
+          f"{listed} worktrees during, then {state(d)}")
 alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
 check("a SIGTERM ends the test command", not alive.strip() or alive.startswith("Z"), alive)
 branch("--test", f"sleep 60 & echo $! > {marker}")
@@ -326,9 +386,18 @@ RUNNERS = (
      ["src/list.test.tsx > the list > sorts  [admin/src/list.test.tsx, web/src/list.test.tsx]"]),
     ("bun test, a file that does not load",
      "src/list.test.tsx:\n\n# Unhandled error between tests\n-------\nSyntaxError: Export named 'x' not found\n", None),
+    ("go test's timeout as Go 1.22 prints it",
+     "panic: test timed out after 2s\nrunning tests:\n\tTestClock (2s)\n\tTestClock/ticks (2s)\n\n"
+     "goroutine 17 [running]:\nFAIL\texample.com/app/bill\t2.01s\nFAIL\n",
+     ["example.com/app/bill TestClock  [bill/clock_test.go]"]),
+    ("go test's timeout as Go 1.26 prints it",
+     "panic: test timed out after 2s\n\trunning tests:\n\t\tTestClock (2s)\n\t\tTestClock/ticks (2s)\n\n"
+     "goroutine 17 [running]:\nFAIL\texample.com/app/bill\t2.01s\nFAIL\n",
+     ["example.com/app/bill TestClock  [bill/clock_test.go]"]),
 )
 restart()
-commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "", **FREE})
+commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "",
+                                "bill/clock_test.go": "package bill\n\nfunc TestClock(t *testing.T) {}\n", **FREE})
 for name, output, failing in RUNNERS:
     script = TMP / "runner.sh"
     script.write_text(f"{UNDONE} && exit 0\nprintf '%b' \"{output}\"\nexit 1\n".replace("\033", "\\033"))

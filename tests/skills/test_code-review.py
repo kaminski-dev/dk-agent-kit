@@ -56,7 +56,7 @@ for what, pattern in (("its scope: diffs over 200 changed lines", r"over 200 cha
                       ("at most two findings", r"at most two (baseline )?findings")):
     if not re.search(pattern, baseline):
         errors.append(f"agents/reviewer: the smell baseline does not name {what}")
-# Then each fix brought a seeder of its own and nothing reported it, so Duplicated Code alone reads test files (#249).
+# Duplicated Code is the only smell that applies to test files (#249).
 if not re.search(r"^- \*\*Test files get Duplicated Code only\.\*\* .*every other smell leaves test files out", baseline, re.M):
     errors.append("agents/reviewer: the smell baseline must apply Duplicated Code to test files and no other smell to them")
 duplicated = re.search(r"^- \*\*Duplicated Code\*\*:.*$", baseline, re.M)

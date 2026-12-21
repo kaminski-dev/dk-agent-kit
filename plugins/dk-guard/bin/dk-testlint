@@ -10,10 +10,11 @@ on test files:
 
 <rules>
 
-A test file has a `_test` or `test_` name, `.test.` or `.spec.` before its extension, or a `tests`, `__tests__` or
-`e2e` directory above it. A repo names its real boundaries as backticked globs in the bullets of a
-`## Mock boundaries` section of docs/agents/workflow.md, the format of `## Risk paths`: a specifier, as the test
-writes it, or a test path that one of them matches is not reported (without regard to case, `*` crossing `/`).
+A test file has a `_test` or `test_` name, `.test.` or `.spec.` before its extension, the extension `.snap`, or a
+`tests`, `__tests__`, `e2e` or `testdata` directory above it. A repo names its real boundaries as backticked globs in
+the bullets of a `## Mock boundaries` section of docs/agents/workflow.md, the format of `## Risk paths`: a specifier,
+as the test writes it, or a test path that one of them matches is not reported (without regard to case, `*` crossing
+`/`).
 
 Each finding is one line, `<path>:<line>: <rule>: <what to do>`. Exit 0 without a finding, 1 with one, 2 when <base>
 does not resolve or git cannot tell the change.
@@ -33,7 +34,8 @@ import sys
 
 WORKFLOW = "docs/agents/workflow.md"
 # The definition dk:code-review's `tier` documents. The two plugins install apart, so each carries its own.
-TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$|\.(test|spec)\.[^/.]+$")
+TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$"
+                       r"|\.(test|spec)\.[^/.]+$|\.snap$")
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
 # what: its line in --help. extensions: the test files it reads. pattern: what it reports; its group `specifier`,
@@ -44,7 +46,7 @@ RULES = [
          re.compile(r"\b(?:vi|jest)\.mock(?:<[^()]*(?:\([^()]*\)[^()]*)?>)?\(\s*(?:import\(\s*)?"
                     r"(['\"`])(?P<specifier>(?:\.|@/|~/)[^'\"`\n]*)\1"),
          "", "mock at a system boundary only, and let the test run the repo's own module"),
-    Rule("sqlmock", "`sqlmock` in a Go test, an expectation set on it included", (".go",),
+    Rule("sqlmock", "`sqlmock` in a Go test file, and in a file that names it each expectation set on a mock", (".go",),
          re.compile(r"\bsqlmock\b|\.Expect(?:Query|Exec|Prepare|Begin|BeginTx|Commit|Rollback|Ping|Close|ationsWereMet)\("),
          "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
 ]
