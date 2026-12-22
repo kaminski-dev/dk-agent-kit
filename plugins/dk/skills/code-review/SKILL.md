@@ -32,7 +32,7 @@ The reference is enough: the Spec reviewer reads the spec, its comments and scop
 
 **Evidence.** The Proof axis reads the change's evidence. For a change you wrote, it is the file `dk:verify` wrote, `$RUN/evidence.md` of its latest run (`$RUN` being the path it printed), or the evidence path your brief names; for someone else's PR, the PR's Evidence section. With no evidence yet (work in progress, a branch no proof has run on), Proof is left out.
 
-**Review notes.** Run `python3 -I <base directory>/review-notes` in the checkout under review. It prints the path of the maintainer's private notes on what this repo's reviewers ask for, or nothing when there are none. An exit 2 means it could not tell: the review runs without them, and the final report says so.
+**Review notes.** Run `python3 -I <base directory>/review-notes` in the checkout under review. It prints the path of the maintainer's private notes on what this repo's reviewers ask for, or nothing when the repo has none; then the prompts and the report read as if this step were not here. An exit 2 means it could not tell: the review runs without them, and the final report says so.
 
 ### 3. Spawn the sub-agents in parallel
 
