@@ -10,6 +10,8 @@ You review one axis of a change with a fresh context, by that axis's brief: its 
 
 Read the commit list with `git log <fixed-point>..HEAD --oneline`. When the prompt names uncommitted work, review `git diff HEAD` too, and read each untracked file it lists in full, as a new file.
 
+When the prompt has a `Review notes` line, read the file it names, on the Standards and the Correctness axis: what this repo's reviewers have asked for before. Each line of that file is a documented standard, a clear breach at least a `should`, and the finding cites the file by its path beside the line it breaks.
+
 Use Bash for reading: `git diff`, `git log`, `git show`, `gh issue view --json …`, `gh pr view --json …`, and listing or searching files. Running the project's tests or linters is fine when the prompt asks for it.
 
 ## Report
@@ -34,7 +36,7 @@ An id is the prefix the prompt gives plus a number from 1 (`CO1`, `CO2`). When t
 
 Does the code follow this repo's documented coding standards?
 
-Read `CODING_STANDARDS.md` first, at the root and nearest to the changed files, then every doc it links or names. Then add `CONTRIBUTING.md`, the `AGENTS.md` sections that set rules for code, and any other doc in the repo on how code should be written, such as a skill `AGENTS.md` requires for edits. On top of them, apply the smell baseline below.
+List the repo's root and the folders of the changed files first, and read the standards file they hold, whatever its name, or the one `AGENTS.md` names, then every doc it links or names. Then add `CONTRIBUTING.md`, the `AGENTS.md` sections that set rules for code, and any other doc in the repo on how code should be written, such as a skill `AGENTS.md` requires for edits. On top of them, apply the smell baseline below.
 
 Report, per file and hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file and rule); and (b) any baseline smell you spot: name it and quote the hunk. A clear breach of a documented standard is at least a `should`, one whose rule needs judgement to apply is a `nit`, and a baseline smell is always a `nit`. A new test file in an area whose suite `docs/agents/verify.md` names (**Suites**) breaks a documented standard, unless a case is added there as a file: cite that line of the doc. Skip anything tooling enforces. Whether a test can fail is the Correctness axis's question unless a documented standard rules on it. Comment wording is the Comments axis's.
 

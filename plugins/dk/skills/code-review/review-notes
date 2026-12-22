@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""review-notes: the maintainer's private notes on what a repo's reviewers ask for, for dk:code-review's step 2
+
+  python3 -I review-notes
+
+Run it in the checkout under review. Prints the absolute path of ~/.config/dk-agent-kit/review/<owner>/<repo>.md when
+that file exists, and nothing when it does not. <owner>/<repo> is the upstream's name for a fork: the upstream
+remote, else the parent GitHub gives for origin, else origin itself. Exits 0 either way; 2 when gh cannot read origin,
+so its notes may exist unread.
+"""
+import importlib.machinery
+import importlib.util
+import pathlib
+import sys
+
+sys.dont_write_bytecode = True  # importing repo-owner leaves nothing beside it
+_loader = importlib.machinery.SourceFileLoader(
+    "repo_owner", str(pathlib.Path(__file__).resolve().parent.parent / "issue-flow" / "repo-owner"))
+repo_owner = importlib.util.module_from_spec(importlib.util.spec_from_loader("repo_owner", _loader))
+_loader.exec_module(repo_owner)
+
+
+def upstream():
+    """The owner/repo whose reviewers read this checkout's changes; None when no remote names a GitHub repo."""
+    slug = (repo_owner.remote_slug("upstream") or (None,))[0]
+    if slug:
+        return slug
+    slug = (repo_owner.remote_slug("origin") or (None,))[0]
+    return slug and (repo_owner.parent_of(slug) or slug)
+
+
+def main():
+    if len(sys.argv) > 1:
+        sys.exit(__doc__)
+    folder = pathlib.Path.home() / ".config" / "dk-agent-kit" / "review"
+    notes = {f"{p.parent.name}/{p.stem}".lower(): p for p in folder.glob("*/*.md")}
+    slug = upstream() if notes else None
+    if slug and slug.lower() in notes:
+        print(notes[slug.lower()])
+
+
+if __name__ == "__main__":
+    main()
