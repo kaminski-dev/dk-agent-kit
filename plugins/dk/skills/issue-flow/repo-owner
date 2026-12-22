@@ -29,7 +29,10 @@ Read = namedtuple("Read", "repo where ask_parent")
 
 
 def run(*args):
-    r = subprocess.run(args, capture_output=True, text=True)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True)
+    except FileNotFoundError:
+        return 127, "", f"{args[0]} is not installed"
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 
@@ -57,7 +60,10 @@ def parent_of(slug):
     code, out, err = run("gh", "api", f"repos/{slug}")
     if code:
         die(f"gh api repos/{slug} failed: {err}")
-    return (json.loads(out).get("parent") or {}).get("full_name")
+    try:
+        return (json.loads(out).get("parent") or {}).get("full_name")
+    except (ValueError, AttributeError):
+        die(f"gh api repos/{slug} gave no JSON object")
 
 
 def main(argv):
