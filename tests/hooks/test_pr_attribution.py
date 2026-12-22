@@ -182,6 +182,16 @@ def case_a_create_call_whose_change_adds_a_comment_line_no_reviewer_read_is_deni
                           env=env), says)
 
 
+def case_the_reviewer_prompt_shows_the_uncommitted_work_the_record_marks():
+    with comments_checkout() as (main, tree, env, _, _):
+        with open(os.path.join(tree, "app", "cache.py"), "a") as f:
+            f.write("VALUE = 1\n")
+        with open(os.path.join(tree, "app", "extra.py"), "w") as f:
+            f.write("VALUE = 2\n")
+        assert_denied(run({"title": "t", "body": BODY}, cwd=tree, env=env),
+                      ("app/cache.py:1", "/notes-9 && git diff HEAD`.", "Untracked files: app/extra.py."))
+
+
 def case_a_create_call_passes_once_the_comment_reviewer_has_read_the_lines():
     with comments_checkout() as (main, tree, env, commit, record):
         record()

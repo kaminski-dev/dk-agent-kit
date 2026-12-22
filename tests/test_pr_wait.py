@@ -432,6 +432,9 @@ CASES = {
         polls=[remarks("after")], checks=GREEN, checkout="remarks"),
         1, ["2 comment lines no comment reviewer has read, so ready is not reported on <after:7>",
             "remarks-after && git diff <main>...HEAD"], "#1 ready on"),
+    "a hold's prompt shows the worktree's uncommitted edits and untracked files, which the record marks": (dict(
+        polls=[remarks("after")], checks=GREEN, checkout="remarks"),
+        1, ["remarks-after && git diff HEAD`.", "Untracked files: app/extra.py."], "#1 ready on"),
     "a head no worktree has checked out is ready as today": (dict(
         polls=[remarks("second")], checks=GREEN, checkout="remarks"), 0, ["ready on <second:7>"], "comment reviewer"),
     "a head the checkout does not hold is ready as today": (dict(
@@ -632,7 +635,8 @@ def checkout(root, name, workflow=None):
 def remarks_checkout(root):
     """acme/ledger with commits `main`, `plain` (code alone) and `commented` (a comment line and code), each on main,
     then `second` (a second comment line) on `commented` and `after` (code alone) on `second`; HEAD on `commented`,
-    and a worktree `remarks-after` on `after`; and gh's hosts.yml for the logins `acme`, the repo's owner, and `other`."""
+    and a worktree `remarks-after` on `after`, with an uncommitted edit and an untracked file; and gh's hosts.yml for
+    the logins `acme`, the repo's owner, and `other`."""
     path = os.path.join(root, "remarks")
     checkout(root, "remarks")
 
@@ -655,7 +659,12 @@ def remarks_checkout(root):
     commit("commented", WARM + "def warm(cache):\n    cache.fill()\n")
     commit("second", WARM + SECOND + "def warm(cache):\n    cache.fill()\n")
     commit("after", WARM + SECOND + "def warm(cache):\n    cache.fill()\n    return cache\n")
-    git("worktree", "add", "-q", "--detach", os.path.join(root, "remarks-after"), SHAS["after"])
+    after = os.path.join(root, "remarks-after")
+    git("worktree", "add", "-q", "--detach", after, SHAS["after"])
+    with open(os.path.join(after, "app", "cache.py"), "a") as f:  # work the record marks and no commit holds
+        f.write("VALUE = 1\n")
+    with open(os.path.join(after, "app", "extra.py"), "w") as f:
+        f.write("VALUE = 2\n")
     git("checkout", "-q", "--detach", SHAS["commented"])
     for login in ("acme", "other"):
         os.makedirs(f"{root}/gh/{login}")
