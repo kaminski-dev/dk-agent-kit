@@ -1,0 +1,60 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] shop                                                               [pom]
+[INFO] jupiter                                                            [jar]
+[INFO] junit4                                                             [jar]
+[INFO] testng                                                             [jar]
+[INFO] 
+[INFO] --------------------------< com.example:shop >--------------------------
+[INFO] Building shop 1                                                    [1/4]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] ------------------------< com.example:jupiter >-------------------------
+[INFO] Building jupiter 1                                                 [2/4]
+[INFO]   from jupiter/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ jupiter ---
+[INFO] skip non existing resourceDirectory /work/shop/jupiter/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ jupiter ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 1 source file with javac [debug release 21] to target/classes
+[INFO] -------------------------------------------------------------
+[ERROR] COMPILATION ERROR : 
+[INFO] -------------------------------------------------------------
+[ERROR] /work/shop/jupiter/src/main/java/com/example/jupiter/Tax.java:[6,16] cannot find symbol
+  symbol:   variable missing
+  location: class com.example.jupiter.Tax
+[INFO] 1 error
+[INFO] -------------------------------------------------------------
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for shop 1:
+[INFO] 
+[INFO] shop ............................................... SUCCESS [  0.002 s]
+[INFO] jupiter ............................................ FAILURE [  1.137 s]
+[INFO] junit4 ............................................. SKIPPED
+[INFO] testng ............................................. SKIPPED
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  1.258 s
+[INFO] Finished at: 2026-12-22T18:52:26+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.15.0:compile (default-compile) on project jupiter: Compilation failure
+[ERROR] /work/shop/jupiter/src/main/java/com/example/jupiter/Tax.java:[6,16] cannot find symbol
+[ERROR]   symbol:   variable missing
+[ERROR]   location: class com.example.jupiter.Tax
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+[ERROR] 
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :jupiter

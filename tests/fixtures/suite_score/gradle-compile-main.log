@@ -1,0 +1,31 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.4/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Task :junit4:compileJava FAILED
+/work/shop/junit4/src/main/java/com/example/junit4/Tax.java:6: error: cannot find symbol
+        return missing;
+               ^
+  symbol:   variable missing
+  location: class Tax
+1 error
+
+[Incubating] Problems report is available at: file:///work/shop/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':junit4:compileJava' (registered by plugin class 'org.gradle.api.plugins.JavaBasePlugin').
+> Compilation failed; see the compiler output below.
+  /work/shop/junit4/src/main/java/com/example/junit4/Tax.java:6: error: cannot find symbol
+          return missing;
+                 ^
+    symbol:   variable missing
+    location: class Tax
+  1 error
+
+* Try:
+> Check your code and dependencies to fix the compilation error(s)
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 7s
+1 actionable task: 1 executed
