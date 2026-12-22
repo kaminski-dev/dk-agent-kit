@@ -84,6 +84,14 @@ def case_an_edit_inside_a_fenced_block_of_the_draft_passes(home):
     assert_passes(run(home, "Edit", edit))
 
 
+def case_an_edit_whose_old_string_is_not_literally_in_the_draft_is_judged_on_its_text(home):
+    path = put(draft(home), "It’s the “first” run.\n\nIt’s the “first” run.\n")  # the Edit tool matches these quotes
+    for replace_all in (False, True):
+        edit = {"file_path": path, "old_string": 'It\'s the "first" run.', "replace_all": replace_all}
+        assert_denied(run(home, "Edit", {**edit, "new_string": "First run → second."}), "line 1: rule 33 ")
+        assert_passes(run(home, "Edit", {**edit, "new_string": "The second run."}))
+
+
 def case_a_write_outside_the_root_is_never_linted(home):
     for path in ("notes.md", "workspace/shelf/pr-draft.md", "workspace/drafts-old/reply.md", "workspace/drafts.md",
                  "workspace/drafts/../shelf/reply.md", "elsewhere/workspace/drafts/reply.md"):
