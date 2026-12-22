@@ -7,9 +7,10 @@ so parallel sessions collide there. A repo opts in with
 an edit to a file in its primary checkout is then denied with the worktree
 command from the repo's docs/agents/workflow.md, or dk:issue-flow step 2's
 command when that file has none. Linked worktrees, repos that
-have not opted in and paths outside a repo are left alone, and so is every
+have not opted in, paths outside a repo and the drafts folder are left alone, and so is every
 edit when the hook itself fails: it fails open.
 """
+import importlib.util
 import json
 import os
 import re
@@ -77,6 +78,15 @@ def worktree_command(root):
             f"{base(root)}")
 
 
+def is_draft(path, cwd):
+    """Whether draft-lint.py reads the file as a draft: a home or a DK_DRAFTS_DIR inside a checkout puts one there."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft-lint.py")
+    spec = importlib.util.spec_from_file_location("draft_lint", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.is_draft(path, cwd)
+
+
 def decide(data):
     tool_input = data.get("tool_input") or {}
     path = tool_input.get("file_path")
@@ -93,6 +103,8 @@ def decide(data):
     root, git_dir, common_dir = paths.splitlines()
     if os.path.realpath(git_dir) != os.path.realpath(common_dir) or not opted_in(root):
         return None  # a linked worktree, or a repo that has not opted in
+    if is_draft(tool_input["file_path"], data.get("cwd") or os.getcwd()):
+        return None
     return (f"{root} is a primary checkout that several sessions share, and this repo requires a worktree "
             f"for edits. Create one and edit there: {worktree_command(root)} (see {WORKFLOW}).")
 

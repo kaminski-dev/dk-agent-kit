@@ -1,6 +1,6 @@
 {
   "name": "dk-guard",
-  "description": "Deterministic guardrail hooks for agent sessions (Bash guard, worktree requirement on edits, SessionStart baseline, push gate), plus dk-gate to run a repo's gate and reuse a pass on the same tree, dk-pg for a throwaway Postgres per issue, dk-gc to remove what merged work left behind, dk-assets to push verify screenshots, dk-comment-edit to correct a comment an agent posted, dk-testlint for a gate to fail on added test lines that mock the repo's own modules, and dk-unslop to lint a text against the unslop rules a pattern can decide. No skills, so it stays on while skills are switched off.",
+  "description": "Deterministic guardrail hooks for agent sessions (Bash guard, worktree requirement on edits, unslop lint of outgoing texts and drafts, SessionStart baseline, push gate), plus dk-gate to run a repo's gate and reuse a pass on the same tree, dk-pg for a throwaway Postgres per issue, dk-gc to remove what merged work left behind, dk-assets to push verify screenshots, dk-comment-edit to correct a comment an agent posted, dk-testlint for a gate to fail on added test lines that mock the repo's own modules, and dk-unslop to lint a text against the unslop rules a pattern can decide. No skills, so it stays on while skills are switched off.",
   "author": { "name": "Daniel Kaminski" },
   "license": "MIT"
 }

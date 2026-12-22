@@ -380,6 +380,9 @@ for what, pattern in (
     ("no agent marker on comments", r"no agent marker"),
     ("no attribution lines in commits", r"commit[^.;]*no `Co-Authored-By`"),
     ("each draft shown to the maintainer before it is posted", r"draft[^.]*maintainer[^.]*their word"),
+    ("the folder a draft for another owner's repo goes to, its Write, which the hook reads, and the variable that moves "
+     "its root (#276)", r"not own: [^.]*each comment, PR body and issue goes to the maintainer as a file[^.]*Write tool"
+                        r"[^.]*`\$\{DK_DRAFTS_DIR:-~/workspace/drafts\}/<owner>-<repo>/`[^.]*posted on their word"),
     ("a draft that offers only what the maintainer said they will do", r"draft offers only what the maintainer said"),
     ("a draft that states only what the session ran or read", r"draft[^.]*states only what this session ran or read"),
     ("an answer from memory as no part of the draft", r"anything else[^.]*an answer from memory included,[^.]*beside the draft"),
