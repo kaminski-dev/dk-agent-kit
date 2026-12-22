@@ -416,7 +416,6 @@ code, out, err = tier(d, "--help")
 for word in ("`src/test/`", "`Test`", "`Tests`", "`IT`"):
     check(f"--help documents the test-file definition: {word}", word in out + err, out + err)
 
-# The calls the timing flag knows, and lines that only look like one.
 WAITS = {
     "a/FooTest.java": (
         "Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {", "assertThat(held.await(30, SECONDS)).isTrue();",
