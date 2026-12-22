@@ -64,6 +64,8 @@ def passes_in_place(outgoing, path, edit, template):
             before = f.read()
     except FileNotFoundError:
         return False
+    if edit["old_string"] not in before:
+        return False  # the Edit tool also matches straight quotes to curly ones, so the edit may still apply
     after = before.replace(edit["old_string"], edit["new_string"], -1 if edit.get("replace_all") else 1)
     found = outgoing.check([outgoing.Text("", after, False, lambda: before.splitlines() + template())])
     return not (found and found[0] == "deny")
