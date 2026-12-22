@@ -193,5 +193,11 @@ for args in ([], ["check"], ["lint", "a.md"], ["check", "--strict", "a.md"], ["c
     check(f"{args}: exit 2 with the usage", got[:2] == (2, []) and "dk-unslop check" in got[2], got)
 expect("a CRLF text", "Fine.\r\n\r\nOne \u2014 two.\r\n", ["t.md:3: rule 13: One \u2014 two."])
 
+# --help documents each rule with its level.
+code, lines, err = run("--help")
+listed = {int(m[1]): m[2] for m in (re.match(r" +(\d+)  (deny|hint) ", line) for line in lines) if m}
+check("--help lists each rule that has a case here, at its level",
+      code == 0 and listed == {rule: case[0] for rule, case in CASES.items()}, (code, listed, err))
+
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
