@@ -104,8 +104,9 @@ the PR's latest commit adds has no `dk:comment-reviewer` record, as the
 PR-open check below would deny it, and name those lines with the reviewer call
 to make, so comments pushed during review get their review before the handoff.
 A batch PR from `pre-main`, a repo the gh user does not own, a machine without
-`dk-comment-review` and a head the checkout does not hold get their ready line
-as before.
+`dk-comment-review` and a head no worktree of the checkout's repo has checked
+out get their ready line as before; the reviewer call names the worktree on the
+head, since its diff and its record read that checkout's `HEAD`.
 Under T3 Code, which rules out Monitor for PR waits, `pr-wait` runs in the
 background up to the ready gate, and T3 Code's own `watch_pull_request` watches
 to the merge: a wake that is neither a merge nor a conflict starts `pr-wait`
