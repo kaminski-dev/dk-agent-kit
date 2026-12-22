@@ -5,6 +5,8 @@ comment lines with no record.
     dk-comment-review record <fixed-point>   record every line the change since <fixed-point> adds
     dk-comment-review check <base> <head>    print each comment line added between the merge base of <base> and
                                              <head>, and <head>, that has no record, as <file>:<line>: <text>
+    dk-comment-review check <base> --worktree    the same for the lines added between the merge base of <base> and
+                                             HEAD, and the working tree: what a commit of it all would add
 
 record: the change is everything since the merge base of <fixed-point> and HEAD, as a reviewer's diffs show it:
 the branch's commits, the working tree against HEAD (staged and unstaged edits), and untracked files; text the index
@@ -13,7 +15,7 @@ path and its text, surrounding whitespace stripped, so a reworded line or one mo
 record, and a deleted one needs none. A record means a reviewer read the line, not that the line is fine.
 
 check: the lines added between the merge base of <base> and <head>, and <head>, that are comments, judged by file
-type: `//` and `/* */` languages, `#` languages, SQL's `--`, and Python docstrings. A line with code and a trailing
+type (with --worktree: between that merge base and the working tree, untracked files included, read from disk): `//` and `/* */` languages, `#` languages, SQL's `--`, and Python docstrings. A line with code and a trailing
 comment counts; a `#` or `//` inside a string or a URL does not. Never reported: Markdown, anything under the root
 `docs/`, a shebang, a tool directive (lint and type suppressions such as `eslint-disable`, `@ts-expect-error`,
 `noqa`, `type: ignore`, `nolint`; formatter and build directives such as `prettier-ignore`, `fmt: off`, `//go:build`),
@@ -32,7 +34,7 @@ tests.
 
 check prints nothing else on stdout; a count goes to stderr. A caller in Python (a hook) can load this file and call
 uncovered(cwd, base, head), which returns the (path, line, text) rows check prints and how many added comment lines
-there were, and raises Error where check exits 2.
+there were, and raises Error where check exits 2; uncovered(cwd, base, None) is check --worktree.
 """
 import codecs
 import fcntl
@@ -123,26 +125,36 @@ def added_lines(cwd, *diff_args):
     return rows
 
 
+def read_text(root, name):
+    """The text of a file in the working tree, or None when it is missing, unreadable or binary."""
+    full = os.path.join(root, name)
+    if not os.path.isfile(full):
+        return None
+    try:
+        with open(full, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    return None if b"\0" in data else data.decode("utf-8", "replace")
+
+
+def untracked_lines(root):
+    """(path, line number, text) for each line of each untracked text file that is not ignored."""
+    rows = []
+    for path in filter(None, git(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0")):
+        name = path.decode("utf-8", "replace")
+        text = read_text(root, name)
+        if text is not None:
+            rows += [(name, i, line) for i, line in enumerate(text.split("\n"), 1)]
+    return rows
+
+
 def change_lines(cwd, fixed_point):
     """Every line the change since the merge base of fixed_point and HEAD adds: in its commits, in the working tree
     against HEAD, and in untracked files."""
     root = toplevel(cwd)
     base = merge_base(root, fixed_point, "HEAD")
-    rows = added_lines(root, base, "HEAD") + added_lines(root, "HEAD")
-    for path in filter(None, git(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0")):
-        name = path.decode("utf-8", "replace")
-        full = os.path.join(root, name)
-        if not os.path.isfile(full):
-            continue
-        try:
-            with open(full, "rb") as f:
-                data = f.read()
-        except OSError:
-            continue
-        if b"\0" in data:
-            continue
-        rows += [(name, i, text) for i, text in enumerate(data.decode("utf-8", "replace").split("\n"), 1)]
-    return root, rows
+    return root, added_lines(root, base, "HEAD") + added_lines(root, "HEAD") + untracked_lines(root)
 
 
 def blobs(cwd, rev, paths):
@@ -479,15 +491,21 @@ def record(cwd, fixed_point):
 
 def uncovered(cwd, base, head):
     """(path, line, text) of each comment line added between the merge base of base and head, and head, with no
-    record, and how many added comment lines there were."""
+    record, and how many added comment lines there were; head None reads the working tree in its place."""
     root = toplevel(cwd)
-    head_commit = commit_of(root, head)
-    rows = added_lines(root, merge_base(root, base, head), head_commit)
+    if head is None:
+        rows = added_lines(root, merge_base(root, base, "HEAD")) + untracked_lines(root)
+    else:
+        head_commit = commit_of(root, head)
+        rows = added_lines(root, merge_base(root, base, head), head_commit)
     by_path = {}
     for path, number, text in rows:
         if not SKIPPED.search(path):
             by_path.setdefault(path, set()).add(number)
-    texts = blobs(root, head_commit, sorted(by_path))
+    if head is None:
+        texts = {p: t for p in sorted(by_path) if (t := read_text(root, p)) is not None}
+    else:
+        texts = blobs(root, head_commit, sorted(by_path))
     comments = []
     for path in sorted(texts):
         lines = comment_lines(path, texts[path]) or {}
@@ -506,11 +524,12 @@ def main(argv):
             print(f"recorded {count} added lines since {argv[1]} in {path}")
             return 0
         if len(argv) == 3 and argv[0] == "check":
-            missing, total = uncovered(os.getcwd(), argv[1], argv[2])
+            missing, total = uncovered(os.getcwd(), argv[1], None if argv[2] == "--worktree" else argv[2])
             for path, number, text in missing:
                 print(f"{path}:{number}: {text}")
             print(f"dk-comment-review: {len(missing)} of {total} added comment lines since the merge base of "
-                  f"{argv[1]} and {argv[2]} have no record", file=sys.stderr)
+                  f"{argv[1]} and {'HEAD, in the working tree' if argv[2] == '--worktree' else argv[2]} have no "
+                  "record", file=sys.stderr)
             return 1 if missing else 0
     except Error as e:
         print(f"dk-comment-review: {e}", file=sys.stderr)

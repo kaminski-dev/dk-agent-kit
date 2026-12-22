@@ -1708,12 +1708,16 @@ COMMENT_DENIAL = "no comment reviewer has read"
 REMOTE_URL = LazyPattern(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/[^/]+?(?:\.git)?/*$", re.I)
 
 
-def comment_review_finding(path, refs, switches):
+def comment_review_finding(path, refs, switches, commits=()):
     """The deny for a PR opened in the directory `path` with `refs` (pr_refs) whose commits add a comment line no
     comment reviewer read, by `dk-comment-review check` from the merge base with the base to the head, or None. None
     as well for a PR whose head is pre-main or that is a batch PR, a repo the gh user does not own or that the guard
     cannot classify, a checkout, head or base it cannot resolve, and any error of its own, a slow check included: a
-    bug here never keeps a PR from opening."""
+    bug here never keeps a PR from opening.
+
+    `commits` holds the directories of the `git commit`s earlier in the call. When one may be in the PR's checkout,
+    its lines reach the head only after this check, so the check reads what it may take: the working tree since the
+    merge base (`check --worktree`)."""
     try:
         root = pr_checkout(path, refs, switches)
         head = root and (refs.get("head", "").rpartition(":")[2] or current_branch(root))
@@ -1722,11 +1726,12 @@ def comment_review_finding(path, refs, switches):
         base = refs.get("base") or local_base(root)
         fixed = next((git_read(root, "merge-base", ref, "HEAD") for ref in (f"origin/{base}", base)
                       if git_read(root, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
+        worktree = any(same_checkout(commit, root) is not False for commit in commits)
         if not fixed:
             return None
         import subprocess
-        out = subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "check", fixed, "HEAD"], cwd=root,
-                             capture_output=True, text=True, timeout=COMMENT_CHECK_SECONDS)
+        out = subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "check", fixed, "--worktree" if worktree else "HEAD"],
+                             cwd=root, capture_output=True, text=True, timeout=COMMENT_CHECK_SECONDS)
         rows = [m for m in map(UNCOVERED.match, out.stdout.splitlines()) if m]
         if out.returncode != 1 or not rows:  # 2, or a crash's 1 with no row, is the check failing: it passes
             return None
@@ -1737,7 +1742,7 @@ def comment_review_finding(path, refs, switches):
     return ("deny", f"This PR adds {len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}: "
             f"{shown}{more}. Start a `dk:comment-reviewer` subagent now, with this prompt as written:\n\n"
             f"Axis: Comments, ids CM.\nFixed point: {fixed}. Diff: `cd {shlex.quote(root)} && git diff "
-            f"{fixed}...HEAD`.\n\nIt records the lines it reads as its last step, so this call passes once it is "
+            f"{fixed}{'' if worktree else '...HEAD'}`.\n\nIt records the lines it reads as its last step, so this call passes once it is "
             "done. Answer each finding it reports as dk:code-review's step 5 does: fix it in a commit on this branch, "
             "or keep the comment with your reason. Deleting a comment needs no second review; a fix that adds or "
             "rewords a comment line gets its own reviewer call. Then run this call again, in this same turn: the "
@@ -1829,30 +1834,46 @@ def pr_open_refs(words, fill):
     return refs
 
 
+def git_commit_dir(words, path):
+    """The directory a `git commit` runs in, given its words and the directory the segment runs in; False for
+    another command."""
+    if os.path.basename(words[0]) != "git":
+        return False
+    args, path = git_subcommand(words, path)
+    return path if args[:1] == ["commit"] else False
+
+
 def comment_review_words(segs, cwd):
-    """comment_review_finding for each call in the command that opens a PR, in the directory it runs in."""
-    walk, switches = Walk(cwd), []
+    """comment_review_finding for each call in the command that opens a PR, in the directory it runs in, after the
+    call's switches and commits before it."""
+    walk, switches, commits = Walk(cwd), [], []
     for seg in segs:
         words = walk.follow(seg)
         if not words or os.path.basename(words[0]) not in ("git", "gh"):
             continue
         path = walk.path(seg)
         switches += filter(None, [switch_of(seg, words, path)])
+        if (commit := git_commit_dir(words, path)) is not False:
+            commits.append(commit)
         refs = pr_open_refs(words, lambda value: walk.resolve(value, seg)[0])
-        if refs is not None and (finding := comment_review_finding(path, refs, SwitchesBefore(seg.step, switches))):
+        if refs is not None and (finding := comment_review_finding(
+                path, refs, SwitchesBefore(seg.step, switches), commits)):
             return [finding]
     return []
 
 
 def check_comment_review(cmd, cwd):
-    """comment_review_words for a command the splitter cannot read, each switch in the raw text before a call
-    counting as one that may run."""
-    switches = []
+    """comment_review_words for a command the splitter cannot read, each switch and commit in the raw text before a
+    call counting as one that may run."""
+    switches, commits = [], []
     for _, words, path in sorted([*raw_invocations(cmd, cwd, "git"), *raw_invocations(cmd, cwd, "gh")],
                                  key=lambda row: row[0]):
         switches += filter(None, [switch_of(None, words, path)])
+        if (commit := git_commit_dir(words, path)) is not False:
+            commits.append(commit)
         refs = pr_open_refs(words, lambda value: value)
-        if refs is not None and (finding := comment_review_finding(path, refs, SwitchesBefore(None, switches))):
+        if refs is not None and (finding := comment_review_finding(
+                path, refs, SwitchesBefore(None, switches), commits)):
             return [finding]
     return []
 
