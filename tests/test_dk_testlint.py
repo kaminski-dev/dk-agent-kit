@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Runs dk-testlint on throwaway git repos: each rule on the lines a change adds and on the same lines at the base,
 what it leaves alone, the repo's own boundaries, and its exit codes. Every fixture line is written for this test."""
+import atexit
 import importlib.machinery
 import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-testlint"
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
+tempfile.tempdir = tempfile.mkdtemp(prefix="dk-testlint-test-")
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 failures = []
 
 
@@ -283,9 +287,13 @@ def load(path):
 command, tier = load(CMD), load(TIER)
 mine, tiers = command.is_test_file, tier.is_test_file
 TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json",
-         "a/testdata/book.json", "web/list.snap"]
+         "a/testdata/book.json", "web/list.snap",
+         "src/test/java/shop/Fakes.java", "core/src/test/resources/book.json", "it/ShelfTest.java", "it/ShelfTests.java",
+         "it/ShelfIT.java", "it/ShelfTest.kt", "it/ShelfTest.scala"]
 OTHERS = ["web/latest.ts", "web/contest.ts", "web/test.ts", "web/a.test.snap.ts", "web/a.tests.ts", "test/a.ts",
-          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests", "testdata"]
+          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests", "testdata",
+          "src/main/java/shop/Contest.java", "src/main/java/shop/Audit.java", "test/java/shop/Shelf.java",
+          "mysrc/test/Shelf.java", "src/testing/Shelf.java", "web/ShelfTest.ts"]
 apart = [path for path in TESTS + OTHERS if mine(path) != tiers(path)]
 check("the test files are those `tier` counts", not apart, apart)
 check("and the paths compared hold both kinds", all(map(mine, TESTS)) and not any(map(mine, OTHERS)),

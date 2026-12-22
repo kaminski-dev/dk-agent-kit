@@ -44,10 +44,16 @@ Each vendored or ported file, the commit it was taken from, and whether it was c
 | skills/ordering-check/tla-toolchain | pstack/skills/statechart/scripts/statechart | adapted |
 | skills/retro correct step, rule-to-check table | pstack/skills/correct | adapted |
 | agents/reviewer Empty Test, Defensive Interior, Swallowed Error (moved from code-review, #174) | pstack/skills/principle-test-behavior-not-implementation, pstack/skills/principle-boundary-discipline, pstack/skills/principle-fix-root-causes | adapted |
-| skills/verify Performance claim row | pstack/skills/benchmark-checklist, pstack/skills/principle-explain-the-number | adapted |
+| skills/verify/performance.md | pstack/skills/benchmark-checklist, pstack/skills/principle-explain-the-number | adapted |
 | skills/pr diagram rules | pstack/skills/statechart, pstack/skills/ketchup | adapted |
 | skills/verify-doc-check | pstack/skills/maintain-verification-skill | adapted |
 | agents/comment-reviewer | pstack/agents/comment-sicko.md | adapted |
+
+## cursor/plugins pstack (MIT) @ 2f87c85
+
+| dk file | Upstream path | Changes |
+|---|---|---|
+| skills/unslop | pstack/skills/unslop | adapted |
 
 ## humanlayer/humanlayer (Apache-2.0) @ 99abe67..legacy
 

@@ -3,12 +3,14 @@
 
 `gh` and `docker` are stub scripts first on PATH: each answers from a canned
 file in the stub directory, or fails when there is none, so no case reaches
-GitHub or a Docker daemon. The checks read the hook's stdout, which Claude
+GitHub or a Docker daemon. HOME is a temporary one that holds what bootstrap.sh
+writes, so this machine's own setup reaches no case. The checks read the hook's stdout, which Claude
 Code adds to the session's context.
 """
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -22,6 +24,9 @@ with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
 OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
+BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
+with open(os.path.join(HERE, "..", "..", "settings", "user.fragment.json")) as f:
+    FRAGMENT = json.load(f)
 
 STUB = """#!/bin/sh
 dir=$(dirname "$0")
@@ -55,6 +60,10 @@ def make_stubs(root, name, answers=None):
         suffix = "sleep" if args.endswith(" sleep") else "out"
         with open(os.path.join(path, f"{tool}.{args.removesuffix(' sleep')}.{suffix}"), "w") as f:
             f.write(out)
+    zsh = os.path.join(path, "zsh")  # bootstrap.sh asks it for the alias names; a CI machine may have none
+    with open(zsh, "w") as f:
+        f.write("#!/bin/sh\necho dk-alias:g\n")
+    os.chmod(zsh, 0o755)
     return path
 
 
@@ -79,6 +88,20 @@ def make_repo(root, name, branch="main"):
     return path
 
 
+def make_home(root, name, settings=FRAGMENT, aliases=True):
+    """A HOME for the hook, set up as bootstrap.sh leaves it unless told otherwise; settings None writes no file."""
+    home = os.path.join(root, name + "-home")
+    os.makedirs(os.path.join(home, ".claude"))
+    os.makedirs(os.path.join(home, ".config", "dk-agent-kit"))
+    if settings is not None:
+        with open(os.path.join(home, ".claude", "settings.json"), "w") as f:
+            f.write(settings if isinstance(settings, str) else json.dumps(settings))
+    if aliases:
+        with open(os.path.join(home, ".config", "dk-agent-kit", "zsh-aliases"), "w") as f:
+            f.write("# names\ng\n")
+    return home
+
+
 def within_a_budget(attempt):
     for budget in BUDGETS:
         if attempt(budget):
@@ -86,12 +109,17 @@ def within_a_budget(attempt):
     raise AssertionError(f"git never answered the hook inside {BUDGETS[-1]} s")
 
 
-def run(cwd, stubs, raw=None, env=None, timeout=None):
+def run(cwd, stubs, raw=None, env=None, timeout=None, hook=HOOK):
+    """The hook's exit code and output, in zsh and with a HOME that lacks nothing unless env names another."""
+    env = dict(env or {})
+    if "HOME" not in env:
+        env["HOME"] = os.path.join(os.path.dirname(stubs), "current-home")
+        if not os.path.isdir(env["HOME"]):
+            make_home(os.path.dirname(stubs), "current")
     payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "SessionStart", "source": "startup"}
-    out = subprocess.run([sys.executable, "-I", HOOK], input=raw if raw is not None else json.dumps(payload),
+    out = subprocess.run([sys.executable, "-I", hook], input=raw if raw is not None else json.dumps(payload),
                          capture_output=True, text=True, timeout=timeout,
-                         env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"],
-                              **(env or {})})
+                         env={"PATH": stubs + os.pathsep + os.environ["PATH"], "SHELL": "/bin/zsh", **env})
     return out.returncode, out.stdout, out.stderr
 
 
@@ -413,6 +441,161 @@ def case_a_run_record_it_cannot_read_is_named(root):
     code, out, err = run(repo, make_stubs(root, "locked"), env=env)
     assert code == 0 and err == "" and out.startswith("locked · main"), (out, err)
     assert "monthly runs: cannot read the run record; dk-runs says why" in out.splitlines(), out
+
+
+def setup_line(out):
+    return next((line for line in out.splitlines() if line.startswith("dk-agent-kit setup behind")), None)
+
+
+def case_missing_alias_list_is_named(root):
+    repo = make_repo(root, "no-aliases")
+    home = make_home(root, "no-aliases", aliases=False)
+    stubs = make_stubs(root, "no-aliases")
+    code, out, err = run(repo, stubs, env={"HOME": home})
+    assert code == 0 and err == "", (code, err)
+    assert setup_line(out) == "dk-agent-kit setup behind, run its ./bootstrap.sh: zsh alias list", out
+    _, out, _ = run(repo, stubs, env={"HOME": home, "SHELL": "/bin/bash"})
+    assert out.startswith("no-aliases · main") and setup_line(out) is None, out
+    # with no zsh on PATH bootstrap.sh writes no list, so the line would never go away
+    os.unlink(os.path.join(stubs, "zsh"))
+    os.symlink(shutil.which("git"), os.path.join(stubs, "git"))
+    _, out, _ = run(repo, stubs, env={"HOME": home, "PATH": stubs})
+    assert out.startswith("no-aliases · main") and setup_line(out) is None, out
+
+
+def without(*path):
+    """The fragment without one key, or without one entry of an array."""
+    settings = json.loads(json.dumps(FRAGMENT))
+    node = settings
+    for key in path[:-1]:
+        node = node[key]
+    if isinstance(node, list):
+        node.remove(path[-1])
+    else:
+        del node[path[-1]]
+    return settings
+
+
+def case_settings_behind_the_fragment_are_named(root):
+    repo = make_repo(root, "behind")
+    keys = list(FRAGMENT)
+    everything = f"{', '.join(keys[:3])} and {len(keys) - 3} more"
+    for n, (settings, named) in enumerate((
+            (without("permissions", "allow", "Bash(dk-comment-review *)"), "permissions.allow Bash(dk-comment-review *)"),
+            (without("attribution"), "attribution"),
+            (without("attribution", "pr"), "attribution.pr"),
+            # bootstrap.sh lets a scalar of the fragment win over the settings' own
+            ({**FRAGMENT, "attribution": {"pr": "By hand"}}, "attribution.pr"),
+            ({}, everything),
+            (None, everything))):
+        home = make_home(root, f"behind-{n}", settings)
+        code, out, err = run(repo, make_stubs(root, f"behind-{n}"), env={"HOME": home})
+        assert code == 0 and err == "", (code, err)
+        assert setup_line(out) == f"dk-agent-kit setup behind, run its ./bootstrap.sh: {named}", (named, out)
+
+
+def case_setup_line_fits_and_keeps_its_count(root):
+    """Long rules are cut one by one, so the count behind the third survives the baseline's line limit."""
+    repo = make_repo(root, "long-rules")
+    settings = without("autoMode", "hard_deny", FRAGMENT["autoMode"]["hard_deny"][1])
+    settings["autoMode"]["allow"] = []
+    settings["permissions"]["ask"] = []
+    lost = 1 + len(FRAGMENT["autoMode"]["allow"]) + len(FRAGMENT["permissions"]["ask"])
+    home = make_home(root, "long-rules", settings, aliases=False)
+    _, out, _ = run(repo, make_stubs(root, "long-rules"), env={"HOME": home})
+    line = setup_line(out)
+    assert line and "zsh alias list, permissions.ask Bash(git clean *)" in line, out
+    assert len(line) <= 200 and line.endswith(f" and {lost + 1 - 3} more"), (lost, line)
+    settings = without("autoMode", "hard_deny", FRAGMENT["autoMode"]["hard_deny"][1])
+    settings["autoMode"].pop("allow")
+    settings["autoMode"]["hard_deny"] = []
+    home = make_home(root, "long-prose", settings)
+    _, out, _ = run(repo, make_stubs(root, "long-prose"), env={"HOME": home})
+    line = setup_line(out)
+    assert line and len(line) <= 200 and "autoMode.hard_deny Never run docker" in line, out
+    assert line.endswith(f" and {1 + len(FRAGMENT['autoMode']['hard_deny']) - 3} more"), out
+
+
+def case_setup_line_survives_a_full_baseline(root):
+    repo = make_repo(root, "packed", "feat/9-packed")
+    add_worktrees(repo, 6)
+    os.makedirs(os.path.join(repo, "docs", "agents"))
+    with open(os.path.join(repo, "docs", "agents", "verify.md"), "w") as f:
+        f.write("x\n")
+    for i in range(40):
+        with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
+            f.write("x\n")
+    stubs = make_stubs(root, "packed", {
+        "gh pr-list": json.dumps([{"number": 3, "title": "Full", "url": "https://x/pull/3"}]),
+        "gh issue-view": json.dumps({"number": 9, "title": "Full", "state": "OPEN", "labels": []}),
+        "gh issue-list": awaiting(),
+        "docker ps": "".join(f"dk-pg-packed-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
+    })
+    _, out, _ = run(repo, stubs, env={"HOME": make_home(root, "packed", {}, aliases=False)})
+    assert len(out.splitlines()) == 15 and setup_line(out), out
+    assert OVERDUE in out and "monthly runs due" in out and "dk-pg #9: … 17 more" in out, out
+
+
+def case_plugin_outside_a_kit_checkout_skips_the_setup_line(root):
+    """A copy where Claude Code caches an installed plugin: no settings/ or bootstrap.sh three levels up."""
+    repo = make_repo(root, "cached")
+    scripts = os.path.join(root, "cache", "dk-agent-kit", "dk-guard", "004ec708e037", "scripts")
+    os.makedirs(scripts)
+    hook = shutil.copy(HOOK, scripts)
+    code, out, err = run(repo, make_stubs(root, "cached"), hook=hook,
+                         env={"HOME": make_home(root, "cached", {}, aliases=False)})
+    assert (code, out, err) == (0, "cached · main · primary checkout\nuncommitted: none\n", ""), (code, out, err)
+
+
+def case_settings_that_are_not_json_skip_the_setup_line(root):
+    repo = make_repo(root, "broken")
+    for n, settings in enumerate(('{"env": ', "")):
+        home = make_home(root, f"broken-{n}", settings, aliases=False)
+        code, out, err = run(repo, make_stubs(root, f"broken-{n}"), env={"HOME": home})
+        assert (code, out, err) == (0, "broken · main · primary checkout\nuncommitted: none\n", ""), (code, out, err)
+
+
+def case_setup_line_agrees_with_bootstrap(root):
+    """The line shows before a real `bootstrap.sh --apply` and is gone after it, private overlay included."""
+    repo = make_repo(root, "agreed")
+    overlay = {"env": {"BASH_MAX_TIMEOUT_MS": "3600000"}, "autoMode": {"environment": ["a client's line"]}}
+    for n, (settings, private) in enumerate((
+            (None, None),
+            ({"model": "opus", "permissions": {"allow": ["Bash(npm test)", "Bash(git push)"]}}, None),
+            ({**FRAGMENT, "attribution": None, "env": {"BASH_MAX_TIMEOUT_MS": "1"}}, overlay))):
+        home = make_home(root, f"agreed-{n}", settings, aliases=False)
+        if private:
+            with open(os.path.join(home, ".config", "dk-agent-kit", "private.json"), "w") as f:
+                json.dump(private, f)
+        stubs = make_stubs(root, f"agreed-{n}")
+        with open(os.path.join(stubs, "claude"), "w") as f:
+            f.write("#!/bin/sh\n[ \"$1\" = mcp ] && echo 'No MCP server named \"playwright\"' && exit 1\nexit 0\n")
+        os.chmod(os.path.join(stubs, "claude"), 0o755)
+        env = {"HOME": home}
+        _, out, _ = run(repo, stubs, env=env)
+        assert "zsh alias list" in (setup_line(out) or ""), (n, out)
+        done = subprocess.run([BOOTSTRAP, "--apply"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              env={"PATH": stubs + os.pathsep + os.environ["PATH"], **env})
+        assert done.returncode == 0, done
+        _, out, _ = run(repo, stubs, env=env)
+        assert out == "agreed · main · primary checkout\nuncommitted: none\n", (n, out)
+
+
+def case_setup_line_reads_the_paths_bootstrap_writes(root):
+    """CLAUDE_SETTINGS and DK_PRIVATE_SETTINGS move the files for bootstrap.sh, CLAUDE_CONFIG_DIR does not."""
+    repo = make_repo(root, "moved")
+    stubs = make_stubs(root, "moved")
+    behind, current = make_home(root, "moved-behind", without("attribution")), make_home(root, "moved-current")
+    moved = {"CLAUDE_SETTINGS": os.path.join(current, ".claude", "settings.json")}
+    _, out, _ = run(repo, stubs, env={"HOME": behind, **moved})
+    assert out.startswith("moved · main") and setup_line(out) is None, out
+    _, out, _ = run(repo, stubs, env={"HOME": behind, "CLAUDE_CONFIG_DIR": os.path.join(current, ".claude")})
+    assert (setup_line(out) or "").endswith(": attribution"), out
+    private = os.path.join(root, "moved-private.json")
+    with open(private, "w") as f:
+        json.dump({"attribution": {"pr": "Mine"}}, f)
+    _, out, _ = run(repo, stubs, env={"HOME": current, "DK_PRIVATE_SETTINGS": private})
+    assert (setup_line(out) or "").endswith(": attribution.pr"), out
 
 
 def case_unexpected_payload_is_silent(root):

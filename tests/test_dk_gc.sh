@@ -7,6 +7,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 dkgc="$root/plugins/dk-guard/bin/dk-gc"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+command -v lsof >/dev/null || fail "this test needs lsof, which dk-gc asks for the processes in a worktree"
 
 tmp=$(mktemp -d)  # alone, so a failed mktemp stops the run: `cd ""` stays put, and the trap would remove the repo
 tmp=$(cd "$tmp" && pwd -P)
@@ -225,6 +226,11 @@ printf '%s\t%s\t%s\t%s\n' c1 dk-pg-app-1 "$app" 1 c3 dk-pg-app-3 "$app" 3 c9 dk-
 echo '{"state":"CLOSED"}' >"$fx/acme_app/issue-1.json"
 echo '{"state":"OPEN"}' >"$fx/acme_app/issue-3.json"
 
+# Drafts for another owner's repo, in the workspace as dk:issue-flow puts them (#276): no line, and the files stay.
+mkdir -p "$ws/drafts/acme-app" "$ws/drafts/acme-other"
+echo reply >"$ws/drafts/acme-app/1-done.md"
+echo reply >"$ws/drafts/acme-other/reply.md"
+
 state() {
   git -C "$app" worktree list --porcelain
   git -C "$ws/notes" worktree list --porcelain
@@ -279,6 +285,7 @@ lacks "$out" "dk-pg-app-3"
 has "$out" "keep database dk-pg-gone-9 (issue #9; no GitHub checkout at $tmp/gone)"
 [[ "$(grep -c '^app ' <<<"$out")" == 1 ]] || fail "repo app listed in more than one group"
 lacks "$out" "notes"
+lacks "$out" "drafts"
 has "$out" "other (acme/other)"$'\n'"  branches skipped: gh could not list its PRs"
 lacks "$out" "other-1"
 lacks "$out" "origin/main"
@@ -363,6 +370,7 @@ for kept in app-pre-main:pre-main app-2:feat/2-dirty app-3:feat/3-open app-4:fea
   [[ -d "$ws/${kept%%:*}" ]] || fail "worktree ${kept%%:*} removed"
   git -C "$app" rev-parse -q --verify "refs/heads/${kept#*:}" >/dev/null || fail "branch ${kept#*:} removed"
 done
+[[ "$(cat "$ws/drafts/acme-app/1-done.md" "$ws/drafts/acme-other/reply.md")" == $'reply\nreply' ]] || fail "a draft lost"
 [[ "$(cat "$ws/app-2/notes.txt")" == wip ]] || fail "uncommitted file in app-2 lost"
 [[ "$(cat "$ws/app-17/docs/plan.md")" == 'only copy' ]] || fail "ignored docs/plan.md in app-17 lost"
 [[ "$(cat "$ws/app-24/plugins/dk/evals/results/run.json")" == '{"pass":true}' ]] || fail "eval record in app-24 lost"

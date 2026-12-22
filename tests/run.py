@@ -50,22 +50,34 @@ def skill(name, *reads):
 
 CHECKS = [
     # Its process cases run the command hooks.json names.
-    Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", "tests/hooks/guard_bash_cases.json",
-                                             HOOKS_JSON], fast=True),
+    Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py",
+                                             HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON],
+          fast=True),
     # It starts the guard as the hook does and counts what the start costs (#197).
-    Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py"], fast=True),
+    Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py"],
+          fast=True),
+    # It breaks the lint of outgoing texts on purpose, in copies of the scripts (#274).
+    Check("tests/hooks/test_outgoing_text.py", [HOOKS + "outgoing-text.py", HOOKS + "unslop.py", HOOKS + "guard-bash.py",
+                                                HOOKS + "guard-bash-cached.py", HOOKS + "pr-attribution.py"]),
     Check("tests/hooks/test_hook_start.py", [HOOKS_JSON, HOOKS + "find-python.sh", HOOKS + "guard-bash-cached.py"]),
+    # It runs the extract and the replay of past texts on synthetic transcripts (#272).
+    Check("tests/hooks/test_replay_unslop.py", ["tests/hooks/extract_texts.py", "tests/hooks/replay_history.py",
+                                                HOOKS + "guard-bash.py", HOOKS + "pr-attribution.py", HOOKS + "unslop.py",
+                                                HOOKS + "outgoing-text.py"]),
     # It loads the guard, and runs dk-gate.
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
-    Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py"], fast=True),
-    # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227).
+    Check("tests/hooks/test_draft_lint.py", [HOOKS + "draft-lint.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py",
+                                             HOOKS + "guard-bash.py", HOOKS_JSON]),
+    Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py", HOOKS + "draft-lint.py"], fast=True),
+    # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227), and bootstrap.sh, whose
+    # merge of the settings fragment the setup line repeats (#282).
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
-                                                   AWAITING, BIN + "dk-runs"]),
+                                                   AWAITING, BIN + "dk-runs", "bootstrap.sh", "settings/*"]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
-    Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON],
-          fast=True),
+    Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
+                                                 HOOKS + "outgoing-text.py", HOOKS + "unslop.py"], fast=True),
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
     skill("batch-pr"),
@@ -79,11 +91,15 @@ CHECKS = [
     skill("ordering-check", "README.md", "THIRD_PARTY/*"),
     skill("post-deploy-check", HOOKS + "session-baseline.py", SKILLS + "issue-flow/after-merge.md"),
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
+    skill("research"),
     skill("retro"),
     skill("setup"),
     skill("suite-score"),
+    skill("to-spec"),
+    skill("to-tickets"),
     skill("triage"),
     skill("verify"),
+    skill("unslop"),
     skill("verify-doc-check", BIN + "dk-runs"),
     # It also reads every SKILL.md's disable-model-invocation line, and grades briefs on those of the skills
     # below; another skill that changes that line alone runs it in CI only.
@@ -95,7 +111,8 @@ CHECKS = [
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md",
                                  HOOKS + "guard-bash.py"]),
     # It imports tier for what a test file is.
-    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier"]),
+    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier",
+                                        "tests/fixtures/suite_score/*"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
     Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
@@ -103,6 +120,9 @@ CHECKS = [
     Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait", HOOKS + "comment-review.py",
                                     BIN + "dk-comment-review"]),
     Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
+    # review-notes reads the remotes and a fork's parent through repo-owner.
+    Check("tests/test_review_notes.py", [SKILLS + "code-review/review-notes", SKILLS + "issue-flow/repo-owner",
+                                         "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
     Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"], fast=True),
@@ -114,6 +134,7 @@ CHECKS = [
     Check("tests/test_dk_comment_review.py", [HOOKS + "comment-review.py", BIN + "dk-comment-review"]),
     # It compares the command's test-file definition with tier's.
     Check("tests/test_dk_testlint.py", [BIN + "dk-testlint", SKILLS + "code-review/tier", "README.md"]),
+    Check("tests/test_dk_unslop.py", [HOOKS + "unslop.py", BIN + "dk-unslop"]),
     Check("tests/test_tla_toolchain.sh", [SKILLS + "ordering-check/tla-toolchain"]),
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
                                             SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
@@ -126,7 +147,7 @@ CHECKS = [
 ]
 
 # Paths no check reads; they still run the always-on set.
-UNCHECKED = ["tests/hooks/replay_history.py", "CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md",
+UNCHECKED = ["CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md",
              "docs/agents/workflow.md"]
 
 

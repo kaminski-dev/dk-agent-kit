@@ -29,13 +29,43 @@ Read = namedtuple("Read", "repo where ask_parent")
 
 
 def run(*args):
-    r = subprocess.run(args, capture_output=True, text=True)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True)
+    except FileNotFoundError:
+        return 127, "", f"{args[0]} is not installed"
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 
 def slug_of(url):
     m = re.match(r"^(?:https://|ssh://)?(?:[^@/]+@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", url)
     return m.group(1) if m else None
+
+
+def remote_slug(remote):
+    """The (owner/repo, URL) of a remote's first URL, the first part None when it is no GitHub repo; None when the
+    checkout has no such remote."""
+    code, urls, err = run("git", "config", "--get-all", f"remote.{remote}.url")
+    if code == 1:
+        return None
+    if code:
+        die(f"git config failed: {err}")
+    url = urls.split("\n")[0]
+    slug = slug_of(url)
+    if not slug:
+        url = run("git", "remote", "get-url", remote)[1]
+        slug = slug_of(url)
+    return slug, url
+
+
+def parent_of(slug):
+    """The owner/repo a fork was made from, as GitHub gives it; None for a repo that is no fork."""
+    code, out, err = run("gh", "api", f"repos/{slug}")
+    if code:
+        die(f"gh api repos/{slug} failed: {err}")
+    try:
+        return (json.loads(out).get("parent") or {}).get("full_name")
+    except (ValueError, AttributeError):
+        die(f"gh api repos/{slug} gave no JSON object")
 
 
 def main(argv):
@@ -50,16 +80,12 @@ def main(argv):
         read.append(Read(argv[0], "named", True))
     else:
         for remote in ("origin", "upstream"):
-            code, urls, _ = run("git", "config", "--get-all", f"remote.{remote}.url")
-            url = urls.split("\n")[0]
-            if code:
+            found = remote_slug(remote)
+            if not found:
                 if remote == "origin":
                     die("no origin remote in this checkout; name the repo: repo-owner <owner>/<repo>")
                 continue
-            slug = slug_of(url)
-            if not slug:
-                url = run("git", "remote", "get-url", remote)[1]
-                slug = slug_of(url)
+            slug, url = found
             if not slug:
                 die(f"{remote} is not a GitHub repo: {url}")
             read.append(Read(slug, f"the {remote} remote", remote == "origin"))
@@ -75,10 +101,7 @@ def main(argv):
                 return
             seen.append(repo)
             if ask and repo == slug:
-                code, out, err = run("gh", "api", f"repos/{slug}")
-                if code:
-                    die(f"gh api repos/{slug} failed: {err}")
-                parent = (json.loads(out).get("parent") or {}).get("full_name")
+                parent = parent_of(slug)
                 if parent:
                     repos.append((parent, f"the repo {slug} is forked from"))
     print(f"own: {login} owns {', '.join(seen)}")

@@ -44,6 +44,10 @@ if not re.search(r"`dk:issue-flow`'s \*\*Ownership\.\*\*[^.]*draft", pr_skill):
     errors.append("skills/pr: must say that, where `dk:issue-flow`'s **Ownership.** finds the repo not the "
                   "maintainer's own, the body goes to the maintainer as a draft")
 
+# #270: the title and body are unslopped before they are shown or posted.
+if not re.search(r"Skill tool with `dk:unslop` on title and body before", pr_skill):
+    errors.append("skills/pr: must call `dk:unslop` on the title and body before they are shown or posted")
+
 # The body follows the tier, and states it, so the maintainer sees which path ran (#173).
 template = re.search(r"```markdown\n.*?\n```", pr_skill, re.S)
 if not re.search(r"^\*\*Tier:\*\* ", template.group(0) if template else "", re.M):
@@ -79,8 +83,8 @@ for what, pattern in (
 if not re.search(r"^- \*\*Old rows:\*\* ", template.group(0) if template else "", re.M):
     errors.append("skills/pr: the template's Evidence does not carry the **Old rows:** line")
 for what, pattern in (
-    ("an **Old rows:** line whenever tier's line ends with the flag",
-     r"tier line ends with `old rows: <path>`[^\n]*`\*\*Old rows:\*\*` line"),
+    ("an **Old rows:** line whenever tier's line carries the flag",
+     r"tier line carries `old rows: <path>`[^\n]*`\*\*Old rows:\*\*` line"),
     ("what the line says in a repo with no history data", r"no history data and what that leaves unproven"),
     ("the batch PR, which needs none", r"batch PR[^.\n]*needs none"),
 ):

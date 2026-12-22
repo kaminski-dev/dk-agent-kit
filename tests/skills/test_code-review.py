@@ -74,13 +74,32 @@ if not re.search(r"new test file in an area whose suite `docs/agents/verify\.md`
 if not re.search(r"Comment wording is the Comments axis's", standards_brief):
     errors.append("agents/reviewer: the Standards brief must leave comment wording to the Comments axis (#172)")
 # The reviewer reads the standards sources and the comment policy itself, so the prompt stays short.
-if not re.search(r"`CODING_STANDARDS\.md`[^\n]*nearest to the changed files[^\n]*every doc it links or names", standards_brief):
-    errors.append("agents/reviewer: the Standards brief does not read `CODING_STANDARDS.md` (root and nearest to the "
-                  "changed files) and every doc it links or names")
-if not re.search(r"comment policy[^\n]*`AGENTS\.md` or `CODING_STANDARDS\.md`[^\n]*nearest to the changed files",
-                 comment_reviewer):
-    errors.append("agents/comment-reviewer: does not find the repo's comment policy itself (`AGENTS.md` or "
-                  "`CODING_STANDARDS.md`, root or nearest to the changed files)")
+# A repo names its standards file as it likes, so the agents look it up (#281).
+LOOKUP = (r"[Ll]ist the repo's root and the folders of the changed files[^\n]*standards file[^\n]*whatever its name"
+          r"[^\n]*or the one `AGENTS\.md` names")
+if not re.search(LOOKUP + r"[^\n]*every doc it links or names", standards_brief):
+    errors.append("agents/reviewer: the Standards brief does not list the repo's root and the changed files' folders for "
+                  "the standards file, whatever its name, or the one `AGENTS.md` names, and read every doc it links or names")
+if not re.search(r"comment policy[^\n]*`AGENTS\.md`[^\n]*standards file", comment_reviewer) \
+        or not re.search(LOOKUP, comment_reviewer):
+    errors.append("agents/comment-reviewer: does not find the repo's comment policy itself, in `AGENTS.md` or in the "
+                  "standards file it looks up as the Standards brief does")
+for name, text in (("reviewer", reviewer), ("comment-reviewer", comment_reviewer)):
+    if "CODING_STANDARDS.md" in text:
+        errors.append(f"agents/{name}: names `CODING_STANDARDS.md`, a file the repo may call otherwise (#281)")
+# The maintainer's private notes on what a repo's reviewers ask for reach Standards and Correctness (#281).
+notes_step = re.search(r"^\*\*Review notes\.\*\*.*$", review, re.M)
+if not notes_step or not re.search(r"`python3 -I <base directory>/review-notes`[^\n]*prints[^\n]*path", notes_step.group(0)):
+    errors.append("skills/code-review: step 2 does not run review-notes for the path of the repo's private notes")
+if not re.search(r"^Review notes: <", review, re.M) or not re.search(
+        r"the `Review notes` line from every call that runs neither Standards nor Correctness, and from every call when "
+        r"step 2 printed no path", review):
+    errors.append("skills/code-review: the prompt template does not carry the `Review notes` line for Standards and "
+                  "Correctness only, and only when the repo has a notes file")
+if not re.search(r"`Review notes`[^\n]*[Ee]ach line of (that|the) file is a documented standard[^\n]*cite[^\n]*file",
+                 section(reviewer, "The prompt")):
+    errors.append("agents/reviewer: does not treat the lines of the `Review notes` file as a documented standard, cited "
+                  "by file")
 if not re.search(r"PR-body evidence, screenshots[^.]*is no finding[^.]*`PR must carry: …`", spec_brief):
     errors.append("agents/reviewer: the Spec brief must put criteria that need a PR (PR-body evidence, screenshots, "
                   "a test seen red) in one closing `PR must carry: …` line, not in findings (#172: 328 such findings)")

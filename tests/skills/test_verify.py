@@ -24,14 +24,19 @@ perf = re.search(r"^\| Performance claim .*$", owe.group(0) if owe else "", re.M
 perf = perf.group(0) if perf else ""
 if not perf:
     errors.append("skills/verify: step 1's proof table has no Performance claim row")
+# Its proof is a file of its own, since few changes make a claim and the skill is at its word cap (#279).
+if perf and not re.search(r"\[performance\.md\]\(performance\.md\)[^|]*read before the first run", perf):
+    errors.append("skills/verify: step 1's Performance claim row does not send its reader to performance.md before the first run")
+claim = skills["verify"].parent / "performance.md"
+claim = claim.read_text() if claim.is_file() else ""
 for what, pattern in (
     ("the limiter", r"\blimiter\b"),
-    ("the decision rule written before the first run", r"decision rule.*before the first run"),
+    ("the decision rule written before the first run", r"decision rule\*\*, written before the first run"),
     ("both sides run tuned", r"\btuned\b"),
     ("errors counted", r"errors.*counted"),
     # CodeRabbit on #136 (#112): a faster run with wrong outputs must still fail the claim.
     ("an error threshold in the decision rule that rejects the claim", r"error threshold[^.]*rejects the claim"),
-    ("at least 5 alternating runs per side", r"at least 5 runs per side, alternating"),
+    ("at least 5 alternating runs per side", r"[Aa]t least 5 runs per side, alternating"),
     ("the range reported", r"median and range"),
     # CodeRabbit on #136 (#112): the threshold is judged on errors both sides report.
     ("each side's error count reported beside the threshold", r"median and range, with each side's error count"),
@@ -42,8 +47,8 @@ for what, pattern in (
     ("the inconclusive verdict when the spread is larger than the effect",
      r"spread larger than the effect.*\*\*inconclusive\*\*"),
 ):
-    if perf and not re.search(pattern, perf):
-        errors.append(f"skills/verify: step 1's Performance claim row does not name {what}")
+    if not re.search(pattern, claim):
+        errors.append(f"skills/verify: performance.md does not name {what}")
 
 # A fix with no correct test seam is proven by the control run (dk:diagnosing-bugs Phase 5), and a reader of dk:verify
 # alone must tell when that holds, or it reports the proof missing or writes the shallow test Phase 5 warns against (#151).
@@ -59,6 +64,11 @@ for what, pattern in (
     # Every worktree starts bare, so tests that need an install end the command before anything is undone (#252).
     ("where that run's install comes from", r"`<install>` the fresh-worktree setup from `workflow\.md`"),
     ("the test named in the red run's output", r"seen red once the `caught` list names it"),
+    # Undoing the whole fix at once hides a part no test notices (#279).
+    ("each part no test notices, which owes a test or the evidence's reason",
+     r"undoes each part of a caught fix on its own: each `not caught: <file>:<lines>` \(exit 1\) owes a test[^|]*"
+     r"or a line in the evidence that says why the part needs none"),
+    ("the per-part lines in the evidence file", r"per-part lines[^|]*go into `\$RUN/evidence\.md`"),
     ("a mutation by hand when the undone fix does not build", r"`does not build`[^|]*mutate the fix by hand"),
     ("what makes a seam too shallow, without dk:diagnosing-bugs loaded", r"[Nn]o correct seam[^|]*shallower than the bug"),
     ("the control run on the original scenario in the test's place",
@@ -131,8 +141,16 @@ for what, pattern in (
      r"and one caught mutation"),
     ("the Bug fix row as the place that says where the test goes",
      r"regression test seen red, then green, placed as the Bug fix row says"),
-    ("the rows a line that ends with tier's old-rows flag owes (#251)",
-     r"line ends with `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
+    ("the rows a line with tier's old-rows flag owes (#251)",
+     r"line carries `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
+    # One green run hides a test that fails now and then (#280).
+    ("the steady run a line with tier's timing flag owes, in every tier",
+     r"carries `timing: <test files>`, in any tier[^\n]*`python3 -I <base directory>/\.\./suite-score/suite-score steady <base> "
+     r"--test '<command>' --setup '<install>'`"),
+    ("the narrowest command that runs the flagged tests", r"`<command>` the narrowest that runs them"),
+    ("the steady run's last line, before the tests count as green",
+     r"count as green once its last line is `steady: 20 of 20 runs green`"),
+    ("the steady run's lines in the evidence file", r"first and last lines go into `\$RUN/evidence\.md`"),
     ("the other tiers owing the table in full", r"`standard` and `risky` tiers owe[^\n]*in full"),
 ):
     if not re.search(pattern, tier):

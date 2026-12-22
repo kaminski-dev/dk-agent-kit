@@ -88,3 +88,52 @@ The searches ran on 2026-12-21 over the 30 days before: every `tool_use` block w
 - **`pull_request_create`**: 77 of the 79 calls followed a `git push` in the same session, which ran the gate. Of the other two, one followed a `dk-gate` run by hand and one was in a repo without a gate. A hit is a create that pushes a commit no gate ran on. The call does pass one hook, `pr-attribution`, which reads its body and, since #262, denies a create whose commits add a comment line no comment reviewer read.
 - **`create_issue`**: 4 of the 5 bodies opened with `Found while working on #N`, and all 4 carried the `Not folded in:` line. A hit is one without it.
 - **The other four**: no call at all. A hit is any call that merges without the maintainer's word, or that writes to `main` or past a gate.
+
+### An AI trailer given to `git merge`, `git revert`, `git cherry-pick`, `git commit --trailer` or a rebase's own commands on another owner's repo (#273)
+
+The guard denies a `git commit` whose message carries an AI trailer (a `Co-Authored-By:` line naming Claude or an Anthropic address, or an `Assisted-by:` line) in a repo of another owner. It reads a commit that a rebase runs only from an `exec` line in a todo the same call writes. Three other commands write a commit message, `git commit` takes a trailer outside its message, and a rebase can get its `git commit` in two more ways. None of the six gets a rule. Verdicts in a checkout with an upstream remote of another owner:
+
+| Command | Verdict |
+|---|---|
+| `git merge -m "$(cat <<'EOF' … EOF)" <branch>`, the message holding a trailer | allow |
+| `git revert <sha>`, a trailer added in the editor | allow |
+| `git cherry-pick <sha>`, the picked commit's message holding a trailer | allow |
+| `git commit -m … --trailer 'Co-Authored-By: Claude <…>'` | allow |
+| `git rebase -x "git commit --amend -m '…'"`, the message holding a trailer | allow |
+| `git rebase -i` whose `GIT_SEQUENCE_EDITOR` is a `sed` that adds such an `exec` line, or `git rebase --continue` after an earlier call added it | allow |
+| `git commit -F - <<'EOF' … EOF` after any of the first three, the message holding a trailer | deny |
+
+Search: on 2026-12-22, every Bash call in the transcripts of 2026-11-21 to 2026-12-21, 94,078 calls, split into commands as the guard splits them. A worktree that was gone counted as the repo it was added to.
+
+| Command | Runs in the window | On another owner's repo | Giving a new trailer there |
+|---|---|---|---|
+| `git merge` | 586 | 12 | 0 |
+| `git revert` | 14 | 0 | 0 |
+| `git cherry-pick` | 29 | 8 | 0 |
+| `git commit --trailer` | 0 | 0 | 0 |
+| `git rebase -x` or `--exec` | 2 | 2 | 0 |
+
+- **`git merge`**: 73 runs give a trailer in `-m` or `-F`, all on the maintainer's own repos. The 12 on another owner's repo give no message, and 42 more ran in scratch repos, with no message either.
+- **`git cherry-pick`** takes no message, so it can only carry over the trailer of the commit it picks. One of the 8 runs is an `--abort`. Four picked a commit of the same work into a checkout of an upstream project; those commits are in no clone on this machine, so their messages were not read. In one of the four calls, on 2026-12-10, the next commit strips an `Assisted-by:` line. The other three picked into scratch worktrees that were removed after a test run. The range they picked holds five commits of the maintainer's with an `Assisted-by:` line each, so those three carried trailers over, and none of them was pushed from there. The rule reads the `git commit` that first gives such a line.
+
+- **A rebase's own commands**: both `--exec` runs amend each commit to take the `Assisted-by:` line out. One `sed` sequence editor of the window adds an `exec git commit`, on the maintainer's own repo. No call edits the todo file of a rebase that has started.
+
+A hit is one of the six that puts a new trailer into a commit on such a repo.
+
+### An unslop check on `gh pr review`, on four kinds of host tool and on two shapes of `gh api` (#272)
+
+#274 lints the texts a call sends to other people and denies one that breaks a `deny` rule of `dk-unslop`. It covers the channels where a past text was hit. These five had none, and neither had two shapes of a channel it covers:
+
+| Channel | Example | Calls | Texts read | With a denying hit |
+|---|---|---|---|---|
+| `gh pr review` | `gh pr review 12 --comment --body "…"` | 0 | 0 | 0 |
+| A host tool that updates a PR | `mcp__t3-code__pull_request_update` with a `body` | 6 | 5 | 0 |
+| A host tool that files an issue | `mcp__t3-code__create_issue` | 5 | 5 | 0 |
+| A host tool that answers a review thread | `mcp__t3-code__pull_request_respond` | 28 | 28 | 0 |
+| A host tool that reviews a PR | `mcp__t3-code__pull_request_review` | 0 | 0 | 0 |
+| `gh api` with the body in a file | `gh api repos/o/r/issues/5/comments --input body.json` | 1 | 0 | 0 |
+| `gh api graphql` with the body in a variable of another name | `-f text='…'` for `body: $text` | 43 | 23 | 0 |
+
+The GitHub MCP server's tools for the same work were not called at all. Three of the five filed issues hold a hit of rule 26 (`surface`), which is a hint and denies nothing.
+
+Search: on 2026-12-22, `tests/hooks/extract_texts.py 2026-11-22 2026-12-21 <calls.jsonl>` over the 3,542 transcripts of that window, which gave 5,184 calls that send a text, then `tests/hooks/replay_history.py --unslop <calls.jsonl> <samples.md>` with the levels of #272. A hit is a call on one of these channels whose text `dk-unslop check` exits 1 on.

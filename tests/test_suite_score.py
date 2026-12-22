@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs dk:suite-score's `suite-score` command against fixture repos: each outcome of a corpus run, the JSON it writes,
-the corpus it proposes from history, branch mode's exit codes, the test runners it reads, and that the caller's
+the corpus it proposes from history, branch mode's exit codes, how steady tests are over many runs, the test runners it reads, and that the caller's
 checkout, index, branches and worktrees are as they were after every run, a killed one included.
 
 The fixture suites run under Python's own unittest, so no check needs a package; the Go one skips without `go`.
@@ -8,6 +8,7 @@ The fixture suites run under Python's own unittest, so no check needs a package;
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -283,6 +284,133 @@ check("a branch that changes nothing but tests exits 2", out.returncode == 2 and
       out.stdout + out.stderr)
 check("a base that does not resolve exits 2", branch(base="nowhere").returncode == 2)
 
+# The Maven and Gradle layout: the test and its resource stay, the code goes (#277).
+java = repo({"src/main/java/shop/Tax.java": "class Tax { int rate = 21; }\n"})
+commit(java, "Tax a German order at 19", {
+    "src/main/java/shop/Tax.java": "class Tax { int rate = 19; }\n",
+    "src/test/java/shop/TaxTest.java": "class TaxTest { }\n", "src/test/resources/rate.txt": "19\n"})
+out = score(java, "branch", "HEAD^", "--test",
+            "test -e src/test/java/shop/TaxTest.java || exit 0; grep -qf src/test/resources/rate.txt "
+            "src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
+check("the tests under src/test/ stay when the change under src/main/ is undone",
+      out.returncode == 0 and "\ncaught: 1 failing" in out.stdout, out.stdout + out.stderr)
+
+# The per-part pass (#279): each hunk undone on its own. The two lines are close enough for `git diff` to show one hunk.
+BILL = "def total(prices):\n    return sum({0})\n\n\ndef rate(country):\n    return {1}\n"
+bill = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "",
+             "shop/bill.py": BILL.format("prices", "21")})
+KNOWN = ("p for p in prices if p", "{'de': 19}.get(country, 21)")
+
+
+def bill_test(*cases):
+    return "import unittest\nfrom shop import bill\n\n\nclass Bill(unittest.TestCase):\n" + "".join(cases)
+
+
+def parts(d, *args, test=UNITTEST):
+    """Branch mode against the last commit, with its lines about the parts: all after the whole change's outcome."""
+    out = score(d, "branch", "HEAD^", "--test", test, *args)
+    after = out.stdout.partition("\ncaught: ")[2].splitlines()[1:]
+    return out, [line.split("; ")[0] for line in after if re.match("(not )?caught: |does not build: |no ", line)]
+
+
+MISSING = case("missing", "self.assertEqual(bill.total([1, None]), 1)")
+GERMAN = case("de", "self.assertEqual(bill.rate('de'), 19)")
+commit(bill, "Bill a German order", {"shop/bill.py": BILL.format(*KNOWN), "tests/test_bill.py": bill_test(GERMAN)})
+out, named = parts(bill)
+check("of two hunks, the one no test notices is named by its file and lines, and the exit code is 1",
+      out.returncode == 1 and named == ["not caught: shop/bill.py:2-2", "caught: shop/bill.py:6-6"],
+      out.stdout + out.stderr)
+
+out, named = parts(bill, "--no-parts")
+check("--no-parts undoes the whole change only", out.returncode == 0 and not named
+      and out.stdout.splitlines()[-1].startswith("caught: 1 failing only with the change undone; "),
+      out.stdout + out.stderr)
+
+sh(bill, "git", "reset", "-q", "--hard", "HEAD^")
+commit(bill, "Bill a German order", {"shop/bill.py": BILL.format(*KNOWN), "tests/test_bill.py": bill_test(MISSING, GERMAN)})
+out, named = parts(bill)
+check("with both hunks tested, each is caught and the exit code is 0",
+      out.returncode == 0 and named == ["caught: shop/bill.py:2-2", "caught: shop/bill.py:6-6"]
+      and out.stdout.splitlines()[-1] == "parts: 2 caught", out.stdout + out.stderr)
+check("a caught part names a test that notices it", "caught: shop/bill.py:2-2; 1 failing, test_missing " in out.stdout,
+      out.stdout)
+
+# A definition and its use: neither works without the other, and only the third hunk has no test.
+sh(bill, "git", "reset", "-q", "--hard", "HEAD^")
+commit(bill, "Read the rates from a table", {
+    "shop/bill.py": "RATES = {'de': 19}\n" + BILL.format(KNOWN[0], "RATES.get(country, 21)"),
+    "tests/test_bill.py": bill_test(GERMAN)})
+out, named = parts(bill, "--setup", "grep -q '^RATES' shop/bill.py || ! grep -q RATES shop/bill.py")
+check("a hunk that does not build alone is neither caught nor not caught", out.returncode == 1 and named == [
+      "does not build: shop/bill.py:1-1", "not caught: shop/bill.py:3-3", "caught: shop/bill.py:7-7"]
+      and out.stdout.splitlines()[-1] == "parts: 1 caught, 1 not caught, 1 does not build", out.stdout + out.stderr)
+write(bill, {"shop/bill.py": "RATES = {'de': 19}\n" + BILL.format("prices", "RATES.get(country, 21)")})
+out, named = parts(bill, "--setup", "grep -q '^RATES' shop/bill.py || ! grep -q RATES shop/bill.py")
+check("a hunk that does not build alone leaves the exit code 0", out.returncode == 0 and named == [
+      "does not build: shop/bill.py:1-1", "caught: shop/bill.py:7-7"], out.stdout + out.stderr)
+
+# A part whose run says nothing is unknown, so exit 0 may not hide it.
+write(bill, {"shop/bill.py": BILL.format(*KNOWN)})
+RED = "{ echo 'FAIL: test_rate (a.B.c)'; exit 1; }"
+out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; grep -q 'if p' shop/bill.py || exit 3")
+check("a part whose run is red and names no test is no result, and the exit code is 2", out.returncode == 2 and named == [
+      "no result: shop/bill.py:2-2", "caught: shop/bill.py:6-6"], out.stdout + out.stderr)
+(TMP / "chance").unlink(missing_ok=True)
+out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; "
+                              f"grep -q 'if p' shop/bill.py || test -e {TMP}/chance || {{ touch {TMP}/chance; "
+                              "echo 'FAIL: test_total (a.B.c)'; exit 1; }")
+check("a part whose test is red once and green in the next run is not caught", out.returncode == 1 and named == [
+      "not caught: shop/bill.py:2-2", "caught: shop/bill.py:6-6"], out.stdout + out.stderr)
+
+# One part is the whole change, whose run is done.
+write(bill, {"shop/bill.py": BILL.format("prices", KNOWN[1])})
+runs = TMP / "runs"
+out, named = parts(bill, test=f"echo >> {runs}; {UNITTEST}")
+check("a change of one hunk is not run again", out.returncode == 0 and named == ["caught: shop/bill.py:6-6"]
+      and runs.read_text().count("\n") == 3, (out.stdout + out.stderr, runs.read_text()))
+
+# A run of an hour must not mix in what is edited meanwhile, such as the missing test being written.
+write(bill, {"shop/bill.py": BILL.format(*KNOWN)})
+out = subprocess.run([sys.executable, "-I", str(SCORE), "branch", "HEAD^", "--test",
+                      f"echo '# edited' > {bill}/shop/bill.py; rm -f {bill}/tests/test_bill.py; {UNITTEST}"],
+                     cwd=bill, capture_output=True, text=True, env={**os.environ, "TMPDIR": str(TMP)})
+check("an edit made while the runs go on is not part of them", "\ncaught: shop/bill.py:6-6; 1 failing" in out.stdout
+      and out.returncode == 1, out.stdout + out.stderr)
+sh(bill, "git", "checkout", "-q", "HEAD", ".")
+
+# The parts that are no edited lines: a new file, a deleted one, removed lines, a mode, a binary file.
+kinds = repo({"gone.txt": "a\nb\n", "cut.txt": "1\n2\n3\n4\n", "run.sh": "one\n", "logo.bin": "\0one", "same.sh": "one\n"})
+(kinds / "gone.txt").unlink()
+write(kinds, {"cut.txt": "1\n4\n", "run.sh": "two\n", "logo.bin": "\0two", "new.txt": "x\ny\nz\n", "test_it": ""})
+for name in ("run.sh", "same.sh"):
+    (kinds / name).chmod(0o755)
+commit(kinds, "Change a bit of everything", {})
+SHOW = r"""for f in *; do printf '%s %s %s\n' $f "$(test -x $f && echo x || echo -)" "$(od -An -c $f | tr -d ' \n')"; done; """
+out, named = parts(kinds, "--out", str(TMP / "kinds"), test=f"{SHOW} test -e gone.txt && test ! -e new.txt && {RED} || exit 0")
+trees = [set((TMP / "kinds" / f"{run}.log").read_text().splitlines())
+         for run in ("first-run", *(f"part-{n}" for n in range(1, len(named) + 1)))]
+check("each kind of part is named, and undone alone it leaves the rest of the change as it is", dict(zip(
+      (line[len("not caught: "):] for line in named), ((trees[0] - t, t - trees[0]) for t in trees[1:]))) == {
+      "cut.txt:2-3 before the change": ({r"cut.txt - 1\n4\n"}, {r"cut.txt - 1\n2\n3\n4\n"}),
+      "gone.txt:1-2 before the change": (set(), {r"gone.txt - a\nb\n"}),
+      "logo.bin": ({r"logo.bin - \0two"}, {r"logo.bin - \0one"}),
+      "new.txt:1-3": ({r"new.txt - x\ny\nz\n"}, set()),
+      "run.sh:1-1": ({r"run.sh x two\n"}, {r"run.sh x one\n"}),
+      "run.sh (its mode)": ({r"run.sh x two\n"}, {r"run.sh - two\n"}),
+      "same.sh": ({r"same.sh x one\n"}, {r"same.sh - one\n"})}, out.stdout + out.stderr)
+
+# Over the limit: per file. One file's 20 lines are tested, the other's one is not.
+wide = repo({"many.txt": "".join(f"a{n}\n-\n" for n in range(20)), "one.txt": "a\n"})
+commit(wide, "Change 21 places", {"many.txt": "".join(f"b{n}\n-\n" for n in range(20)), "one.txt": "b\n", "test_it": ""})
+MANY = f"grep -q a many.txt && {RED}; exit 0"
+out, named = parts(wide, test=MANY)
+check("a change of 21 hunks is undone per file, and the output says so", out.returncode == 1 and named == [
+      "caught: many.txt", "not caught: one.txt"] and "21 hunks, over the limit of 20" in out.stdout, out.stdout + out.stderr)
+out, named = parts(wide, "--max-hunks", "21", test=MANY)
+check("--max-hunks moves the limit", len(named) == 21 and named[0] == "caught: many.txt:1-1"
+      and named[-1] == "not caught: one.txt:1-1" and "over the limit" not in out.stdout, out.stdout + out.stderr)
+check("a --max-hunks that is no count exits 2", parts(wide, "--max-hunks", "-1", test=MANY)[0].returncode == 2)
+
 # A red that is no test noticing the change.
 restart()
 commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})
@@ -382,6 +510,116 @@ branch("--test", f"sleep 60 & echo $! > {marker}")
 alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
 check("a server the tests leave running ends with its run", not alive.strip() or alive.startswith("Z"), alive)
 
+# steady: the tests run many times on the change as it is (#280). The fixture's test is red in every third run.
+def steady(d, *args):
+    return score(d, "steady", "main", "--test", UNITTEST, *args)
+
+
+def last(out):
+    return (out.stdout.splitlines() or [""])[-1]
+
+
+third = TMP / "third-run"
+waits = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": CART,
+              "shop/tax.py": TAX, "tests/test_cart.py": suite("Cart", case("adds", "self.assertTrue(cart)"))})
+sh(waits, "git", "checkout", "-q", "-b", "work")
+commit(waits, "Tax a German order at 19", {"shop/tax.py": "def rate(country):\n    return 19\n"})
+write(waits, {"tests/test_wait.py": f"import pathlib\n{suite('Wait', '')}    def test_third(self):\n"
+                                    f"        runs = pathlib.Path({str(third)!r})\n"
+                                    "        runs.write_text(runs.read_text() + 'x' if runs.exists() else 'x')\n"
+                                    "        self.assertEqual(tax.rate('de'), 19)\n"
+                                    "        self.assertTrue(len(runs.read_text()) % 3)\n"})
+out = steady(waits)
+check("a test red in every third run is not steady, named with its count, and exits 1",
+      out.returncode == 1 and last(out) == "not steady: test_third (tests.test_wait.Wait.test_third) red in 6 of 20 runs",
+      out.stdout + out.stderr)
+check("it ran 20 times, on the uncommitted test and the committed change", third.read_text() == "x" * 20, out.stdout)
+
+third.unlink()
+out = steady(waits, "--runs", "2")
+check("a test green in every run is steady and exits 0", (out.returncode, last(out)) == (0, "steady: 2 of 2 runs green"),
+      out.stdout + out.stderr)
+counted = TMP / "counted"
+COUNT = f"echo x >> {counted}; n=$(wc -l < {counted}); "
+
+
+def counting(command, *args):
+    """steady on a command that knows its run's number as $n: the result, and how often it ran."""
+    counted.unlink(missing_ok=True)
+    out = steady(waits, "--test", COUNT + command, *args)
+    return out, counted.read_text().count("x") if counted.exists() else 0
+
+
+for args, times in (((), 20), (("--runs", "5"), 5)):
+    out, ran = counting("true", *args)
+    check(f"steady {' '.join(args) or 'by default'} runs {times} times",
+          (out.returncode, ran, last(out)) == (0, times, f"steady: {times} of {times} runs green"), out.stdout + out.stderr)
+check("steady refuses to run no time", steady(waits, "--runs", "0").returncode == 2)
+RED = "echo 'FAIL: test_{0} (a.B.test_{0})'"
+out, ran = counting(f"[ $n = 2 ] && {RED.format('a')}; [ $n -gt 1 ] || exit 0; {RED.format('b')}; exit 1", "--runs", "3")
+check("each unsteady test gets its line, the one red most often last", out.returncode == 1 and out.stdout.endswith(
+    "\nnot steady: test_a (a.B.test_a) red in 1 of 3 runs\nnot steady: test_b (a.B.test_b) red in 2 of 3 runs\n"),
+      out.stdout + out.stderr)
+for what, command, args, why in (
+    ("red and names no test", "[ $n != 2 ]", (), "run 2 of 20 went red and named no test"),
+    ("does not finish", "[ $n != 2 ] || sleep 60", ("--timeout", "1"), "run 2 of 20 did not finish in 1.0 s"),
+    ("does not build", "[ $n != 2 ] || { printf 'FAIL\\ta/b [build failed]\\n'; exit 1; }", (),
+     "tests do not build in run 2 of 20: a/b"),
+    ("answers from go test's cache", "[ $n != 2 ] || printf 'ok  \\ta/b\\t(cached)\\n'", (),
+     "run 2 of 20 did not run a/b again"),
+    ("answers from Gradle's outputs", "[ $n != 2 ] || echo '> Task :a:b:test UP-TO-DATE'", (),
+     "run 2 of 20 did not run :a:b:test again"),
+    ("answers from Gradle's build cache", "[ $n != 2 ] || echo '> Task :integrationTest FROM-CACHE'", (),
+     "run 2 of 20 did not run :integrationTest again"),
+    ("runs no go test", "[ $n != 2 ] || printf 'ok  \\ta/b\\t0.002s [no tests to run]\\n?   \\ta/c\\t[no test files]\\n'", (),
+     "run 2 of 20 ran no test: ok  \ta/b\t0.002s [no tests to run]"),
+    ("runs no Gradle test", "[ $n != 2 ] || echo '> Task :a:test NO-SOURCE'", (),
+     "run 2 of 20 ran no test: > Task :a:test NO-SOURCE"),
+    ("runs no Maven test", "[ $n != 2 ] || echo '[INFO] No tests to run.'", (),
+     "run 2 of 20 ran no test: [INFO] No tests to run."),
+    ("skips every Maven test", "[ $n != 2 ] || echo '[WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3'", (),
+     "run 2 of 20 ran no test: [WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3"),
+    ("runs no unittest test, before Python 3.12", "[ $n != 2 ] || printf 'Ran 0 tests in 0.000s\\n\\nOK\\n'", (),
+     "run 2 of 20 ran no test: Ran 0 tests in 0.000s"),
+    ("skips every unittest test", "[ $n != 2 ] || printf 'Ran 1 test in 0.000s\\n\\nOK (skipped=1)\\n'", (),
+     "run 2 of 20 ran no test: Ran 1 test in 0.000s OK (skipped=1)"),
+    ("names a red test beside a package that does not build",
+     "[ $n != 2 ] || { echo 'FAIL: test_a (a.B.test_a)'; printf 'FAIL\\ta/b [build failed]\\n'; exit 1; }", (),
+     "tests do not build in run 2 of 20: a/b"),
+    ("names a red test beside a cached package",
+     "[ $n != 2 ] || { echo 'FAIL: test_a (a.B.test_a)'; printf 'ok  \\ta/b\\t(cached)\\n'; exit 1; }", (),
+     "run 2 of 20 did not run a/b again"),
+    ("runs no Vitest test", "[ $n != 2 ] || printf '\\033[2m      Tests \\033[22m \\033[33m1 skipped\\033[39m (1)\\n'", (),
+     "run 2 of 20 ran no test: Tests  1 skipped (1)"),
+    ("finds no Vitest file", "[ $n != 2 ] || echo 'No test files found, exiting with code 0'", (),
+     "run 2 of 20 ran no test: No test files found, exiting with code 0"),
+    ("skips every bun test", "[ $n != 2 ] || printf ' 0 pass\\n 2 skip\\n 0 fail\\n'", (), "run 2 of 20 ran no test: 0 pass"),
+):
+    out, ran = counting(command, *args)
+    check(f"a run that {what} is no result, ends the runs and exits 2", (out.returncode, ran) == (2, 2)
+          and last(out).startswith(f"no result: {why}"), out.stdout + out.stderr)
+out, ran = counting("printf '> Task :compileTestJava UP-TO-DATE\\n> Task :testClasses UP-TO-DATE\\n> Task :test\\n'",
+                    "--runs", "2")
+check("a Gradle run that only skips compiling is a run", out.returncode == 0, out.stdout + out.stderr)
+for what, empty, ran_one in (
+    ("go package", "ok  \\ta/b\\t0.1s [no tests to run]", "ok  \\ta/c\\t0.1s\\tcoverage: 9.1%% of statements"),
+    ("Gradle task", "> Task :a:test NO-SOURCE", "> Task :b:test"),
+    ("Maven module", "[INFO] No tests to run.", "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0"),
+    ("Maven module", "[WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3",
+     "[WARNING] Tests run: 13, Failures: 0, Errors: 0, Skipped: 3"),
+    ("unittest call", "Ran 0 tests in 0.000s", "Ran 1 test in 0.000s"),
+    ("unittest call", "Ran 1 test in 0.000s\\n\\nOK (skipped=1)", "Ran 11 tests in 0.000s\\n\\nOK (skipped=1)"),
+    ("Vitest project", "      Tests  2 skipped (2)", "      Tests  \\033[32m1 passed\\033[39m | 1 skipped (2)"),
+    ("go package", "?   \\ta/b\\t[no test files]", " 3 pass"),
+):
+    out, ran = counting(f"printf '{empty}\\n{ran_one}\\n'", "--runs", "2")
+    check(f"a {what} without a test beside one with tests is a run", out.returncode == 0, out.stdout + out.stderr)
+out, ran = counting("[ -f built ] || exit 1", "--runs", "3", "--setup", "[ ! -f built ] && touch built")
+check("the setup runs once, before the first run", (out.returncode, ran) == (0, 3), out.stdout + out.stderr)
+out = steady(waits, "--setup", "exit 1")
+check("a setup that fails is no result and exits 2",
+      out.returncode == 2 and last(out).startswith("no result: the setup failed"), out.stdout + out.stderr)
+
 # What each runner prints when a test fails, and when one does not compile or load.
 RUNNERS = (
     ("Vitest", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > the list > sorts by name\nAssertionError: no\n",
@@ -417,6 +655,79 @@ out = branch("--test", f"{UNDONE} || {{ echo 'not ok 4 - taxes (web/src/list.tes
              "--fail-line", r"^not ok \d+ - (?P<test>\S+) \((?P<file>\S+)\)")
 check("--fail-line reads a runner the command does not know",
       out.returncode == 0 and "    taxes  [web/src/list.test.tsx]\n" in out.stdout, out.stdout + out.stderr)
+
+# Gradle and Maven, from recorded logs: a shop of three modules (JUnit 4, JUnit 5, TestNG) run by Gradle 9.9.4 and Maven
+# 3.9.16 on JDK 21, with Surefire 3.5.4 and, in surefire-2-red.log, 2.22.2. Only the project's path is replaced, by
+# /work/shop. The fixture repo has the files of that shop.
+LOGS = ROOT / "tests" / "fixtures" / "suite_score"
+JVM_TESTS = {f"{m}/src/test/java/com/example/{m}/{c}Test.java": "// a test\n" for m, classes in (
+    ("junit4", ("Tax", "Table", "Start")), ("jupiter", ("Tax", "Odd", "Setup")), ("testng", ("Tax",))) for c in classes}
+JVM_CODE = {f"{m}/src/main/java/com/example/{m}/Tax.java": "// 21\n" for m in ("junit4", "jupiter", "testng")}
+jvm = repo({**JVM_CODE, **JVM_TESTS})
+jvm_fix = commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path in (*JVM_CODE, *JVM_TESTS)})
+
+
+def replay(log):
+    """Branch mode on a fix whose undone run prints the recorded log, with the exit code its build had."""
+    code = 0 if log.endswith("-green") else 1
+    return score(jvm, "branch", "HEAD^", "--no-parts", "--test", f"grep -q 19 junit4/src/main/java/com/example/junit4/Tax.java || "
+                                                   f"{{ cat {LOGS / log}.log; exit {code}; }}")
+
+
+def in_file(module, name, tests):
+    return [f"{test}  [{module}/src/test/java/com/example/{module}/{name}Test.java]" for test in tests]
+
+
+for log, failing in (
+    ("gradle-red", [
+        *in_file("junit4", "Start", ["StartTest > classMethod"]), *in_file("junit4", "Table", ["TableTest > rate"]),
+        *in_file("junit4", "Tax", ["TaxTest > german", "TaxTest > unknown"]),
+        *in_file("jupiter", "Odd", ["OddTest > info(TestInfo)", "OddTest > again() > repetition 1 of 2",
+                                    "OddTest > again() > repetition 2 of 2", "OddTest > a rate (low) is > 0"]),
+        "Tax > initializationError",  # a @DisplayName: no test file has it, and the code's Tax.java is none
+        *in_file("jupiter", "Tax", ["TaxTest > german()", "TaxTest > unknown()", "TaxTest > table(String, int)",
+                                    "TaxTest > Low > a German order is low"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest > {t}" for t in ("german", "table", "unknown")])]),
+    ("maven-red", [
+        *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
+        *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
+        *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info(TestInfo)", "again", "shown")]),
+        *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
+        *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
+        *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
+    ("surefire-2-red", [
+        *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
+        *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
+        *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info{TestInfo}", "again", "shown")]),
+        *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
+        *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
+        *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
+):
+    out = replay(log)
+    named = [line[4:] for line in out.stdout.splitlines() if line.startswith("    ")]
+    check(f"{log}: the failing tests with their files", out.returncode == 0 and named == failing, out.stdout + out.stderr)
+
+for log, says, code in (("gradle-compile-main", "does not build: ", 0), ("gradle-compile-test", "does not build: ", 0),
+                        ("maven-compile-main", "does not build: ", 0), ("maven-compile-test", "does not build: ", 0),
+                        ("gradle-green", "not caught: ", 1), ("maven-green", "not caught: ", 1)):
+    out = replay(log)
+    check(f"{log}: {says[:-2]}, and no failing test", out.returncode == code and f"\n{says}" in out.stdout
+          and "\n    " not in out.stdout, out.stdout + out.stderr)
+
+# The fix touched every failing class but one, then every one. JVM_CODE is all the fix has that is no test.
+partly = commit(jvm, "Tax a Dutch order at 9 (#2)", {
+    path: "// 19, 9\n" for path in (*JVM_CODE, *JVM_TESTS) if not path.endswith("StartTest.java")})
+fully = commit(jvm, "Tax a Greek order at 24 (#3)", {path: "// 19, 9, 24\n" for path in (*JVM_CODE, *JVM_TESTS)})
+for fix, rate, outcome in ((partly, "9", "caught"), (fully, "24", "caught only by its own tests")):
+    fixes.write_text(fix + "\n")
+    out = score(jvm, "corpus", str(fixes), "--ref", fix, "--test",
+                f"grep -q ', {rate}' junit4/src/main/java/com/example/junit4/Tax.java || {{ cat {LOGS}/maven-red.log; exit 1; }}")
+    check(f"a fix whose failing Java tests are {'all' if fix == fully else 'not all'} its own: {outcome}",
+          f"{fix[:9]}  {outcome} (" in out.stdout, out.stdout + out.stderr)
+check("--help lists Gradle and Maven", all(w in subprocess.run(
+    [sys.executable, "-I", str(SCORE), "--help"], capture_output=True, text=True).stdout for w in ("Gradle", "Maven Surefire")))
 
 # go test, for real: the outcomes in one module, with a subtest and a second package, then a panic and a hang.
 if shutil.which("go"):
@@ -454,6 +765,13 @@ if shutil.which("go"):
                                   f"func TestClock(t *testing.T) {{ {call}; _ = time.Second }}\n"})
         out = score(app, "branch", "base", "--test", "go test -timeout 5s ./...")
         check(f"go test: {what}", out.returncode == 0 and f"    {failing}\n" in out.stdout, out.stdout + out.stderr)
+    # Its cache answers the second run, so 20 runs would be one (#280).
+    out = score(app, "steady", "main", "--runs", "3", "--test", "go test ./tax")
+    check("go test: a run answered from the cache is no run", out.returncode == 2
+          and "did not run example.com/app/tax again" in last(out), out.stdout + out.stderr)
+    out = score(app, "steady", "main", "--runs", "3", "--test", "go test -count=1 ./tax")
+    check("go test: -count=1 runs the tests each time",
+          (out.returncode, last(out)) == (0, "steady: 3 of 3 runs green"), out.stdout + out.stderr)
 else:
     print("SKIP go test: no go on PATH")
 
