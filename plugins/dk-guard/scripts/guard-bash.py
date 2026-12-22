@@ -1527,9 +1527,11 @@ def sub_heredocs(seg):
 
 
 def sub_words(seg):
-    """The words of the commands inside the segment's substitutions, at any depth, one text per command: what a
-    `printf` or `echo` there prints."""
-    return [" ".join(inner.words) for sub in seg.subs for inner in sub]
+    """The words of each `printf` or `echo` inside the segment's substitutions, at any depth, one text per command:
+    what it prints. Another command's output is not known, and its words are not its output: a `grep -v` names the
+    line it drops."""
+    return [" ".join(inner.words) for sub in seg.subs for inner in sub
+            if inner.words and os.path.basename(inner.words[0]) in ("printf", "echo")]
 
 
 TIER_FILL = LazyPattern(r"^\*\*Tier:\*\* \$(?:\(\)|\w+|\{\w+\})[ \t]*$", re.M)  # one line, as `tier` prints it
