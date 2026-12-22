@@ -53,8 +53,6 @@ class Error(Exception):
     """What check and record exit 2 on."""
 
 
-
-
 def git(cwd, *args):
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True)
     if r.returncode != 0:
@@ -167,8 +165,6 @@ def blobs(cwd, rev, paths):
     return found
 
 
-
-
 class Lang:
     """How a file type writes comments and strings. `strings` holds (open, close, escapes, spans lines); `hash_word`
     counts `#` only where a word starts; `char` reads `'x'` as a character literal, leaving a lone `'` as code;
@@ -191,9 +187,10 @@ SWIFT = Lang(("//",), C_BLOCK, (('"""', '"""', True, True), DQ))
 JS = Lang(("//",), C_BLOCK, (DQ, SQ, ("`", "`", True, True)))
 DART = Lang(("//",), C_BLOCK, (('"""', '"""', True, True), ("'''", "'''", True, True), DQ, SQ))
 CSS = Lang((), C_BLOCK, (DQ, SQ))
-SCSS = Lang(("//",), C_BLOCK, (DQ, SQ))
+SCSS = Lang(("//",), C_BLOCK, (DQ, SQ, ("url(", ")", False, False)))
 PY = Lang(("#",), (), (('"""', '"""', True, True), ("'''", "'''", True, True), DQ, SQ), docstrings=True)
 RUBY = Lang(("#",), (), (('"', '"', True, True), ("'", "'", True, True)))
+ARITHMETIC = re.compile(r"\(\(.*?\)\)")
 HEREDOC = re.compile(r"""(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2""")
 BLOCK_SCALAR = re.compile(r"^([ \t]*)(?:-[ \t]+)*(?:[^\s#][^#]*?:[ \t]+)?[|>][-+0-9]*[ \t]*(?:#.*)?$")
 
@@ -208,7 +205,7 @@ def heredoc_bodies(lines):
             if (line.lstrip("\t") if strip else line) == word:
                 words.pop(0)
             continue
-        code = re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
+        code = ARITHMETIC.sub("", re.split(r"(?:^|\s)#", line, maxsplit=1)[0])
         words = [(m.group(1) == "-", m.group(3)) for m in HEREDOC.finditer(code)]
     return out
 
@@ -407,8 +404,6 @@ def comment_lines(path, text):
     return out
 
 
-
-
 def now():
     return float(os.environ.get("DK_COMMENT_REVIEW_NOW") or time.time())
 
@@ -470,8 +465,6 @@ def write_store(path, fingerprints):
             os.replace(tmp, path)
     except OSError as e:
         raise Error(f"cannot write the store {path}: {e.strerror}")
-
-
 
 
 def record(cwd, fixed_point):

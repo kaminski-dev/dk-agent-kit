@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(other)
     check("repos: another repo's record does not cover the same line", code == 1, (code, out, err))
 
-    # Which added lines are comments, by file type; a YAML block scalar and a here-doc body are text, not code. Every reported line ends in "why" or is part of a doc comment.
+    # Which added lines are comments, by file type; a YAML block scalar and a here-doc body are text, not code. Every reported line holds a "why" or is part of a doc comment.
     kinds = make_repo(tmp, "kinds")
     files = {
         "README.md": "# Title\n<!-- a comment -->\n// not code\n",
@@ -160,6 +160,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "src/doc.sh": "cat > body.md <<'EOF'\n# A heading, not a comment\nDon't stop here\nEOF\n"
                       "cat <<-END # why heredoc\n\t# tab-indented body\n\tEND\n# why after\n",
         "src/style.css": "/* why */\na { background: url(http://x.example/a.png) }\n",
+        "src/theme.scss": "@import url(https://fonts.example/css?family=A);\n// why scss\n",
+        "src/shift.sh": "echo $((1<<n))\n# why after shift\n",
         "src/with space.py": "x = 1  # why spaced\n", 'src/qu"ote é.py': "# why quoted\n",
     }
     for rel, text in files.items():
@@ -173,7 +175,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "src/lib.rs:2: let c = '\"'; // why quote", 'src/lib.py:1: """Module doc."""', 'src/lib.py:6: """Line one.',
         "src/lib.py:8: Line two.", 'src/lib.py:9: """', "src/lib.py:18: return 1  # why", "src/q.sql:1: select 1; -- why",
         "src/q.sql:3: /* why block */", "conf.yaml:1: key: value  # why", "conf.yaml:4: text: >  # why folded", "conf.yaml:11: # why after",
-        "src/doc.sh:5: cat <<-END # why heredoc", "src/doc.sh:8: # why after", "src/style.css:1: /* why */", "src/with space.py:1: x = 1  # why spaced", 'src/qu"ote é.py:1: # why quoted',
+        "src/doc.sh:5: cat <<-END # why heredoc", "src/doc.sh:8: # why after", "src/style.css:1: /* why */", "src/theme.scss:2: // why scss", "src/shift.sh:2: # why after shift", "src/with space.py:1: x = 1  # why spaced", 'src/qu"ote é.py:1: # why quoted',
     }
     got = out.splitlines()
     check("kinds: exactly the comment lines are reported", code == 1 and set(got) == want and len(got) == len(want),
