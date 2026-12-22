@@ -1701,14 +1701,14 @@ def touched_stored_row(root, base):
 
 
 COMMENT_REVIEW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comment-review.py")
-COMMENT_CHECK_SECONDS = 15  # the check's share of the hook's 30 s; past it the PR opens
+COMMENT_CHECK_SECONDS = 15  # the share of the hook's 30 s for all of a call's PR-open checks; past it the PR opens
 UNCOVERED = LazyPattern(r"^(.+?):(\d+): (.*)$")
 SHOWN_LINES = 10
 COMMENT_DENIAL = "no comment reviewer has read"
 REMOTE_URL = LazyPattern(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/[^/]+?(?:\.git)?/*$", re.I)
 
 
-def comment_review_finding(path, refs, switches, commits=()):
+def comment_review_finding(path, refs, switches, commits=(), deadline=None):
     """The deny for a PR opened in the directory `path` with `refs` (pr_refs) whose commits add a comment line no
     comment reviewer read, by `dk-comment-review check` from the merge base with the base to the head, or None. None
     as well for a PR whose head is pre-main or that is a batch PR, a repo the gh user does not own or that the guard
@@ -1717,8 +1717,13 @@ def comment_review_finding(path, refs, switches, commits=()):
 
     `commits` holds the directories of the `git commit`s earlier in the call. When one may be in the PR's checkout,
     its lines reach the head only after this check, so the check reads what it may take: the working tree since the
-    merge base (`check --worktree`)."""
+    merge base (`check --worktree`). `deadline` (time.monotonic()) is the one all of the call's checks share: a check
+    passes once it is spent. Without one, the check gets COMMENT_CHECK_SECONDS of its own."""
     try:
+        import time
+        deadline = deadline or time.monotonic() + COMMENT_CHECK_SECONDS
+        if time.monotonic() >= deadline:
+            return None
         root = pr_checkout(path, refs, switches)
         head = root and (refs.get("head", "").rpartition(":")[2] or current_branch(root))
         if not head or head in SHARED or not owned(root):
@@ -1727,11 +1732,12 @@ def comment_review_finding(path, refs, switches, commits=()):
         fixed = next((git_read(root, "merge-base", ref, "HEAD") for ref in (f"origin/{base}", base)
                       if git_read(root, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
         worktree = any(same_checkout(commit, root) is not False for commit in commits)
-        if not fixed:
+        left = deadline - time.monotonic()
+        if not fixed or left <= 0:
             return None
         import subprocess
         out = subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "check", fixed, "--worktree" if worktree else "HEAD"],
-                             cwd=root, capture_output=True, text=True, timeout=COMMENT_CHECK_SECONDS)
+                             cwd=root, capture_output=True, text=True, timeout=left)
         rows = [m for m in map(UNCOVERED.match, out.stdout.splitlines()) if m]
         if out.returncode != 1 or not rows:  # 2, or a crash's 1 with no row, is the check failing: it passes
             return None
@@ -1843,9 +1849,9 @@ def git_commit_dir(words, path):
     return path if args[:1] == ["commit"] else False
 
 
-def comment_review_words(segs, cwd):
+def comment_review_words(segs, cwd, deadline=None):
     """comment_review_finding for each call in the command that opens a PR, in the directory it runs in, after the
-    call's switches and commits before it."""
+    call's switches and commits before it, all within `deadline`."""
     walk, switches, commits = Walk(cwd), [], []
     for seg in segs:
         words = walk.follow(seg)
@@ -1857,12 +1863,12 @@ def comment_review_words(segs, cwd):
             commits.append(commit)
         refs = pr_open_refs(words, lambda value: walk.resolve(value, seg)[0])
         if refs is not None and (finding := comment_review_finding(
-                path, refs, SwitchesBefore(seg.step, switches), commits)):
+                path, refs, SwitchesBefore(seg.step, switches), commits, deadline)):
             return [finding]
     return []
 
 
-def check_comment_review(cmd, cwd):
+def check_comment_review(cmd, cwd, deadline=None):
     """comment_review_words for a command the splitter cannot read, each switch and commit in the raw text before a
     call counting as one that may run."""
     switches, commits = [], []
@@ -1873,7 +1879,7 @@ def check_comment_review(cmd, cwd):
             commits.append(commit)
         refs = pr_open_refs(words, lambda value: value)
         if refs is not None and (finding := comment_review_finding(
-                path, refs, SwitchesBefore(None, switches), commits)):
+                path, refs, SwitchesBefore(None, switches), commits, deadline)):
             return [finding]
     return []
 
@@ -2712,6 +2718,8 @@ def heredoc_backtick_words(segs):
 
 
 def decide(cmd, cwd, background=False, agent_type=None):
+    import time
+    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
     segs = split(cmd)
     if segs is None:  # a command the splitter cannot read gets the raw-string checks, so the guard never fails open
         raw = strip_heredocs(cmd)
@@ -2720,14 +2728,14 @@ def decide(cmd, cwd, background=False, agent_type=None):
             + check_modifiers(raw) + check_command_variable(raw) + check_function_names(raw) \
             + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw) \
             + check_pr_attribution(cmd, cwd) + check_comment_record(raw, agent_type) \
-            + check_comment_review(raw, cwd)
+            + check_comment_review(raw, cwd, deadline)
     else:
         findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
             + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
             + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
-            + comment_review_words(segs, cwd)
+            + comment_review_words(segs, cwd, deadline)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]
