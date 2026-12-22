@@ -235,8 +235,8 @@ repo the draft is meant for. The folder is outside every checkout, so
 `settings.json`), names another root than `~/workspace/drafts`; the skill and the
 hook both read it. A PreToolUse hook on Write and Edit
 (`scripts/draft-lint.py`) gives a file under the root the same answers as above:
-a Write is judged on its content, an Edit on the draft as it leaves it, without
-the hits the draft had before. In a session on another owner's checkout, that
+a Write is judged on its content, an Edit on the draft as it leaves it, for
+the hits it puts in or lays bare. In a session on another owner's checkout, that
 repo's template lines pass. The hook leaves
 every other file alone, does not see a draft that a shell command writes, and
 fails open. The worktree rule under **Session hooks** lets a write under the

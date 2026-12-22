@@ -5,7 +5,7 @@ A mail, a chat message or a comment the maintainer posts passes no tool, so no
 hook on a command sees it. dk:issue-flow writes such a draft to a file under
 the drafts folder, ~/workspace/drafts unless DK_DRAFTS_DIR names another, and
 this hook lints it there: a Write's content, or the draft as an Edit leaves it
-without the hits it had before. A text that breaks a deny rule is denied with
+without the hits the Edit did not cause. A text that breaks a deny rule is denied with
 the answer the other channels give (outgoing-text.py), and the hints are handed
 on. Every other file is left alone, and so is every write when the hook itself
 fails: it fails open.
@@ -58,12 +58,17 @@ def decide(data):
     after = before.replace(old, new, -1 if tool_input.get("replace_all") else 1)
 
     def not_the_edits():
-        """The template's lines, and those whose every hit the draft had before."""
-        lint, lines = load("unslop.py").lint, after.split("\n")
-        had = {hit.phrase for hit in lint(before)}
-        hits = lint(after)
-        new_hits = {hit.line for hit in hits if hit.phrase not in had}
-        return template() + [lines[hit.line - 1] for hit in hits if hit.line not in new_hits]
+        """The template's lines, and those with a hit that the edit neither puts in nor lays bare."""
+        lint = load("unslop.py").lint
+
+        def hit_lines(text):
+            lines = text.split("\n")
+            return {lines[hit.line - 1] for hit in lint(text)}
+
+        had, stood = hit_lines(before), before.split("\n")
+        put_in = hit_lines(new).union(*map(hit_lines, new.split("\n")))  # by line too, where a fence hides the rest
+        return template() + [line for line in hit_lines(after) if (
+            line in had if line in stood else not any(part in line for part in put_in))]
 
     return outgoing.check([outgoing.Text(draft, after, False, not_the_edits)])
 

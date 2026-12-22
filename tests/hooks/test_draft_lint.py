@@ -92,8 +92,16 @@ def case_an_edit_that_moves_the_end_of_a_fenced_block_is_judged_on_what_the_draf
     assert_passes(run(home, "Edit", {**edit, "new_string": "```\n\nEach step ran."}))
     edit = {"file_path": path, "old_string": "```\nstep one", "new_string": "step one"}
     assert_denied(run(home, "Edit", edit), "line 4: rule 33 ")
-    put(path, "One → two.\n\nThe end.\n")
-    assert_passes(run(home, "Edit", {"file_path": path, "old_string": "The end.", "new_string": "The last line."}))
+
+
+def case_a_hit_the_draft_had_is_not_the_edits_and_a_second_one_is(home):
+    path = put(draft(home), "It ran — then stopped.\n\nThe end.\n")
+    for old, new in (("The end.", "The last line."), ("ran", "went"), ("The end.", "The end.\n\nOne more line.")):
+        assert_passes(run(home, "Edit", {"file_path": path, "old_string": old, "new_string": new}))
+    for new in ("He ran — then stopped.", "It ran — then ended."):
+        assert_denied(run(home, "Edit", {"file_path": path, "old_string": "The end.", "new_string": new}), "line 3: rule 13 ")
+    edit = {"file_path": path, "old_string": "The end.", "new_string": "It is not just fast,\nbut also small."}
+    assert_denied(run(home, "Edit", edit), "line 3: rule 9 ")
 
 
 def case_an_edit_whose_old_string_is_not_literally_in_the_draft_is_judged_on_its_text(home):
