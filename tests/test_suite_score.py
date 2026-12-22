@@ -283,6 +283,17 @@ check("a branch that changes nothing but tests exits 2", out.returncode == 2 and
       out.stdout + out.stderr)
 check("a base that does not resolve exits 2", branch(base="nowhere").returncode == 2)
 
+# The Maven and Gradle layout: the test and its resource stay, the code goes (#277).
+java = repo({"src/main/java/shop/Tax.java": "class Tax { int rate = 21; }\n"})
+commit(java, "Tax a German order at 19", {
+    "src/main/java/shop/Tax.java": "class Tax { int rate = 19; }\n",
+    "src/test/java/shop/TaxTest.java": "class TaxTest { }\n", "src/test/resources/rate.txt": "19\n"})
+out = score(java, "branch", "HEAD^", "--test",
+            "test -e src/test/java/shop/TaxTest.java || exit 0; grep -qf src/test/resources/rate.txt "
+            "src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
+check("the tests under src/test/ stay when the change under src/main/ is undone",
+      out.returncode == 0 and "\ncaught: 1 failing" in out.stdout, out.stdout + out.stderr)
+
 # A red that is no test noticing the change.
 restart()
 commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})
@@ -417,6 +428,79 @@ out = branch("--test", f"{UNDONE} || {{ echo 'not ok 4 - taxes (web/src/list.tes
              "--fail-line", r"^not ok \d+ - (?P<test>\S+) \((?P<file>\S+)\)")
 check("--fail-line reads a runner the command does not know",
       out.returncode == 0 and "    taxes  [web/src/list.test.tsx]\n" in out.stdout, out.stdout + out.stderr)
+
+# Gradle and Maven, from recorded logs: a shop of three modules (JUnit 4, JUnit 5, TestNG) run by Gradle 9.9.4 and Maven
+# 3.9.16 on JDK 21, with Surefire 3.5.4 and, in surefire-2-red.log, 2.22.2. Only the project's path is replaced, by
+# /work/shop. The fixture repo has the files of that shop.
+LOGS = ROOT / "tests" / "fixtures" / "suite_score"
+JVM_TESTS = {f"{m}/src/test/java/com/example/{m}/{c}Test.java": "// a test\n" for m, classes in (
+    ("junit4", ("Tax", "Table", "Start")), ("jupiter", ("Tax", "Odd", "Setup")), ("testng", ("Tax",))) for c in classes}
+JVM_CODE = {f"{m}/src/main/java/com/example/{m}/Tax.java": "// 21\n" for m in ("junit4", "jupiter", "testng")}
+jvm = repo({**JVM_CODE, **JVM_TESTS})
+jvm_fix = commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path in (*JVM_CODE, *JVM_TESTS)})
+
+
+def replay(log):
+    """Branch mode on a fix whose undone run prints the recorded log, with the exit code its build had."""
+    code = 0 if log.endswith("-green") else 1
+    return score(jvm, "branch", "HEAD^", "--test", f"grep -q 19 junit4/src/main/java/com/example/junit4/Tax.java || "
+                                                   f"{{ cat {LOGS / log}.log; exit {code}; }}")
+
+
+def in_file(module, name, tests):
+    return [f"{test}  [{module}/src/test/java/com/example/{module}/{name}Test.java]" for test in tests]
+
+
+for log, failing in (
+    ("gradle-red", [
+        *in_file("junit4", "Start", ["StartTest > classMethod"]), *in_file("junit4", "Table", ["TableTest > rate"]),
+        *in_file("junit4", "Tax", ["TaxTest > german", "TaxTest > unknown"]),
+        *in_file("jupiter", "Odd", ["OddTest > info(TestInfo)", "OddTest > again() > repetition 1 of 2",
+                                    "OddTest > again() > repetition 2 of 2", "OddTest > a rate (low) is > 0"]),
+        "Tax > initializationError",  # a @DisplayName: no test file has it, and the code's Tax.java is none
+        *in_file("jupiter", "Tax", ["TaxTest > german()", "TaxTest > unknown()", "TaxTest > table(String, int)",
+                                    "TaxTest > Low > a German order is low"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest > {t}" for t in ("german", "table", "unknown")])]),
+    ("maven-red", [
+        *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
+        *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
+        *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info(TestInfo)", "again", "shown")]),
+        *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
+        *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
+        *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
+    ("surefire-2-red", [
+        *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
+        *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
+        *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info{TestInfo}", "again", "shown")]),
+        *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
+        *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
+        *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
+):
+    out = replay(log)
+    named = [line[4:] for line in out.stdout.splitlines() if line.startswith("    ")]
+    check(f"{log}: the failing tests with their files", out.returncode == 0 and named == failing, out.stdout + out.stderr)
+
+for log, says, code in (("gradle-compile-main", "does not build: ", 0), ("gradle-compile-test", "does not build: ", 0),
+                        ("maven-compile-main", "does not build: ", 0), ("maven-compile-test", "does not build: ", 0),
+                        ("gradle-green", "not caught: ", 1), ("maven-green", "not caught: ", 1)):
+    out = replay(log)
+    check(f"{log}: {says[:-2]}, and no failing test", out.returncode == code and f"\n{says}" in out.stdout
+          and "\n    " not in out.stdout, out.stdout + out.stderr)
+
+# The fix touched every failing class but one, then every one. JVM_CODE is all the fix has that is no test.
+partly = commit(jvm, "Tax a Dutch order at 9 (#2)", {
+    path: "// 19, 9\n" for path in (*JVM_CODE, *JVM_TESTS) if not path.endswith("StartTest.java")})
+fully = commit(jvm, "Tax a Greek order at 24 (#3)", {path: "// 19, 9, 24\n" for path in (*JVM_CODE, *JVM_TESTS)})
+for fix, rate, outcome in ((partly, "9", "caught"), (fully, "24", "caught only by its own tests")):
+    fixes.write_text(fix + "\n")
+    out = score(jvm, "corpus", str(fixes), "--ref", fix, "--test",
+                f"grep -q ', {rate}' junit4/src/main/java/com/example/junit4/Tax.java || {{ cat {LOGS}/maven-red.log; exit 1; }}")
+    check(f"a fix whose failing Java tests are {'all' if fix == fully else 'not all'} its own: {outcome}",
+          f"{fix[:9]}  {outcome} (" in out.stdout, out.stdout + out.stderr)
+check("--help lists Gradle and Maven", all(w in subprocess.run(
+    [sys.executable, "-I", str(SCORE), "--help"], capture_output=True, text=True).stdout for w in ("Gradle", "Maven Surefire")))
 
 # go test, for real: the outcomes in one module, with a subtest and a second package, then a panic and a hang.
 if shutil.which("go"):

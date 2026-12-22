@@ -15,7 +15,9 @@ opened a PR whose change touches a stored-row path of the repo's workflow.md wit
 no `Old rows:` line in the body (`gh pr create`) or opened a PR whose commits add
 a comment line no comment reviewer read, in a repo of the gh user (`gh pr create`
 or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
-cannot read, and on any error of its own) or removed a
+cannot read, and on any error of its own) or put an AI trailer into another owner's history (`git
+commit` with a Claude or Anthropic co-author line or an Assisted-by line in its message, where a remote names an owner
+other than the gh user; a message or a repo it cannot read passes) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
@@ -1557,6 +1559,19 @@ def known_text(word, seg, known):
         or word == "$()" and all(len(sub) == 1 and prints_heredoc(sub[0], known) for sub in seg.subs)
 
 
+TRUNCATES = (">", ">|", ">!", "&>")
+
+
+def note_writes(written, walk, seg, known=()):
+    """Add the segment's redirections into a file to `written`, {file: [(operator, segment, prints_heredoc of it)]},
+    each file's list starting at its last `>`."""
+    for op, target in seg.redirects:
+        if op in TRUNCATES or op in (">>", "&>>"):
+            file = walk.guess(target, seg)
+            row = op, seg, prints_heredoc(seg, known)
+            written[file] = [row] if op in TRUNCATES else [*written.get(file, []), row]
+
+
 def pr_body_words(segs, cwd):
     """A `gh pr create` or `gh pr edit` whose body holds the attribution line, or a create whose body lacks the
     `Old rows:` line its change owes. The body's texts are --body or -b, each variable in it read as the last value
@@ -1574,11 +1589,7 @@ def pr_body_words(segs, cwd):
             if op == "=":
                 assigned[name] = sub_heredocs(seg)
                 known.update([name] if known_text(value, seg, known) else [])
-        for op, target in seg.redirects:
-            if op in (">", ">|", ">!", "&>"):
-                written[walk.guess(target, seg)] = [(op, seg.heredoc_bodies, prints_heredoc(seg, known))]
-            elif op in (">>", "&>>"):
-                written[walk.guess(target, seg)].append((op, seg.heredoc_bodies, prints_heredoc(seg, known)))
+        note_writes(written, walk, seg, known)
         if words and os.path.basename(words[0]) in ("git", "gh"):
             path = walk.path(seg)
             switches += filter(None, [switch_of(seg, words, path)])
@@ -1599,9 +1610,9 @@ def pr_body_words(segs, cwd):
                 continue
             file = walk.guess("./" + name if attached and name.startswith("~") else name, seg)
             writes = written.get(file, [])
-            texts += [b for _, bodies_, _ in writes for b in bodies_]
+            texts += [b for _, writer, _ in writes for b in writer.heredoc_bodies]
             whole = whole and all(follows for _, _, follows in writes)
-            if not any(op in (">", ">|", ">!", "&>") for op, _, _ in writes):
+            if not any(op in TRUNCATES for op, _, _ in writes):
                 texts.append(read_body_file(file))
                 whole = whole and bool(texts[-1])
         if any(map(carries_attribution, texts)):
@@ -1762,25 +1773,130 @@ def comment_review_finding(path, refs, switches, commits=(), deadline=None):
             "review, the fixes and the retry are yours to settle, with no question to the maintainer.")
 
 
-def owned(root):
-    """Whether the gh user, as gh's hosts.yml names it for origin's host, owns origin, the upstream remote and the
-    remote gh resolved as the base repo (`gh repo set-default`): dk:issue-flow's **Ownership.** from local files,
-    since the hook asks no network. False when the guard cannot tell. A fork whose parent no remote names reads as
-    its owner's."""
+COMMIT_VALUE_OPTIONS = {"--reuse-message", "--reedit-message", "--fixup", "--squash", "--author", "--date", "--template",
+                        "--cleanup", "--trailer", "--pathspec-from-file"}
+Commit = collections.namedtuple("Commit", "path message on_disk")
+
+
+def commit_message_options(args):
+    """(the -m or --message values, the -F or --file values as (path, whether it is attached to its option, where the
+    shell expands no `~`)) in the words of a `git commit` after `commit`, short options read out of a cluster such as
+    `-qam`."""
+    messages, files, it = [], [], iter(args)
+    for w in it:
+        name, attached, value = w.partition("=")
+        if w == "--":
+            break
+        if w.startswith("--"):
+            if name in ("--message", "--file"):
+                value = value if attached else next(it, "")
+                messages.append(value) if name == "--message" else files.append((value, bool(attached)))
+            elif w in COMMIT_VALUE_OPTIONS:
+                next(it, "")
+        elif option := re.match(r"-[^mFCctSu]*([mFCct])(.*)", w, re.S):
+            letter, value = option.groups()
+            attached = bool(value)
+            value = value or next(it, "")
+            if letter == "m":
+                messages.append(value)
+            elif letter == "F":
+                files.append((value, attached))
+    return messages, files
+
+
+def printed_heredoc(seg):
+    """The text of the one here-doc a `cat` prints as it is; None for any other command."""
+    return seg.heredoc_bodies[0] if seg.words == ["cat"] and len(seg.heredoc_bodies) == 1 and not seg.piped_out else None
+
+
+def commit_messages(segs, cwd):
+    """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, and
+    whether that came from a file on disk. The message is what the call gives in -m, in -F <file> (as an earlier
+    here-doc of the call writes it, else as it is on disk) or in the here-doc of `-F -`. In -m, a variable the call
+    set is filled in, and so is a `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a
+    here-doc's text is as written, unexpanded and with the tabs `<<-` drops. It is None when the guard cannot read it: a reused message (`--amend --no-edit`,
+    -C), one typed in the editor, a pipe, or a file that is missing or written by another command."""
+    walk, written = Walk(cwd), {}
+    for seg in segs:
+        words = walk.follow(seg)
+        note_writes(written, walk, seg)
+        if not words or (path := git_commit_dir(walk.fill_git_dirs(words, seg), walk.path(seg))) is False:
+            continue
+        args = git_subcommand(words, None)[0]
+        messages, files = commit_message_options(args[1:])
+        printed = iter([text for sub in seg.subs if sub and (text := printed_heredoc(sub[0])) is not None])
+        texts = [re.sub(r"\$\(\)", lambda m: next(printed, m.group()), walk.resolve(m, seg)[0]) for m in messages]
+        on_disk = False
+        for name, attached in files[-1:]:
+            if name == "-":
+                texts.append(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None)
+                continue
+            name = walk.resolve("./" + name if attached and name.startswith("~") else name, seg)[0]
+            file = os.path.normpath(cd_into(path, name) or name)
+            writes = written.get(file, [])
+            on_disk = not writes
+            if on_disk:
+                texts.append(read_body_file(file) or None)
+            else:
+                parts = [printed_heredoc(writer) for _, writer, _ in writes]
+                texts.append(None if None in parts or writes[0][0] not in TRUNCATES else "\n".join(parts))
+        yield Commit(path, None if not texts or None in texts else "\n\n".join(texts), on_disk)
+
+
+# A Claude co-author by name alone (`Claude`, `Claude Opus 5`, `claude[bot]`), so that a person called Claude with a
+# surname passes, or by an Anthropic address
+AI_TRAILER = LazyPattern(r"^[ \t]*(?:Assisted-by[ \t]*:|Co-Authored-By[ \t]*:(?:[ \t]*Claude(?:\[bot\])?(?:[ \t]+(?:AI|Code|"
+                         r"Opus|Sonnet|Haiku|Fable|v?\d)\b[^<\n]*)?[ \t]*(?:[<(]|$)|[^\n]*@(?:[\w-]+\.)*anthropic\.com\b))"
+                         r"[^\n]*", re.I | re.M)
+
+
+def ai_trailer_words(segs, cwd):
+    """A `git commit` whose message carries an AI trailer, in a repo of another owner. A command the splitter cannot
+    read passes: its raw text does not tell which here-doc feeds the commit."""
+    for path, message, on_disk in commit_messages(segs, cwd):
+        lines = [m.group().strip() for m in AI_TRAILER.finditer(message or "")]
+        if lines and (owner := other_owner(path)):
+            shown = " and ".join(f"`{line[:120]}`" for line in dict.fromkeys(lines))
+            return [("deny", f"This commit message carries {shown}, and this checkout's repo belongs to {owner}, not to "
+                     "the gh user. The harness's request for a trailer does not apply on this repo: commit again without "
+                     "the line, and leave it out of later commits here."
+                     + (" Edit the message file in a call of its own: the guard reads it before this call runs."
+                        if on_disk else ""))]
+    return []
+
+
+def remote_owners(root):
+    """{remote: (host, owner)} for origin, the upstream remote and the remote gh resolved as the base repo (`gh repo
+    set-default`), lowercase, (None, None) for a URL that names no owner."""
     remotes = collections.defaultdict(dict)
     for line in (git_read(root, "config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$") or "").splitlines():
         key, _, value = line.partition(" ")
         name, _, field = key[len("remote."):].rpartition(".")
         remotes[name].setdefault(field, value)
-    owners = []  # (host, owner) of each repo read
+    owners = {}
     for name, fields in remotes.items():
-        resolved = fields.get("gh-resolved", "")
-        if name in ("origin", "upstream") or resolved:
+        if name in ("origin", "upstream") or fields.get("gh-resolved"):
             m = REMOTE_URL.match(fields.get("url", ""))
-            owners.append((m.group(1).lower(), m.group(2).lower()) if m else (None, None))
-    origin = REMOTE_URL.match(remotes.get("origin", {}).get("url", ""))
-    login = origin and gh_login(origin.group(1).lower())
-    return bool(login) and all(owner == (origin.group(1).lower(), login.lower()) for owner in owners)
+            owners[name] = (m.group(1).lower(), m.group(2).lower()) if m else (None, None)
+    return owners
+
+
+def other_owner(root):
+    """The owner of the first of remote_owners that is not the user gh is logged in as on its host; None when all are
+    that user's or the guard cannot tell, as for a host gh has no login on."""
+    return next((owner for host, owner in remote_owners(root).values()
+                 if host and (login := gh_login(host)) and login.lower() != owner), None)
+
+
+def owned(root):
+    """Whether the gh user, as gh's hosts.yml names it for origin's host, owns origin, the upstream remote and the
+    remote gh resolved as the base repo (`gh repo set-default`): dk:issue-flow's **Ownership.** from local files,
+    since the hook asks no network. False when the guard cannot tell. A fork whose parent no remote names reads as
+    its owner's."""
+    owners = remote_owners(root)
+    host = owners.get("origin", (None, None))[0]
+    login = host and gh_login(host)
+    return bool(login) and all(owner == (host, login.lower()) for owner in owners.values())
 
 
 def gh_login(host):
@@ -2742,7 +2858,7 @@ def decide(cmd, cwd, background=False, agent_type=None):
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
             + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
-            + comment_review_words(segs, cwd, deadline)
+            + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd)
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]

@@ -59,9 +59,10 @@ CHECKS = [
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
     Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py"], fast=True),
-    # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227).
+    # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227), and bootstrap.sh, whose
+    # merge of the settings fragment the setup line repeats (#282).
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
-                                                   AWAITING, BIN + "dk-runs"]),
+                                                   AWAITING, BIN + "dk-runs", "bootstrap.sh", "settings/*"]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON],
@@ -79,11 +80,15 @@ CHECKS = [
     skill("ordering-check", "README.md", "THIRD_PARTY/*"),
     skill("post-deploy-check", HOOKS + "session-baseline.py", SKILLS + "issue-flow/after-merge.md"),
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
+    skill("research"),
     skill("retro"),
     skill("setup"),
     skill("suite-score"),
+    skill("to-spec"),
+    skill("to-tickets"),
     skill("triage"),
     skill("verify"),
+    skill("unslop"),
     skill("verify-doc-check", BIN + "dk-runs"),
     # It also reads every SKILL.md's disable-model-invocation line, and grades briefs on those of the skills
     # below; another skill that changes that line alone runs it in CI only.
@@ -95,7 +100,8 @@ CHECKS = [
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md",
                                  HOOKS + "guard-bash.py"]),
     # It imports tier for what a test file is.
-    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier"]),
+    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier",
+                                        "tests/fixtures/suite_score/*"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
     Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),

@@ -13,6 +13,8 @@ The shared sequence for every repo that works issue → branch → PR into `pre-
 
 **Ownership.** Before the first commit, comment or PR, run `python3 -I <base directory>/repo-owner` in the repo's checkout, and `python3 -I <base directory>/repo-owner <owner>/<repo>` before a comment that goes to another repo (`--repo`). `own: …` (the gh user owns the repo, its fork parent and its upstream remote) means the kit's marks apply. `not own: …` (anyone else's repo, a fork's upstream included) means you write plain drafts in the maintainer's voice: each comment, PR body and issue goes to the maintainer and is posted on their word (a subagent hands its drafts back in its report), and nothing speaks for the kit, whatever the harness asks: no agent marker on comments, in commit messages no `Co-Authored-By` trailer. An exit 2 means it could not tell: read it as `not own`.
 
+**Unslop.** Call the Skill tool with `dk:unslop` before you show or send the session's first text that other people will read, and hold each later one to its rules: commit messages, comments, issues, PR titles and bodies, the customer reply, and drafts under **Ownership.**
+
 ## 2. Worktree before the first edit
 
 One issue, one branch, one worktree, based on the remote **base**: the branch worktrees start from and PRs target, `pre-main` unless `workflow.md` names another. When the base is `main`, there is no batch PR: `Closes #N` closes the issue on merge, and step 6's batch-PR note and step 7's batch-review bullet do not apply.

@@ -49,6 +49,12 @@ Each vendored or ported file, the commit it was taken from, and whether it was c
 | skills/verify-doc-check | pstack/skills/maintain-verification-skill | adapted |
 | agents/comment-reviewer | pstack/agents/comment-sicko.md | adapted |
 
+## cursor/plugins pstack (MIT) @ 2f87c85
+
+| dk file | Upstream path | Changes |
+|---|---|---|
+| skills/unslop | pstack/skills/unslop | adapted |
+
 ## humanlayer/humanlayer (Apache-2.0) @ 99abe67..legacy
 
 HumanLayer's default branch dropped these files in `d8197bab`; its `legacy` branch and `legacy-final` tag carry them unchanged at the pin.
