@@ -157,6 +157,9 @@ or only the one the fix brought. Run it before replacing or pruning a suite.
 Its branch mode undoes the current change alone, the red run `dk:verify` asks
 of a bug fix, then each part of it on its own, and exits 1 when no test notices
 the change or one of its parts.
+Its steady mode runs a change's tests 20 times and names each one that was red
+in a run. `dk:verify` asks for it when the `tier` line carries `timing:`, which
+says that a test line the change adds waits or uses threads.
 
 ### Where a command gets stopped
 

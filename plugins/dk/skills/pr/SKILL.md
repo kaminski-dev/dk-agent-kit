@@ -22,7 +22,7 @@ Use this template for writing the PR body:
 
 - **Before:** <screenshot/output/failing test run>
   **After:** <screenshot/output/passing test run>
-- **Old rows:** <only when the tier line ends with `old rows: <path>`>
+- **Old rows:** <only when the tier line carries `old rows: <path>`>
 
 ## Also in this PR
 
@@ -213,7 +213,7 @@ A proof whose before and after are meant to be equal (a refactor) shows the scen
 
 Performance work shows before and after numbers from the same measurement.
 
-When the tier line ends with `old rows: <path>`, an `**Old rows:**` line holds what `dk:verify`'s Read rule over stored rows or Migration row asks for, or says the repo has no history data and what that leaves unproven. `dk-guard` denies the PR without it; a batch PR into `main` needs none.
+When the tier line carries `old rows: <path>`, an `**Old rows:**` line holds what `dk:verify`'s Read rule over stored rows or Migration row asks for, or says the repo has no history data and what that leaves unproven. `dk-guard` denies the PR without it; a batch PR into `main` needs none.
 
 ### Merge Danger
 

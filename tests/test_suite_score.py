@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs dk:suite-score's `suite-score` command against fixture repos: each outcome of a corpus run, the JSON it writes,
-the corpus it proposes from history, branch mode's exit codes, the test runners it reads, and that the caller's
+the corpus it proposes from history, branch mode's exit codes, how steady tests are over many runs, the test runners it reads, and that the caller's
 checkout, index, branches and worktrees are as they were after every run, a killed one included.
 
 The fixture suites run under Python's own unittest, so no check needs a package; the Go one skips without `go`.
@@ -510,6 +510,80 @@ branch("--test", f"sleep 60 & echo $! > {marker}")
 alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
 check("a server the tests leave running ends with its run", not alive.strip() or alive.startswith("Z"), alive)
 
+# steady: the tests run many times on the change as it is (#280). The fixture's test is red in every third run.
+def steady(d, *args):
+    return score(d, "steady", "main", "--test", UNITTEST, *args)
+
+
+def last(out):
+    return (out.stdout.splitlines() or [""])[-1]
+
+
+third = TMP / "third-run"
+waits = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": CART,
+              "shop/tax.py": TAX, "tests/test_cart.py": suite("Cart", case("adds", "self.assertTrue(cart)"))})
+sh(waits, "git", "checkout", "-q", "-b", "work")
+commit(waits, "Tax a German order at 19", {"shop/tax.py": "def rate(country):\n    return 19\n"})
+write(waits, {"tests/test_wait.py": f"import pathlib\n{suite('Wait', '')}    def test_third(self):\n"
+                                    f"        runs = pathlib.Path({str(third)!r})\n"
+                                    "        runs.write_text(runs.read_text() + 'x' if runs.exists() else 'x')\n"
+                                    "        self.assertEqual(tax.rate('de'), 19)\n"
+                                    "        self.assertTrue(len(runs.read_text()) % 3)\n"})
+out = steady(waits)
+check("a test red in every third run is not steady, named with its count, and exits 1",
+      out.returncode == 1 and last(out) == "not steady: test_third (tests.test_wait.Wait.test_third) red in 6 of 20 runs",
+      out.stdout + out.stderr)
+check("it ran 20 times, on the uncommitted test and the committed change", third.read_text() == "x" * 20, out.stdout)
+
+third.unlink()
+out = steady(waits, "--runs", "2")
+check("a test green in every run is steady and exits 0", (out.returncode, last(out)) == (0, "steady: 2 of 2 runs green"),
+      out.stdout + out.stderr)
+counted = TMP / "counted"
+COUNT = f"echo x >> {counted}; n=$(wc -l < {counted}); "
+
+
+def counting(command, *args):
+    """steady on a command that knows its run's number as $n: the result, and how often it ran."""
+    counted.unlink(missing_ok=True)
+    out = steady(waits, "--test", COUNT + command, *args)
+    return out, counted.read_text().count("x") if counted.exists() else 0
+
+
+for args, times in (((), 20), (("--runs", "5"), 5)):
+    out, ran = counting("true", *args)
+    check(f"steady {' '.join(args) or 'by default'} runs {times} times",
+          (out.returncode, ran, last(out)) == (0, times, f"steady: {times} of {times} runs green"), out.stdout + out.stderr)
+check("steady refuses to run no time", steady(waits, "--runs", "0").returncode == 2)
+RED = "echo 'FAIL: test_{0} (a.B.test_{0})'"
+out, ran = counting(f"[ $n = 2 ] && {RED.format('a')}; [ $n -gt 1 ] || exit 0; {RED.format('b')}; exit 1", "--runs", "3")
+check("each unsteady test gets its line, the one red most often last", out.returncode == 1 and out.stdout.endswith(
+    "\nnot steady: test_a (a.B.test_a) red in 1 of 3 runs\nnot steady: test_b (a.B.test_b) red in 2 of 3 runs\n"),
+      out.stdout + out.stderr)
+for what, command, args, why in (
+    ("red and names no test", "[ $n != 2 ]", (), "run 2 of 20 went red and named no test"),
+    ("does not finish", "[ $n != 2 ] || sleep 60", ("--timeout", "1"), "run 2 of 20 did not finish in 1.0 s"),
+    ("does not build", "[ $n != 2 ] || { printf 'FAIL\\ta/b [build failed]\\n'; exit 1; }", (),
+     "tests do not build in run 2 of 20: a/b"),
+    ("answers from go test's cache", "[ $n != 2 ] || printf 'ok  \\ta/b\\t(cached)\\n'", (),
+     "run 2 of 20 did not run a/b again"),
+    ("answers from Gradle's outputs", "[ $n != 2 ] || echo '> Task :a:b:test UP-TO-DATE'", (),
+     "run 2 of 20 did not run :a:b:test again"),
+    ("answers from Gradle's build cache", "[ $n != 2 ] || echo '> Task :integrationTest FROM-CACHE'", (),
+     "run 2 of 20 did not run :integrationTest again"),
+):
+    out, ran = counting(command, *args)
+    check(f"a run that {what} is no result, ends the runs and exits 2", (out.returncode, ran) == (2, 2)
+          and last(out).startswith(f"no result: {why}"), out.stdout + out.stderr)
+out, ran = counting("printf '> Task :compileTestJava UP-TO-DATE\\n> Task :testClasses UP-TO-DATE\\n> Task :test\\n'",
+                    "--runs", "2")
+check("a Gradle run that only skips compiling is a run", out.returncode == 0, out.stdout + out.stderr)
+out, ran = counting("[ -f built ] || exit 1", "--runs", "3", "--setup", "[ ! -f built ] && touch built")
+check("the setup runs once, before the first run", (out.returncode, ran) == (0, 3), out.stdout + out.stderr)
+out = steady(waits, "--setup", "exit 1")
+check("a setup that fails is no result and exits 2",
+      out.returncode == 2 and last(out).startswith("no result: the setup failed"), out.stdout + out.stderr)
+
 # What each runner prints when a test fails, and when one does not compile or load.
 RUNNERS = (
     ("Vitest", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > the list > sorts by name\nAssertionError: no\n",
@@ -655,6 +729,13 @@ if shutil.which("go"):
                                   f"func TestClock(t *testing.T) {{ {call}; _ = time.Second }}\n"})
         out = score(app, "branch", "base", "--test", "go test -timeout 5s ./...")
         check(f"go test: {what}", out.returncode == 0 and f"    {failing}\n" in out.stdout, out.stdout + out.stderr)
+    # Its cache answers the second run, so 20 runs would be one (#280).
+    out = score(app, "steady", "main", "--runs", "3", "--test", "go test ./tax")
+    check("go test: a run answered from the cache is no run", out.returncode == 2
+          and "did not run example.com/app/tax again" in last(out), out.stdout + out.stderr)
+    out = score(app, "steady", "main", "--runs", "3", "--test", "go test -count=1 ./tax")
+    check("go test: -count=1 runs the tests each time",
+          (out.returncode, last(out)) == (0, "steady: 3 of 3 runs green"), out.stdout + out.stderr)
 else:
     print("SKIP go test: no go on PATH")
 
