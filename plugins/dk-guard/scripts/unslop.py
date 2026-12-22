@@ -9,7 +9,8 @@ skill; a hit of a hint-level rule has `hint` in front. The rules:
 <rules>
 
 Never reported: fenced blocks, code spans, block quotes (the lines that start with `>`), URLs and link targets, HTML
-comments, a commit message's trailer lines, and lines that start with `Closes #N` or `Refs #N`. --skip-lines names a
+comments, a table cell that holds only a dash, a commit message's trailer lines, and lines that start with `Closes #N`
+or `Refs #N`. Rule 13 also skips what stands in double quotes on one line. --skip-lines names a
 file, such as a PR template, whose lines are skipped where the text holds them as they are; a ticked checkbox still
 counts as the template's line.
 
@@ -28,8 +29,9 @@ import sys
 
 Hit = collections.namedtuple("Hit", "line rule level phrase")
 # languages: "all", or "en" for English only. find: a pattern, matched without regard to case. context: how the
-# phrase grows from the match, by the words beside it ("words") or not at all ("").
-Rule = collections.namedtuple("Rule", "number level languages what find context")
+# phrase grows from the match, or from its named group, by the words beside it ("words") or not at all ("").
+# in_quotes: whether it reads what stands in double quotes, which may be a page's or another person's words.
+Rule = collections.namedtuple("Rule", "number level languages what find context in_quotes", defaults=[True])
 
 MARKER = r"(?:[-*+]|\d+[.)])[^\S\n]+"
 # A line break that ends a paragraph: before a blank line, a list item, a quote, a heading, a table row or a fence.
@@ -55,6 +57,9 @@ SMALL_WORD = r"(?:an?|the|and|or|of|in|to|for|with|on|at|by|from|as|vs|but|nor|v
 # What follows a noun at the start of a sentence: a preposition, a conjunction or a verb.
 NOUN_FOLLOWS = (r"of|in|on|at|for|from|with|to|by|over|per|vs|than|as|and|or|but|not|is|are|was|were|has|had|can|could|will"
                 r"|would|may|might|must|should|comes?|matters|means|gives|makes|helps|grows")
+# Of dk:pr, dk:triage and dk:to-spec.
+KIT_HEADINGS = ("Merge Danger|Agent Brief|Triage Notes|Problem Statement|User Stories|Implementation Decisions"
+                "|Testing Decisions|Out of Scope|Further Notes")
 
 RULES = [
     Rule(3, "hint", "en", "a trailing `-ing` phrase that adds no fact (rough)", words(
@@ -63,28 +68,43 @@ RULES = [
         r"(?=[^.!?,;\n]*(?:\n[^.!?,;\n]+)*(?:[.!?]|\n|\Z))"), ""),
     Rule(7, "deny", "en", "AI vocabulary", words(
         r"additionally|crucial(?:ly)?|delv(?:e|es|ed|ing)|enhanc(?:e|es|ed|ing)|foster(?:s|ed|ing)?"
-        r"|landscapes?(?! (?:mode|orientation|format|layout|page))|pivotal|showcas(?:e|es|ed|ing)"
+        # A photo in landscape is no metaphor.
+        r"|(?:evolving|changing|shifting|competitive|digital|modern|current|broader|vibrant) landscapes?|landscapes? of"
+        r"|pivotal|showcas(?:e|es|ed|ing)"
         r"|(?<!old\s)(?<!new\s)testaments?|vibrant"
         # `an underscore` is a character.
         r"|underscor(?:ed|ing)|underscores? (?:the|that|this|how|why|our|its|their)"), ""),
     Rule(8, "hint", "en", "`serves as`, `stands as`, `boasts`, `features` for `is` or `has`", words(
-        r"(?:serve[sd]?|serving|stands?|stood) as(?! (?:many|much|few|of))|boast(?:s|ed|ing)?"
+        # `the soup is served as a starter` is the verb.
+        r"(?:serves?|(?<!is\s)(?<!are\s)(?<!was\s)(?<!were\s)(?<!be\s)(?<!been\s)served|serving|stands?|stood) as"
+        r"(?! (?:many|much|few|of))|boast(?:s|ed|ing)?"
         # `the features a user sees` is a noun.
         r"|(?<!the\s)(?<!new\s)(?<!all\s)(?<!of\s)features (?:an?|several|many|multiple|two|three)"), ""),
     Rule(9, "deny", "en", "`not just X, but Y`",
          words(r"(?:not|\w{2,8}n['\u2019]t) (?:just|only|merely|simply) (?:(?!" + BLOCK_END + r")[^.!?;]){1,120}?\sbut"),
          ""),
-    Rule(13, "deny", "all", "em dashes, en dashes, and hyphens used as dashes",
-         # Between two digits a hyphen is a minus, after or before `|` it is an empty table cell.
-         r"[\u2013\u2014\u2015]+|(?<=[^\s|\d-][ \t])-{1,3}(?=[ \t]+[^\s|]|[ \t]*$)"
-         r"|(?<=\d[ \t])-{1,3}(?=[ \t]+[^\s|\d]|[ \t]*$)|(?<=[^\W\d_])--(?=[^\W\d_])", "words"),
+    Rule(13, "deny", "all", "em dashes, and en dashes and double hyphens used as dashes",
+         # An en dash with no space beside it joins a range: `4\u20137`, `Q2\u2013Q4`. So does one between two dates.
+         r"[\u2014\u2015]+|(?-i:(?<=[a-z\u00df-\u00ff])\u2013+(?=[a-z\u00df-\u00ff]))"
+         r"|(?:(?<!\S)\u2013+|\u2013+(?!\S))"
+         r"(?!(?<=\d[ \t]\u2013)[ \t]+(?:\d|(?-i:[A-Z])[a-z]{2,8}\.?[ \t]\d))"
+         # After or before `|` it is an empty table cell, between two digits a minus.
+         r"|(?<=[^\s|\d-][ \t])-{2,3}(?=[ \t]+[^\s|]|[ \t]*$)"
+         r"|(?<=\d[ \t])-{2,3}(?=[ \t]+[^\s|\d]|[ \t]*$)|(?<=[^\W\d_])--(?=[^\W\d_])", "words", in_quotes=False),
+    Rule(13, "hint", "all", "a spaced hyphen, which may be a dash or name the character (rough)",
+         r"(?<=[^\s|-][ \t])-(?=[ \t]+[^\s|\d]|[ \t]*$)", "words", in_quotes=False),
     Rule(16, "hint", "en", "a bold label and colon whose line repeats the label (rough)",
          # The label's last word, up to its ending, is among the line's first four.
-         r"\*\*[^*:\n]{0,40}?\b(\w{4,}?)\w{0,3}[^\w*:\n]*(?::\*\*|\*\*:)(?:[^\w\n]+\w+){0,3}?[^\w\n]+\1\w*", ""),
+         r"\*\*[^*:\n]{0,40}?\b(\w{4,}?)\w{0,3}[^\w*:\n]*(?::\*\*|\*\*:)(?!\W*!\[)(?:[^\w\n]+\w+){0,3}?[^\w\n]+\1\w*", ""),
     Rule(17, "hint", "en", "a heading in title case (rough)",
-         r"(?-i:^#{1,6}[^\S\n]+(?=[^\n]*\w[^\S\n]+[A-Z][a-z]+\b)(?![^\n]*\s(?!" + SMALL_WORD + r")[a-z])[^\n]*\S)",
+         # The skills of the kit prescribe these headings as they are.
+         r"(?-i:^#{1,6}[^\S\n]+(?!(?:" + KIT_HEADINGS + r")[^\S\n]*$)(?=[^\n]*\w[^\S\n]+[A-Z][a-z]+\b)(?![^\n]*\s(?!" + SMALL_WORD + r")[a-z])[^\n]*\S)",
          ""),
-    Rule(18, "deny", "all", "emojis", "(?:" + EMOJI + ")+", ""),
+    Rule(18, "deny", "all", "decorative emojis: one that opens or ends a line, or opens a list item, a heading or a cell",
+         # Inside a sentence it is what a page shows or a test sends.
+         r"(?:^[^\S\n]*(?:(?:" + MARKER + r"|#{1,6}[^\S\n]+)(?:\[[ xX]\][^\S\n]+)?)?|\|[^\S\n]*)(?:\*\*|__)?"
+         r"(?P<phrase>(?:" + EMOJI + r")+)"
+         r"|(?<=[^\S\n])(?P<last>(?:" + EMOJI + r"[^\S\n]*)+)$", ""),
     Rule(19, "deny", "en", "curly quotes and apostrophes",
          r"[\u201c\u201e][^\u201c\u201d\u201e\n]*[\u201c\u201d]|\u2018[^\u2018\u2019\n]*\u2019(?!\w)"
          r"|\w{0,30}[\u201c-\u201f\u2018-\u201b]\w{0,30}", ""),
@@ -98,7 +118,8 @@ RULES = [
              r"|you(?: are|['\u2019]re) (?:(?:absolutely|completely|totally|quite|so) )?right"
              r"|(?:absolutely|certainly|definitely|sure|of course|agreed|perfect)(?=[!,.])|i (?:\w+ )?agree"), ""),
     Rule(23, "deny", "en", "filler", words(
-        r"in order to|(?:it is|it['\u2019]s) (?:important|worth|crucial|useful) (?:to note|noting) that"
+        # `from a heap in order to each player` is no purpose.
+        r"in order to(?! (?:each|every|the|an?|its|their)\b)|(?:it is|it['\u2019]s) (?:important|worth|crucial|useful) (?:to note|noting) that"
         r"|it should be noted that|due to the fact that|at this point in time"), ""),
     Rule(26, "hint", "en", "abstract metaphor nouns", words(
         r"substrates?|wedges?|vectors?|nexus|primitives?|harness(?:es)?|surfaces?|scaffolding|paradigms?|ratchets?"
@@ -133,7 +154,11 @@ SKIPPED = (
     r"|(?P<comment><!--[\s\S]*?-->)"
     r"|(?<![`\\])(?P<ticks>`+)(?!`)(?:(?!" + BLOCK_END + r")[\s\S])*?(?<!`)(?P=ticks)(?!`)"
     r"|(?i:^[ \t]*(?:" + MARKER + r")*not folded in:[ \t]*same surface\b)"  # guard-bash.py requires the phrase
+    r"|(?<=\|)[ \t]*[\u2013\u2014-]+[ \t]*(?=\|)"
     r"|(?<=\]\()[^\s)]+|\bhttps?://[^\s<>|]+")
+# On one line, so that a lone quote or an inch mark hides nothing after it.
+QUOTED = (r"(?<![\w\"])\"(?=\S)[^\"\n]*(?<=\S)\"(?![\w\"])|\u201e[^\u201c-\u201e\n]*[\u201c\u201d]"
+          r"|\u201c[^\u201c-\u201e\n]*\u201d")
 TRAILER = r"[A-Za-z][A-Za-z0-9-]*:[ \t]"
 # `Change-Id` or `Signed-off-by`: `Note:` or `Follow-up:` alone does not make a last paragraph a trailer block.
 TRAILER_KEY = r"(?:[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)+|[A-Za-z-]+-[Bb]y):"
@@ -187,14 +212,16 @@ def lint(text, skip_lines=(), lang=None):
     text = text.replace("\r\n", "\n")
     shown, text = text, readable(text, skip_lines)
     lang = lang or language(text)
+    unquoted = re.sub(QUOTED, lambda m: blank(m[0], "\0"), text)
     found = []
     for rule in RULES:
         if rule.languages not in ("all", lang):
             continue
-        for m in re.finditer(rule.find, text, re.M | re.I):
-            hit = Hit(text.count("\n", 0, m.start()) + 1, rule.number, rule.level,
-                      phrase_at(shown, m.start(), m.end(), rule.context))
-            found.append((m.start(), hit))
+        for m in re.finditer(rule.find, text if rule.in_quotes else unquoted, re.M | re.I):
+            start, end = m.span(m.lastgroup or 0)
+            hit = Hit(text.count("\n", 0, start) + 1, rule.number, rule.level,
+                      phrase_at(shown, start, end, rule.context))
+            found.append((start, hit))
     return [hit for _, hit in sorted(found)]
 
 
