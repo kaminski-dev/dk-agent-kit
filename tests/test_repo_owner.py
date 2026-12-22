@@ -29,7 +29,8 @@ def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, 
         gh=True):
     """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer.
     instead_of maps a URL prefix to the one git fetches from instead (`url.<to>.insteadOf <from>`); origin_url
-    replaces origin's configured URL; origin_more adds URLs to origin after its first (`git remote set-url --add`); without gh the machine has none."""
+    replaces origin's configured URL; origin_more adds URLs to origin after its first (`git remote set-url --add`); gh is
+    whether the machine has one."""
     root = pathlib.Path(tempfile.mkdtemp(prefix="dk-repo-owner-"))
     try:
         (root / ".bin").mkdir()

@@ -28,7 +28,8 @@ def check(name, ok, detail=""):
 
 def run(remotes, notes=(), repos=None, gh=STAND_IN):
     """review-notes in a checkout with these {name: URL} remotes, HOME holding a notes file for each of `notes`. gh is
-    the shell command that answers for it, or None for a machine without one. Returns its exit code, its output with HOME written as ~, its stderr, and whether it called gh."""
+    the shell command that answers for it, or None for a machine without one. Returns its exit code, its output with
+    HOME written as ~, its stderr, and whether it called gh."""
     root = pathlib.Path(tempfile.mkdtemp(prefix="dk-review-notes-"))
     try:
         (root / ".bin").mkdir()
