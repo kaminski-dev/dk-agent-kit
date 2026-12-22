@@ -50,7 +50,6 @@ BODY_ENDPOINT = re.compile(r"/(?:comments|replies|reviews|issues|pulls)(?:/\d+)?
 BODY_VARIABLE = re.compile(r"\bbody:\s*\$(\w+)")  # in a GraphQL mutation, and one given in the document itself
 BODY_INLINE = re.compile(r'\bbody:\s*("(?:\\.|[^"\\])*")', re.S)
 EXPANSION = re.compile(r"\$(?:\(\)|\w+|\{\w+\})")
-ESCAPE = re.compile(r"\\([`$\\\n])")
 ERROR = re.compile(r'"is_error":\s*true')
 HOME = re.compile(r"/(?:home|Users)/[^/]+|/root(?=/|$)")
 # What a command that names a file may do to it, beside a redirection.
@@ -124,13 +123,6 @@ def given_bodies(data):
     comments = data.get("comments")
     return [part["body"] for part in (data, *(comments if isinstance(comments, list) else []))
             if isinstance(part, dict) and isinstance(part.get("body"), str)]
-
-
-def unescape_heredocs(segs):
-    """Read each here-doc the shell expands as it hands it on: without the backslash before a backtick, `$` or `\\`."""
-    for seg in segs:
-        if seg.heredoc_fills:
-            seg.heredoc_bodies = [ESCAPE.sub(lambda m: m[1].strip("\n"), body) for body in seg.heredoc_bodies]
 
 
 def printf_text(words):
@@ -289,7 +281,7 @@ def bash_texts(cmd, cwd, files, when):
             if name and (name != API or "body" in " ".join(words)):
                 yield name, None
         return
-    unescape_heredocs(segs)
+    guard.unescape_heredocs(segs)
     guard.read_body_file = lambda path: files.read(path, when) or ""  # commit_messages reads a -F file with it
     yield from BashCall(cwd, files, when).texts(segs, guard.commit_messages(segs, cwd))
 

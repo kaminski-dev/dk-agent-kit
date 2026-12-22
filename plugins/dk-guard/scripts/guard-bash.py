@@ -18,7 +18,10 @@ or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
 cannot read, and on any error of its own) or put an AI trailer into another
 owner's history (`git commit` with a Claude or Anthropic co-author line or an
 Assisted-by line in its message, where a remote names an owner other than the gh
-user; a message or a repo it cannot read passes) or removed a
+user; a message or a repo it cannot read passes) or sent other people a text that
+breaks a deny rule of dk-unslop (the body of a PR, an issue or a comment, a commit
+message; its hints are handed on, and a text it cannot read, a line of another
+owner's template and any error of this rule pass) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
@@ -1776,7 +1779,7 @@ def comment_review_finding(path, refs, switches, commits=(), deadline=None):
 
 COMMIT_VALUE_OPTIONS = {"--reuse-message", "--reedit-message", "--fixup", "--squash", "--author", "--date", "--template",
                         "--cleanup", "--trailer", "--pathspec-from-file"}
-Commit = collections.namedtuple("Commit", "path message on_disk")
+Commit = collections.namedtuple("Commit", "path message on_disk file")
 
 
 def commit_message_options(args):
@@ -1814,8 +1817,8 @@ REBASE_EXEC = LazyPattern(r"(?:^|\\n|\n)exec[ \t]+((?:(?!\\n)[^\n])+)")  # a tod
 
 
 def commit_messages(segs, cwd):
-    """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, and
-    whether that came from a file on disk. A commit in an `exec` line of a rebase todo the call writes counts too.
+    """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, whether
+    that came from a file on disk, and the path of its -F <file>, or None. A commit in an `exec` line of a rebase todo the call writes counts too.
     The message is what the call gives in -m, in -F <file> (as an earlier here-doc of the call writes it, else as it
     is on disk) or in the here-doc of `-F -`. In -m, a variable the call set is filled in, and so is a
     `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a here-doc's text is as written, unexpanded and
@@ -1841,11 +1844,11 @@ def commit_messages(segs, cwd):
 
 
 def commit_message(args, seg, path, walk, written):
-    """(message, on_disk) of a Commit, from the words after `commit` in the segment `seg`, run in `path`."""
+    """(message, on_disk, file) of a Commit, from the words after `commit` in the segment `seg`, run in `path`."""
     messages, files = commit_message_options(args)
     printed = iter([text for sub in seg.subs if sub and (text := printed_heredoc(sub[0])) is not None])
     texts = [re.sub(r"\$\(\)", lambda m: next(printed, m.group()), walk.resolve(m, seg)[0]) for m in messages]
-    on_disk = False
+    on_disk, file = False, None
     for name, attached in files[-1:]:
         if name == "-":
             texts.append(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None)
@@ -1859,7 +1862,7 @@ def commit_message(args, seg, path, walk, written):
         else:
             parts = [printed_heredoc(writer) for _, writer, _ in writes]
             texts.append(None if None in parts or writes[0][0] not in TRUNCATES else "\n".join(parts))
-    return None if not texts or None in texts else "\n\n".join(texts), on_disk
+    return None if not texts or None in texts else "\n\n".join(texts), on_disk, file
 
 
 # A Claude co-author by name alone (`Claude`, `Claude Opus 5`, `claude[bot]`), so that a person called Claude with a
@@ -1872,7 +1875,7 @@ AI_TRAILER = LazyPattern(r"^[ \t]*(?:Assisted-by[ \t]*:|Co-Authored-By[ \t]*:(?:
 def ai_trailer_words(segs, cwd):
     """A `git commit` whose message carries an AI trailer, in a repo of another owner. A command the splitter cannot
     read passes: its raw text does not tell which here-doc feeds the commit."""
-    for path, message, on_disk in commit_messages(segs, cwd):
+    for path, message, on_disk, _ in commit_messages(segs, cwd):
         lines = [m.group().strip() for m in AI_TRAILER.finditer(message or "")]
         if lines and (owner := other_owner(path)):
             shown = " and ".join(f"`{line[:120]}`" for line in dict.fromkeys(lines))
@@ -2859,10 +2862,190 @@ def heredoc_backtick_words(segs):
     return next((heredoc_backtick_findings(span) for seg in segs for span in seg.heredoc_backticks), [])
 
 
+OUTGOING_TEXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outgoing-text.py")
+# The gh commands whose body is linted, each with what a denial calls it. Those without a past hit have no rule:
+# .out-of-scope/unhit-guard-shapes.md.
+TEXT_COMMANDS = {("pr", "create"): "PR body", ("pr", "new"): "PR body", ("pr", "edit"): "PR body",
+                 ("issue", "create"): "issue body", ("issue", "new"): "issue body", ("issue", "edit"): "issue body",
+                 ("issue", "comment"): "comment", ("pr", "comment"): "comment"}
+API_FIELD = LazyPattern(r"(-[fF]|--(?:raw-)?field)(?:$|=?(.+))", re.S)
+HEREDOC_ESCAPE = LazyPattern(r"\\([`$\\\n])")
+# Commands that leave the files they name as they are, sed without -i among them.
+FILE_READERS = FILE_CHECKS | set(PATTERN_TOOLS) | {"cat", "head", "tail", "wc", "diff", "echo", "printf", "cd", "git",
+                                                  "gh", "dk-comment-edit", "dk-unslop"}
+IN_PLACE = LazyPattern(r"-[A-Za-z]*i.*|--in-place.*", re.S)
+
+
+def sent_as(words):
+    """What a command's words send to other people, as a denial names it, or None."""
+    if words and os.path.basename(words[0]) == "git":  # a rebase may run a `git commit` of its todo
+        return "commit message" if git_subcommand(words, None)[0][:1] in (["commit"], ["rebase"]) else None
+    if words and os.path.basename(words[0]) == "dk-comment-edit":
+        return "comment" if len(words) > 2 else None
+    args = gh_args(words) or []
+    if args[:1] == ["api"]:
+        return None if api_reads(args[1:]) else "body"
+    return TEXT_COMMANDS.get(tuple(args[:2]))
+
+
+def unescape_heredocs(segs):
+    """Turn each here-doc the shell expands into the text it hands on: without the backslash before a backtick, `$` or
+    `\\`, and without an escaped line break."""
+    for seg in segs:
+        if seg.heredoc_fills:
+            seg.heredoc_bodies = [HEREDOC_ESCAPE.sub(lambda m: m[1].strip("\n"), body) for body in seg.heredoc_bodies]
+
+
+class CallFiles:
+    """The files a call names, as they are when one of its commands runs: what the call's here-docs wrote, else what is
+    on disk. A file that an earlier command may have changed in another way is unknown."""
+
+    def __init__(self, cwd):
+        self.walk, self.written, self.said, self.fresh = Walk(cwd), {}, [], {}
+
+    def filled(self, seg):
+        """The segment's words with the call's variables and each `$(cat <<EOF)` filled in; another substitution stays
+        `$()`."""
+        subs, words = iter(seg.subs), []
+        for word in seg.words:
+            first, *rest = word.split("$()")
+            text = self.walk.resolve(first, seg)[0]
+            for part in rest:
+                sub = next(subs, None)
+                printed = printed_heredoc(sub[0]) if sub and len(sub) == 1 else None
+                text += ("$()" if printed is None else printed) + self.walk.resolve(part, seg)[0]
+            words.append(text)
+        return words
+
+    def follow(self, seg):
+        """Take in what a command does to files and variables; returns its words from the program on, filled in."""
+        filled = self.filled(seg)
+        words = self.walk.follow(seg)
+        for name, op, value in assignments(filled):
+            if op == "=":  # an unknown part keeps the variable's name, so two files from `mktemp` stay apart
+                self.walk.values[name] = value.replace("$()", "${%s}" % name), self.walk.values[name][1]
+        program = os.path.basename(words[0]) if words else ""
+        if words and (program not in FILE_READERS or program in ("sed", "gsed") and any(map(IN_PLACE.fullmatch, words))):
+            self.said.append("\n".join([*(self.walk.resolve(w, seg)[0] for w in seg.words), *seg.heredoc_bodies]))
+        note_writes(self.written, self.walk, seg)
+        for op, target in seg.redirects:
+            if op in TRUNCATES:
+                self.fresh[os.path.basename(self.walk.guess(target, seg))] = len(self.said)
+        return command_words(filled)[1]
+
+    def before(self, segs):
+        """The segments one by one, each taken in once the next one is asked for."""
+        for seg in segs:
+            yield seg
+            self.follow(seg)
+
+    def changed(self, file):
+        name = os.path.basename(file)
+        return any(name in said for said in self.said[self.fresh.get(name, 0):])
+
+    def read(self, name, seg):
+        """(the text of the file `name`, or None; whether some of it is on disk before the call; the file's name)."""
+        file = self.walk.guess(name, seg)
+        writes = self.written.get(file, [])
+        parts = [printed_heredoc(writer) for _, writer, _ in writes]
+        on_disk = not any(op in TRUNCATES for op, _, _ in writes)
+        if on_disk and (os.path.exists(file) or not writes):
+            parts.insert(0, read_body_file(file).removesuffix("\n") or None)
+        text = None if None in parts or self.changed(file) else "\n".join(parts)
+        return text, on_disk, os.path.basename(file)
+
+
+def stored(name, seg, files):
+    """The text gh reads from a file option's value, `-` for stdin, as CallFiles.read gives it."""
+    if name == "-":
+        return seg.heredoc_bodies[-1] if seg.heredoc_bodies else None, False, None
+    return files.read(name, seg)
+
+
+def body_texts(words, seg, files):
+    """The bodies the words of a command other than `git commit` give, as (text, on_disk, file name or None)."""
+    if os.path.basename(words[0]) == "dk-comment-edit":
+        return [files.read(words[2], seg)]
+    args = gh_args(words)
+    if args[0] == "api":
+        return api_bodies(args[1:], seg, files)
+    bodies, named = body_options(args[2:])
+    if named:  # gh takes the last one
+        name, attached = named[-1]
+        return [stored("./" + name if attached and name.startswith("~") else name, seg, files)]
+    return [(body, False, None) for body in bodies[-1:]]
+
+
+def api_bodies(args, seg, files):
+    """The `body` fields of a `gh api` write, those of a review's line comments included."""
+    found, it = [], iter(args)
+    for w in it:
+        field = API_FIELD.fullmatch(w)
+        key, _, value = (field.group(2) or next(it, "")).partition("=") if field else ("", "", "")
+        if key != "body" and not key.endswith("[body]"):
+            continue
+        if field.group(1) in ("-F", "--field") and value.startswith("@"):
+            found.append(stored(value[1:], seg, files))
+        else:
+            found.append((value, False, None))
+    return found
+
+
+def outgoing_texts(segs, cwd):
+    """(what it is, text or None, whether it is on disk before the call, the directory of the command) for each text the
+    call sends to other people."""
+    files = CallFiles(cwd)
+    for path, message, on_disk, file in commit_messages(files.before(segs), cwd):
+        name = f" ({os.path.basename(file)})" if file else ""
+        yield "commit message" + name, None if file and files.changed(file) else message, on_disk, path
+    files = CallFiles(cwd)
+    for seg in segs:
+        words = files.follow(seg)
+        what = sent_as(words)
+        if what and what != "commit message":
+            for text, on_disk, name in body_texts(words, seg, files):
+                yield f"{what} ({name})" if name else what, text, on_disk, files.walk.path(seg)
+
+
+def foreign_template(path, outgoing):
+    """The template lines a text sent from the directory `path` may repeat as they are: none in a repo of the gh user."""
+    root = git_read(path, "rev-parse", "--show-toplevel") if other_owner(path) else None
+    return outgoing.template_lines(root) if root else []
+
+
+def lint_findings(rows):
+    """outgoing-text.py's finding on texts given as outgoing_texts gives them. A bug here never blocks a call: any error
+    passes."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("outgoing_text", OUTGOING_TEXT)
+        outgoing = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(outgoing)
+        finding = outgoing.check([outgoing.Text(what, text, on_disk, lambda path=path: foreign_template(path, outgoing))
+                                  for what, text, on_disk, path in rows])
+        return [finding] if finding else []
+    except (Exception, SystemExit):
+        return []
+
+
+def text_findings(segs, cwd):
+    """lint_findings of a call split into `segs`, None for one the splitter cannot read: it passes, as a text the guard
+    cannot read does."""
+    try:
+        if not any(sent_as(command(seg)[1]) for seg in segs or []):
+            return []
+        unescape_heredocs(segs)
+        rows = list(outgoing_texts(segs, cwd))
+    except Exception:
+        return []
+    return lint_findings(rows) if any(text for _, text, _, _ in rows) else []
+
+
 def decide(cmd, cwd, background=False, agent_type=None):
     import time
-    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
     segs = split(cmd)
+    outgoing = text_findings(segs, cwd)
+    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
     if segs is None:  # a command the splitter cannot read gets the raw-string checks, so the guard never fails open
         raw = strip_heredocs(cmd)
         findings = check_docker(raw) + check_git(raw, cwd) + check_credentials(raw) + check_gh(raw) \
@@ -2878,6 +3061,7 @@ def decide(cmd, cwd, background=False, agent_type=None):
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
             + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
             + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd)
+    findings = outgoing + findings
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]

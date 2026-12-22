@@ -273,15 +273,14 @@ check("the samples file quotes each hit in its line, with its call", all(x in sa
       ("## Rule 13 (deny)", "One \u2014 two.", "The harness \u2014 yes.", "toolu_1", "git commit")) and "toolu_2" not in samples, samples)
 past = samples.partition("# One past command")[2]
 check("one past command per channel with a denying hit, with the guard's verdict on it today",
-      "## git commit" in past and "allow" in past and "gh pr comment" not in past and DASH in past, samples)
+      "## git commit" in past and "The guard today: deny" in past and "gh pr comment" not in past and DASH in past, samples)
 
 SIGNED = "\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)"
-p = Projects().call("mcp__t3-code__pull_request_create", title="T", body=SIGNED)
-p.call("mcp__t3-code__pull_request_create", title="T", body=f"{DASH} This body is longer than the one the hook denies today, which says who made it.")
-p.bash(f"git commit -m '{DASH}'; git commit -m 'Two.'").bash("git commit -m 'A longer message \u2014 in a call of its own.'")
+p = Projects().bash(f"git commit -m '{DASH}'").bash(f"git commit -m \"$(printf '{DASH}')\"; git commit -m 'Two.'")
+p.bash("git commit -m \"$(printf 'A longer message \u2014 in a call of its own.')\"")  # the extract reads printf, the guard does not
 past = replay(p)[1].partition("# One past command")[2]
 check("the past command is one the guard lets through and that sends one text, where there is one",
-      "longer than" in past and "Generated" not in past and "of its own" in past and "Two." not in past, past)
+      "The guard today: allow" in past and "of its own" in past and "Two." not in past, past)
 p = Projects().call("mcp__t3-code__pull_request_create", title="T", body=SIGNED)
 p.call("mcp__t3-code__pull_request_create", title="T", body=f"A longer body.\n\n{SIGNED}")
 past = replay(p)[1].partition("# One past command")[2]

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Runs pr-attribution.py as a real PreToolUse hook on MCP pull request payloads (#234, #251, #262).
+"""Runs pr-attribution.py as a real PreToolUse hook on MCP pull request and issue comment payloads (#234, #251, #262,
+#274).
 
 The host's PR tools (`mcp__t3-code__pull_request_create`, `mcp__github__update_pull_request` and the like) never
 reach the Bash guard. The hook denies a create or update whose `body` holds the `Generated with [Claude Code]` line
 outside a code span or fenced block, a create whose `body` lacks the `Old rows:` line its change owes, and a create
 whose commits add a comment line no comment reviewer read, in a repo of the gh user that GH_CONFIG_DIR's hosts.yml
-names (none by default); it prints nothing otherwise, and fails open. The matcher hooks.json gives it
-takes the PR tools of any server and no other tool.
+names (none by default). It denies a create or an issue comment whose `body` breaks a deny rule of dk-unslop, and
+hands on that lint's hints. It prints nothing otherwise, and fails open. The matcher hooks.json gives it
+takes those tools of any server and no other tool.
 """
 import contextlib
 import json
@@ -25,7 +27,8 @@ BODY = "## Summary\n\nA change.\n\nCloses #9"
 PR_TOOLS = ("mcp__t3-code__pull_request_create", "mcp__t3-code__pull_request_update",
             "mcp__github__create_pull_request", "mcp__github__update_pull_request",
             "mcp__plugin_x_github__create_pull_request")
-OTHER_TOOLS = ("mcp__github__add_issue_comment", "mcp__github__create_pull_request_review",
+COMMENT_TOOLS = ("mcp__t3-code__comment_on_issue", "mcp__github__add_issue_comment")
+OTHER_TOOLS = ("mcp__t3-code__create_issue", "mcp__github__create_pull_request_review",
                "mcp__t3-code__pull_request_respond", "mcp__github__pull_request_read", "Bash", "Agent",
                "create_pull_request")
 
@@ -235,6 +238,51 @@ def case_a_missing_check_or_an_unreadable_store_fails_open():
             os.chmod(store, 0o600)
 
 
+CREATE_TOOLS = ("mcp__t3-code__pull_request_create", "mcp__github__create_pull_request")
+SLOP = {"mcp__t3-code__pull_request_create": "The label is \u201eAlle\u201c again.\n\nCloses #9",  # the past calls' hits
+        "mcp__t3-code__comment_on_issue": "The label is \u201eAlle\" again."}
+
+
+def case_a_created_pr_or_an_issue_comment_that_breaks_an_unslop_deny_rule_is_denied():
+    for tool, body in SLOP.items():
+        assert_denied(run({"title": "t", "body": body}, tool=tool), ("dk:unslop", "line 1: rule 19", "block quote"))
+        assert_allowed(run({"title": "t", "body": 'The label is "Alle" again.'}, tool=tool))
+    for tool in CREATE_TOOLS + COMMENT_TOOLS:
+        assert_denied(run({"body": "It ran \u2014 then stopped."}, tool=tool), ("rule 13", "`ran \u2014 then`"))
+        assert_allowed(run({"body": "So:\n\n```\na \u2192 b\n```\n\nThe `a \u2192 b` form.\n\n> \u201eAlle\u201c \u2014 yes\n"}, tool=tool))
+
+
+def case_a_text_with_only_hints_passes_with_the_hint():
+    for tool in CREATE_TOOLS + COMMENT_TOOLS:
+        code, out, err = run({"body": "The retry belongs to the other surface."}, tool=tool)
+        spec = (out or {}).get("hookSpecificOutput", {})
+        assert code == 0 and "permissionDecision" not in spec, (code, out, err)
+        assert "rule 26" in spec.get("additionalContext", "") and "goes through" in spec["additionalContext"], out
+
+
+def case_the_lints_reason_joins_the_other_reasons_of_a_create():
+    with comments_checkout() as (main, tree, env, _, _):
+        assert_denied(run({"title": "t", "body": f"Warm first \u2014 then serve.\n\n{LINE}"}, cwd=tree, env=env),
+                      ("rule 13", "dk:pr", "app/cache.py:1"))
+        assert_denied(run({"title": "t", "body": "The other surface."}, cwd=tree, env=env), ("app/cache.py:1",))
+
+
+def case_the_host_tools_without_a_past_hit_are_not_linted():
+    for tool in ("mcp__t3-code__pull_request_update", "mcp__github__update_pull_request", "mcp__t3-code__create_issue",
+                 "mcp__t3-code__pull_request_respond", "mcp__t3-code__pull_request_review"):
+        assert_allowed(run({"number": 12, "body": SLOP["mcp__t3-code__comment_on_issue"]}, tool=tool))
+
+
+def case_a_template_line_passes_in_a_repo_of_another_owner_only():
+    for login, denied in (("someone", False), ("acme", True)):
+        with comments_checkout(login=login) as (main, tree, env, _, record):
+            record()
+            with open(os.path.join(tree, "PULL_REQUEST_TEMPLATE.md"), "w") as f:
+                f.write("## \U0001f4dd What changes\n")
+            result = run({"title": "t", "body": "## \U0001f4dd What changes\n\nA cache."}, cwd=tree, env=env)
+            assert_denied(result, ("line 1: rule 18",)) if denied else assert_allowed(result)
+
+
 def case_malformed_input_fails_open():
     assert_allowed(run(raw="not json"))
     assert_allowed(run(raw='["a list"]'))
@@ -254,8 +302,8 @@ def case_a_crash_fails_open():
 def case_a_tool_that_is_no_pr_tool_is_not_matched():
     rx = matcher()
     hook = open(HOOK).read()
-    assert f're.compile(r"{rx}")' in hook, "the hook's own PR_TOOL pattern differs from the hooks.json matcher"
-    for tool in PR_TOOLS:
+    assert f're.compile(r"{rx}")' in hook, "the hook's own TOOL pattern differs from the hooks.json matcher"
+    for tool in PR_TOOLS + COMMENT_TOOLS:
         assert re.search(rx, tool), (rx, tool)
     for tool in OTHER_TOOLS:
         assert not re.search(rx, tool), (rx, tool)

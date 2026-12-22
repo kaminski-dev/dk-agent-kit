@@ -95,8 +95,8 @@ RULES = [
     Rule(13, "hint", "all", "a spaced hyphen, which may be a dash or name the character (rough)",
          r"(?<=[^\s|-][ \t])-(?=[ \t]+[^\s|\d]|[ \t]*$)", "words", in_quotes=False),
     Rule(16, "hint", "en", "a bold label and colon whose line repeats the label (rough)",
-         # The label's last word, up to its ending, is among the line's first four.
-         r"\*\*[^*:\n]{0,40}?\b(\w{4,}?)\w{0,3}[^\w*:\n]*(?::\*\*|\*\*:)(?!\W*!\[)(?:[^\w\n]+\w+){0,3}?[^\w\n]+\1\w*", ""),
+         # The label's last word, up to its ending, is among the line's first four. guard-bash.py requires `Old rows:`.
+         r"\*\*(?!Old rows:)[^*:\n]{0,40}?\b(\w{4,}?)\w{0,3}[^\w*:\n]*(?::\*\*|\*\*:)(?!\W*!\[)(?:[^\w\n]+\w+){0,3}?[^\w\n]+\1\w*", ""),
     Rule(17, "hint", "en", "a heading in title case (rough)",
          # The skills of the kit prescribe these headings as they are.
          r"(?-i:^#{1,6}[^\S\n]+(?!(?:" + KIT_HEADINGS + r")[^\S\n]*$)(?=[^\n]*\w[^\S\n]+[A-Z][a-z]+\b)(?![^\n]*\s(?!" + SMALL_WORD + r")[a-z])[^\n]*\S)",
@@ -153,7 +153,7 @@ POLISH = frozenset("""ale aby ani bez by\u0142 by\u0142a by\u0142o b\u0119dzie c
 
 # What is skipped, tried from left to right, so the one that opens first wins: a fence inside a comment opens nothing.
 SKIPPED = (
-    r"^(?P<block>[ \t]*(?:" + MARKER + r")*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[\s\S]*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)"
+    r"^(?P<block>[ \t]*(?:" + MARKER + r")*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[\s\S]*?(?:^[ \t]*(?P=fence)(?:(?<=`)`*|(?<=~)~*)[ \t]*$|\Z)"
     r"|[ \t]*(?:" + MARKER + r")*>.*"
     r"|[A-Za-z]+(?:-[A-Za-z]+)*-[Bb]y:.*"
     r"|[ \t]*(?:" + MARKER + r")?(?:[Cc]loses|[Rr]efs):?[ \t]+(?:[\w.-]+/[\w.-]+)?#\d.*)"

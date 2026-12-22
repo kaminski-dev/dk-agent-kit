@@ -52,7 +52,8 @@ CASES = {
          "- a well-known item\n- pages 4-7, 9 - 3 = 6, 2\u20133.5 kg, [11\u201319], Q2\u2013Q4, Tue\u2013Thu, `v1`\u2013`v6`\n"
          "- 07:15 \u2013 09:45, May 1987 \u2013 Jul 1994\n| \u2014 | a | \u2013 |\n|\u2014|\u2014|\n\n\n---\n\n| a | b |\n|---|---|\n| - | run --all |\n\n- - nested\n"),
     16: ("hint", "Fine.\n\n- **Performance:** Performance improved.\n", 3, "**Performance:** Performance",
-         "- **Before:** the guard allows it.\n- **Cover:** ![cover, front](a.png)\n- **Speed.** Speed drops at 80 files.\n"),
+         "- **Before:** the guard allows it.\n- **Cover:** ![cover, front](a.png)\n- **Speed.** Speed drops at 80 files.\n"
+         "- **Old rows:** the same 40 rows.\n"),
     17: ("hint", "Fine.\n\n## Key Features of the Guard\n", 3, "## Key Features of the Guard",
          "## Merge Danger\n\n## Agent Brief\n\n## User Stories\n\n# Set up the guard\n\n## Step 2: Build it\n\n## GitHub API\n\n### 3. Read the Postgres log\n\nKey Features\n"),
     18: ("deny", "Fine.\n\n## \U0001f680 Release\n", 3, "\U0001f680", "\u2713 done, \u2717 failed, \u00a9 2026, 5 \u2265 4\n"
@@ -180,6 +181,7 @@ for name, text, line in [
     ("a fenced block", f"```text\n{D}\n```\n{D}\n", 4),
     ("a tilde fence that holds backticks", f"~~~\n```\n{D}\n~~~\n{D}\n", 5),
     ("a longer fence that holds a shorter one", f"````\n```\n{D}\n```\n{D}\n````\n{D}\n", 7),
+    ("a fence with a line that only looks like its end", f"```\n```~\n{D}\n```\n{D}\n", 5),
     ("a fence in a list item", f"- ```\n  {D}\n  ```\n- {D}\n", 4),
     ("a fence with no end", f"{D}\n\n```\n{D}\n", 1),
     ("three backticks around a word are a code span", f"```{D}```\n{D}\n", 2),

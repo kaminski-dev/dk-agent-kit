@@ -80,8 +80,7 @@ def verdict(guard, hook, row):
     if row["tool_name"] == "Bash":
         return guard.decide(row["tool_input"].get("command") or "", cwd,
                             row["tool_input"].get("run_in_background") is True, row.get("agent_type"))
-    reason = hook.decide({"tool_name": row["tool_name"], "tool_input": row["tool_input"], "cwd": cwd})
-    return ("deny", reason) if reason else ("allow", "")
+    return hook.decide({"tool_name": row["tool_name"], "tool_input": row["tool_input"], "cwd": cwd}) or ("allow", "")
 
 
 def replay_pr_open(path):
