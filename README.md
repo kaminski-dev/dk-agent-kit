@@ -222,9 +222,14 @@ with git alone, since a dry run asks GitHub about every branch), and the open
 `Due: <UTC timestamp>` line in their comments has passed with no verdict since,
 and the monthly runs whose last run is more than 35 days old or unrecorded:
 `dk:retro` in a repo set up for dk (`docs/agents/workflow.md`) with sessions,
-`dk:verify-doc-check` in one with `docs/agents/verify.md`. The list of changed
-files shrinks to keep the baseline inside 15 lines. It is silent outside a git
-repo.
+`dk:verify-doc-check` in one with `docs/agents/verify.md`. One more line says
+when this machine's setup is behind `bootstrap.sh`: the zsh alias list does not
+exist while zsh is your shell, or `~/.claude/settings.json` lacks a key or an
+array entry of `settings/user.fragment.json`, or holds another value than
+`--apply` would write there. It names up to three of them and counts the rest.
+The plugin finds the fragment in the checkout it runs from; a copy outside one
+skips the check. The list of changed files shrinks to keep the baseline inside
+15 lines. It is silent outside a git repo.
 
 A repo can require worktrees with one committed setting in its
 `.claude/settings.json`:

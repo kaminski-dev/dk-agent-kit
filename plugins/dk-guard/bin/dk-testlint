@@ -11,10 +11,11 @@ on test files:
 <rules>
 
 A test file has a `_test` or `test_` name, `.test.` or `.spec.` before its extension, the extension `.snap`, or a
-`tests`, `__tests__`, `e2e` or `testdata` directory above it. A repo names its real boundaries as backticked globs in
-the bullets of a `## Mock boundaries` section of docs/agents/workflow.md, the format of `## Risk paths`: a specifier,
-as the test writes it, or a test path that one of them matches is not reported (without regard to case, `*` crossing
-`/`).
+`tests`, `__tests__`, `e2e` or `testdata` directory above it, or a `test` directory directly under a `src` one. A
+`.java`, `.kt` or `.scala` file is one too when its name ends in `Test`, `Tests` or `IT`. A repo names its real
+boundaries as backticked globs in the bullets of a `## Mock boundaries` section of docs/agents/workflow.md, the format of
+`## Risk paths`: a specifier, as the test writes it, or a test path that one of them matches is not reported (without
+regard to case, `*` crossing `/`).
 
 Each finding is one line, `<path>:<line>: <rule>: <what to do>`. Exit 0 without a finding, 1 with one, 2 when <base>
 does not resolve or git cannot tell the change.
@@ -35,7 +36,7 @@ import sys
 WORKFLOW = "docs/agents/workflow.md"
 # The definition dk:code-review's `tier` documents. The two plugins install apart, so each carries its own.
 TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$"
-                       r"|\.(test|spec)\.[^/.]+$|\.snap$")
+                       r"|\.(test|spec)\.[^/.]+$|\.snap$|(^|/)src/test/|(Tests?|IT)\.(java|kt|scala)$")
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
 # what: its line in --help. extensions: the test files it reads. pattern: what it reports; its group `specifier`,
