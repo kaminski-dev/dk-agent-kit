@@ -581,6 +581,9 @@ for what, command, args, why in (
      "run 2 of 20 ran no test: Ran 0 tests in 0.000s"),
     ("runs no Vitest test", "[ $n != 2 ] || printf '\\033[2m      Tests \\033[22m \\033[33m1 skipped\\033[39m (1)\\n'", (),
      "run 2 of 20 ran no test: Tests  1 skipped (1)"),
+    ("finds no Vitest file", "[ $n != 2 ] || echo 'No test files found, exiting with code 0'", (),
+     "run 2 of 20 ran no test: No test files found, exiting with code 0"),
+    ("skips every bun test", "[ $n != 2 ] || printf ' 0 pass\\n 2 skip\\n 0 fail\\n'", (), "run 2 of 20 ran no test: 0 pass"),
 ):
     out, ran = counting(command, *args)
     check(f"a run that {what} is no result, ends the runs and exits 2", (out.returncode, ran) == (2, 2)

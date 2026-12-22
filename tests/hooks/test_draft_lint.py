@@ -104,6 +104,23 @@ def case_a_hit_the_draft_had_is_not_the_edits_and_a_second_one_is(home):
     assert_denied(run(home, "Edit", edit), "line 3: rule 9 ")
 
 
+def case_a_hit_that_forms_with_the_text_around_the_edit_is_the_edits(home):
+    for text, old, new, rule in (
+            ("We can use the cache.", "use", "leverage", 31), ("It ran, then stopped.", ",", " —", 13),
+            ("It is fast, but also small.", "is fast", "is not just fast", 9),
+            ("The step `a → b` ran.", "`a → b`", "a → b", 33), ("> a → b\n\nSo it ran.", "> a", "a", 33)):
+        path = put(draft(home), text + "\n")
+        assert_denied(run(home, "Edit", {"file_path": path, "old_string": old, "new_string": new}), f"line 1: rule {rule} ")
+
+
+def case_an_edit_that_spans_an_old_hit_and_leaves_it_passes(home):
+    path = put(draft(home), "It ran — then it stoped.\n")
+    edit = {"file_path": path, "old_string": "It ran — then it stoped."}
+    assert_passes(run(home, "Edit", {**edit, "new_string": "It ran — then it stopped."}))
+    assert_denied(run(home, "Edit", {**edit, "new_string": "It ran — then it stopped — twice."}), "`stopped — twice")
+    assert_denied(run(home, "Edit", {**edit, "new_string": "The run — it stopped."}), "`run — it`")
+
+
 def case_an_edit_whose_old_string_is_not_literally_in_the_draft_is_judged_on_its_text(home):
     path = put(draft(home), "It’s the “first” run.\n\nIt’s the “first” run.\n")  # the Edit tool matches these quotes
     for replace_all in (False, True):
