@@ -494,6 +494,29 @@ def each_part(scorer, base, change, changed, parts, green, whole_run):
     return 1 if counts[NOT_CAUGHT] else 2 if counts[NO_RESULT] else 0
 
 
+# A runner that answers from its cache did not run the test: go test's line for a package, Gradle's for a test task.
+CACHED = re.compile(r"^ok  \t(\S+)\t\(cached\)|^> Task (:(?:[^:\s]+:)*(?:test|(?!compile|process)\w*Test)) (?:UP-TO-DATE|FROM-CACHE)$",
+                    re.M)
+
+
+def without_result(run, log, which, timeout):
+    """Why a run says nothing about how steady the tests are, or None."""
+    if run.code is None:
+        return f"{which} did not finish in {timeout} s"
+    if run.setup_failed:
+        return "the setup failed"
+    if run.failing:
+        return None
+    if run.unbuilt:
+        return f"tests do not build in {which}: {', '.join(run.unbuilt)}"
+    if run.code:
+        return f"{which} went red and named no test"
+    if cached := CACHED.search(log.read_text(errors="replace")):
+        return (f"{which} did not run {cached.group(1) or cached.group(2)} again, its runner answered from a cache: "
+                "add -count=1 (go test) or --rerun (Gradle, on each test task)")
+    return None
+
+
 def steady(args, scorer, root):
     """Runs the tests many times on the change as it is and names each test that was red in one of the runs."""
     base, changed = change_since(args.base, root)
@@ -503,6 +526,10 @@ def steady(args, scorer, root):
         scorer.overlay(change, changed)
         for number in range(1, args.runs + 1):
             run = scorer.run(f"run-{number}", setup=number == 1)
+            log = scorer.out / f"run-{number}.log"
+            if why := without_result(run, log, f"run {number} of {args.runs}", args.timeout):
+                print(f"no result: {why}; {log}")
+                return 2
             tests = sorted({failure.test for failure in run.failing})
             red.update(tests)
             print(f"run {number}: " + (f"red, {', '.join(tests)}" if tests else "green") + f"; {run.seconds} s", flush=True)
@@ -594,6 +621,12 @@ def whole_number(text):
     return int(text)
 
 
+def at_least_one(text):
+    if not whole_number(text):
+        raise argparse.ArgumentTypeError("at least 1")
+    return int(text)
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      usage=argparse.SUPPRESS, add_help=True)
@@ -610,7 +643,7 @@ def parse(argv):
     mode.add_argument("--max-hunks", type=whole_number, default=20)
     mode = modes.add_parser("steady", parents=[runs])
     mode.add_argument("base")
-    mode.add_argument("--runs", type=whole_number, default=20)
+    mode.add_argument("--runs", type=at_least_one, default=20)
     mode = modes.add_parser("propose")
     mode.add_argument("range")
     mode = modes.add_parser("corpus", parents=[runs])
