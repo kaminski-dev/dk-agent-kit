@@ -67,6 +67,7 @@ check("a template's lines pass, and are asked for only when the text has a hit",
 check("a template that cannot be read lets the text through",
       outgoing.check([Text("a", SLOP, False, lambda: 1 / 0)]) is None)
 
+check("no alarm outlives a check", outgoing.signal.getitimer(outgoing.signal.ITIMER_REAL) == (0, 0))
 outgoing.SECONDS = 0.3
 start = time.monotonic()
 
@@ -82,8 +83,6 @@ def slow():
 got = outgoing.check([Text("a", SLOP, False, slow)])
 took = time.monotonic() - start
 check("the check stops at its time limit", got is None and took < 2, (got, took))
-time.sleep(0.4)
-check("and leaves no alarm behind", outgoing.signal.getitimer(outgoing.signal.ITIMER_REAL) == (0, 0))
 
 with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
     root = pathlib.Path(tmp)
@@ -121,6 +120,9 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
             (scripts / script).unlink()
             if text is not None:
                 (scripts / script).write_text(text + "\n")
+            if script == "unslop.py":
+                got = load(module).check([Text("a", SLOP)])
+                check(f"{script} {name}: check() gives no finding", got is None, got)
             got = bash(scripts, f"git commit -m '{SLOP}'")
             check(f"{script} {name}: the commit goes through", got[:2] == (0, None) and got[2] < 5, got)
             if name in ("raises", "never ends"):

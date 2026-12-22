@@ -1186,6 +1186,7 @@
   {"cmd": "cat > ~/scratch/9/body.md <<EOF\nThe \\`a → b\\` form for \\$HOME.\n\n\\`\\`\\`\na — b\n\\`\\`\\`\nEOF\ngh issue edit 12 --body-file ~/scratch/9/body.md", "expect": "allow"},
   {"cmd": "cat > ~/scratch/9/body.md <<EOF\nThe \\`a\\` form → b.\nEOF\ngh issue edit 12 --body-file ~/scratch/9/body.md", "expect": "deny"},
   {"cmd": "gh issue edit 12 --body \"The \\`a → b\\` form.\"", "expect": "allow"},
+  {"why": "#274: the attribution rule reads such a here-doc as the shell hands it on too: this line is in a code span", "cmd": "gh pr edit 12 --body-file - <<EOF\nThe guard denies \\`Generated with [Claude Code]\\` here.\nEOF", "expect": "allow"},
   {"why": "#274: a text the guard cannot read passes: a missing file, a `~` the shell does not expand, bytes that are no UTF-8, an expansion, a pipe, a file another command wrote or may have changed, a command the splitter cannot read", "cmd": "gh pr create --title t --body-file ~/scratch/9/none.md", "expect": "allow", "process": true},
   {"cmd": "gh pr edit 12 --body-file=~/scratch/9/body.md", "files": {"scratch/9/body.md": "The cache goes first — then the store.\n\nCloses #9"}, "expect": "allow"},
   {"cmd": "gh pr edit 12 --body-file ~/scratch/9/body.md", "files": {"scratch/9/body.md": "The cache goes first — then the store.\n\nCloses #9 �"}, "expect": "allow"},

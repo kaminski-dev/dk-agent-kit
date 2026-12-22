@@ -3028,13 +3028,12 @@ def lint_findings(rows):
         return []
 
 
-def text_findings(cmd, segs, cwd):
+def text_findings(segs, cwd):
     """lint_findings of a call split into `segs`, None for one the splitter cannot read: it passes, as a text the guard
     cannot read does."""
     try:
         if not any(sent_as(command(seg)[1]) for seg in segs or []):
             return []
-        segs = split(cmd)  # the other rules read the here-docs as written
         unescape_heredocs(segs)
         rows = list(outgoing_texts(segs, cwd))
     except Exception:
@@ -3045,7 +3044,7 @@ def text_findings(cmd, segs, cwd):
 def decide(cmd, cwd, background=False, agent_type=None):
     import time
     segs = split(cmd)
-    outgoing = text_findings(cmd, segs, cwd)
+    outgoing = text_findings(segs, cwd)
     deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
     if segs is None:  # a command the splitter cannot read gets the raw-string checks, so the guard never fails open
         raw = strip_heredocs(cmd)
