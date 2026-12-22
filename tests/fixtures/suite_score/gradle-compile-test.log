@@ -1,0 +1,64 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.4/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :junit4:compileJava
+> Task :junit4:processResources NO-SOURCE
+> Task :junit4:classes
+
+> Task :junit4:compileTestJava FAILED
+/work/shop/junit4/src/test/java/com/example/junit4/TableTest.java:14: error: cannot find symbol
+    @Test public void rate() { assertEquals(rate, Tax.rate(country)); }
+                                                     ^
+  symbol:   method rate(String)
+  location: class Tax
+/work/shop/junit4/src/test/java/com/example/junit4/TaxTest.java:10: error: cannot find symbol
+        assertEquals(19, Tax.rate("de"));
+                            ^
+  symbol:   method rate(String)
+  location: class Tax
+/work/shop/junit4/src/test/java/com/example/junit4/TaxTest.java:15: error: cannot find symbol
+        assertEquals(21, Tax.rate("nl"));
+                            ^
+  symbol:   method rate(String)
+  location: class Tax
+/work/shop/junit4/src/test/java/com/example/junit4/TaxTest.java:20: error: cannot find symbol
+        assertEquals(21, Tax.rate("zz"));
+                            ^
+  symbol:   method rate(String)
+  location: class Tax
+4 errors
+
+[Incubating] Problems report is available at: file:///work/shop/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':junit4:compileTestJava' (registered by plugin class 'org.gradle.api.plugins.JavaBasePlugin').
+> Compilation failed; see the compiler output below.
+  /work/shop/junit4/src/test/java/com/example/junit4/TableTest.java:14: error: cannot find symbol
+      @Test public void rate() { assertEquals(rate, Tax.rate(country)); }
+                                                       ^
+    symbol:   method rate(String)
+    location: class Tax
+  /work/shop/junit4/src/test/java/com/example/junit4/TaxTest.java:10: error: cannot find symbol
+          assertEquals(19, Tax.rate("de"));
+                              ^
+    symbol:   method rate(String)
+    location: class Tax
+  /work/shop/junit4/src/test/java/com/example/junit4/TaxTest.java:15: error: cannot find symbol
+          assertEquals(21, Tax.rate("nl"));
+                              ^
+    symbol:   method rate(String)
+    location: class Tax
+  /work/shop/junit4/src/test/java/com/example/junit4/TaxTest.java:20: error: cannot find symbol
+          assertEquals(21, Tax.rate("zz"));
+                              ^
+    symbol:   method rate(String)
+    location: class Tax
+  4 errors
+
+* Try:
+> Check your code and dependencies to fix the compilation error(s)
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 9s
+2 actionable tasks: 2 executed

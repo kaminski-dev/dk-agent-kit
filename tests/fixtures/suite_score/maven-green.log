@@ -1,0 +1,132 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] shop                                                               [pom]
+[INFO] jupiter                                                            [jar]
+[INFO] junit4                                                             [jar]
+[INFO] testng                                                             [jar]
+[INFO] 
+[INFO] --------------------------< com.example:shop >--------------------------
+[INFO] Building shop 1                                                    [1/4]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] ------------------------< com.example:jupiter >-------------------------
+[INFO] Building jupiter 1                                                 [2/4]
+[INFO]   from jupiter/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ jupiter ---
+[INFO] skip non existing resourceDirectory /work/shop/jupiter/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ jupiter ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 1 source file with javac [debug release 21] to target/classes
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ jupiter ---
+[INFO] skip non existing resourceDirectory /work/shop/jupiter/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ jupiter ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug release 21] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ jupiter ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.example.jupiter.TaxTest
+[INFO] Running com.example.jupiter.TaxTest$Low
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.example.jupiter.TaxTest$Low
+[INFO] Tests run: 0, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.150 s -- in com.example.jupiter.TaxTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] -------------------------< com.example:junit4 >-------------------------
+[INFO] Building junit4 1                                                  [3/4]
+[INFO]   from junit4/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ junit4 ---
+[INFO] skip non existing resourceDirectory /work/shop/junit4/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ junit4 ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 1 source file with javac [debug release 21] to target/classes
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ junit4 ---
+[INFO] skip non existing resourceDirectory /work/shop/junit4/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ junit4 ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 2 source files with javac [debug release 21] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ junit4 ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junit4.JUnit4Provider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.example.junit4.TaxTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.033 s -- in com.example.junit4.TaxTest
+[INFO] Running com.example.junit4.TableTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in com.example.junit4.TableTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] -------------------------< com.example:testng >-------------------------
+[INFO] Building testng 1                                                  [4/4]
+[INFO]   from testng/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ testng ---
+[INFO] skip non existing resourceDirectory /work/shop/testng/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ testng ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 1 source file with javac [debug release 21] to target/classes
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ testng ---
+[INFO] skip non existing resourceDirectory /work/shop/testng/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ testng ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug release 21] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ testng ---
+[INFO] Using auto detected provider org.apache.maven.surefire.testng.TestNGProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.example.testng.TaxTest
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.268 s -- in com.example.testng.TaxTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for shop 1:
+[INFO] 
+[INFO] shop ............................................... SUCCESS [  0.002 s]
+[INFO] jupiter ............................................ SUCCESS [  2.403 s]
+[INFO] junit4 ............................................. SUCCESS [  0.567 s]
+[INFO] testng ............................................. SUCCESS [  0.515 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  3.587 s
+[INFO] Finished at: 2026-12-22T18:52:28+01:00
+[INFO] ------------------------------------------------------------------------

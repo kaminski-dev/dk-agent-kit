@@ -35,7 +35,8 @@ Options:
     --out <directory>     where results.json and each run's log go, outside the checkout (default: a new temp directory)
 
 Both commands run under `sh` at the worktree's root, with the caller's environment. The failing tests are read from
-the output of go test, Vitest, bun test and Python's unittest.
+the output of go test, Vitest, bun test, Python's unittest, Gradle (JUnit and TestNG) and Maven Surefire. With several
+modules, give the build `--continue` (Gradle) or `-fae` (Maven): it stops at the first red module otherwise.
 
 The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices
 nothing, so it never counts; a first run that is red and names no test, or has tests that do not build, ends the
@@ -99,6 +100,12 @@ def resolve(ref):
     return out.stdout.decode().strip() or None
 
 
+def without_arguments(test):
+    """A JVM test's name with the arguments of a parameterized run left off, since they can print an object's address:
+    `rate[0](de, 19)`, `rate[0: de]` and `rate(String)[1]` are all `rate`."""
+    return re.sub(r"(?<=\w)(?:\([^()]*\)|\{[^{}]*\})?\[.*\](?:\(.*\))?$", "", test)
+
+
 class Reader:
     """Reads a run's output: the failing tests, and the test files or packages that did not compile or load."""
 
@@ -127,9 +134,20 @@ class Reader:
                 return found
         return ()
 
+    def class_files(self, dotted, project=""):
+        """The files of a JVM class, those in the Gradle project's directory when it has any."""
+        parts = re.split(r"[.$]", dotted)
+        for end in range(len(parts), 0, -1):
+            names = tuple("/" + "/".join(parts[:end]) + suffix for suffix in (".java", ".kt", ".scala", ".groovy"))
+            found = [p for p in self.paths if f"/{p}".endswith(names) and "/src/main/" not in f"/{p}"]
+            if found:
+                return tuple([p for p in found if p.startswith(project)] or found)
+        return ()
+
     def read(self, output):
         failing, unbuilt = {}, []
         go_tests, hanging, bun_file, vitest_root = [], False, "", None
+        gradle_project, surefire_class = "", ""
 
         def fails(test, files):
             failing.setdefault((test, files), Failure(test, files))
@@ -181,6 +199,34 @@ class Reader:
                     unbuilt.append(m.group(1))
                 else:
                     fails(f"{m.group(1)} ({m.group(2)})", self.module_files(m.group(2)))
+            # Gradle: a task's line, then `<class> > <method> FAILED` for each test, a nested class or a TestNG suite
+            # as a part of its own. JUnit's class is its simple name there, or its display name.
+            elif m := re.match(r"> Task :((?:[^:\s]+:)*)[^:\s]+", line):
+                gradle_project = m.group(1).replace(":", "/")
+            elif m := re.match(r"([^>\s].* > .+) FAILED$", line):
+                first, *rest = without_arguments(m.group(1)).split(" > ")
+                parts = [first, *(p for p in rest if not re.match(r"\[\d+", p))]
+                dotted = [i for i, p in enumerate(parts) if re.fullmatch(r"(?:\w+\.)+[A-Z][\w$]*", p)]
+                parts = parts[dotted[0] if dotted else 0:]
+                fails(" > ".join(parts), self.class_files(parts[0], gradle_project))
+            elif m := re.match(r"Execution failed for task '(:(?:[^:']+:)*compile[^:']*)'", line):  # also with --quiet
+                unbuilt.append(m.group(1))
+            # Surefire: a class's own line, then `<class>.<method> -- Time elapsed: … <<< FAILURE!` for each test that
+            # fails; 2.x prints `<method>(<class>)`, or for JUnit 5 the method alone. A failing setup names the class.
+            elif m := re.match(r"(?:\[\w+\] )?Tests run: .* in (\S+)$", line):
+                surefire_class = m.group(1)
+            elif m := re.match(r"(?:\[ERROR\] )?(?!Tests run:)(\S.*?)(?: --)? +Time elapsed: .* <<< (?:FAILURE|ERROR)!$",
+                               line):
+                test = m.group(1)
+                if old := re.fullmatch(r"([^.]+)\(((?:\w+\.)*[\w$]+)\)", test):
+                    test = f"{old.group(2)}.{without_arguments(old.group(1))}"
+                elif "." not in re.split(r"[(\[{]", test)[0]:
+                    test = f"{surefire_class}.{test}"
+                test = without_arguments(test)
+                fails(test, self.class_files(re.split(r"[(\[{]", test)[0]))
+            elif m := re.match(r"\[ERROR\] Failed to execute goal \S+:(?:compile|testCompile|test-compile) "
+                               r"(?:\(.*?\) )?on project ([^\s:]+)", line):  # Kotlin's plugin has the third
+                unbuilt.append(m.group(1))
         return list(failing.values()), unbuilt
 
 
