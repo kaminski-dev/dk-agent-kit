@@ -18,7 +18,10 @@ or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
 cannot read, and on any error of its own) or put an AI trailer into another
 owner's history (`git commit` with a Claude or Anthropic co-author line or an
 Assisted-by line in its message, where a remote names an owner other than the gh
-user; a message or a repo it cannot read passes) or removed a
+user; a message or a repo it cannot read passes) or sent other people a text that
+breaks a deny rule of dk-unslop (the body of a PR, an issue or a comment, a commit
+message; its hints are handed on, and a text it cannot read, a line of another
+owner's template and any error of this rule pass) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
