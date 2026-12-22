@@ -2,11 +2,13 @@
 """Runs dk:code-review's tier script against fixture repos: each threshold, a risk path overriding size, a repo
 with no risk-path list, deletions and untracked files counted, the split into test and code lines that follows it,
 the old-rows flag that ends it, dk-guard's copies of its reading, and the default list dk:setup's template carries."""
+import atexit
 import importlib.machinery
 import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,8 @@ GUARD = ROOT / "plugins" / "dk-guard" / "scripts" / "guard-bash.py"
 TEMPLATE = ROOT / "plugins" / "dk" / "skills" / "setup" / "workflow-parameters.md"
 
 LIST = "# Workflow\n\n## Risk paths\n\n- Migrations: `*migrations/*`\n- Mail: `*mail*`, `*sms*`\n\n## Evidence\n\n- `*.go`\n"
+tempfile.tempdir = tempfile.mkdtemp(prefix="dk-tier-test-")
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 failures = []
 
 

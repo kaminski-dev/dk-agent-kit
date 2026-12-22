@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Runs dk-testlint on throwaway git repos: each rule on the lines a change adds and on the same lines at the base,
 what it leaves alone, the repo's own boundaries, and its exit codes. Every fixture line is written for this test."""
+import atexit
 import importlib.machinery
 import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-testlint"
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
+tempfile.tempdir = tempfile.mkdtemp(prefix="dk-testlint-test-")
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 failures = []
 
 
