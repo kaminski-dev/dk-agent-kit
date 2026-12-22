@@ -22,7 +22,9 @@ fail; any other error prints nothing (fails open).
 """
 import json
 import os
+import pwd
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +46,8 @@ MAX_OVERDUE = 8
 REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 MONTHLY_DAYS = 35
 DAY = timedelta(days=1)
+# The kit checkout when the plugin runs from one: scripts/, dk-guard/, plugins/, checkout.
+KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
 
 def timeout():
@@ -89,7 +93,7 @@ def baseline(cwd):
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
                  pool.submit(issue_labels, top, issue), pool.submit(databases, top, primary, issue),
                  pool.submit(overdue_checks, top), pool.submit(monthly_runs, top, primary)]
-        rest = [line for part in parts for line in part.result()]
+        rest = [line for part in parts for line in part.result()] + setup_drift()
     lines = changes(status, MAX_LINES - 1 - len(rest)) + rest
     # The head keeps its paths whole; titles, labels and file names are cut.
     return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines]
@@ -265,6 +269,23 @@ def monthly_runs(top, primary):
     except Exception:
         return []
     return [f"monthly runs due: {', '.join(due)}; dk-runs lists the last runs"] if due else []
+
+
+def setup_drift():
+    """What `bootstrap.sh --apply` would add to this machine; nothing outside a kit checkout; fails open."""
+    try:
+        if not os.path.isfile(os.path.join(KIT, "bootstrap.sh")):
+            return []
+        home = os.path.expanduser("~")
+        shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
+        missing = []
+        # bootstrap.sh writes no alias list without a zsh on PATH.
+        if (os.path.basename(shell) == "zsh" and shutil.which("zsh")
+                and not os.path.exists(os.path.join(home, ".config", "dk-agent-kit", "zsh-aliases"))):
+            missing.append("zsh alias list")
+    except Exception:
+        return []
+    return ["dk-agent-kit setup behind, run its ./bootstrap.sh: " + ", ".join(missing)] if missing else []
 
 
 def main():

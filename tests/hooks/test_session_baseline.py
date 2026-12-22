@@ -22,6 +22,9 @@ with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
 OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
+BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
+with open(os.path.join(HERE, "..", "..", "settings", "user.fragment.json")) as f:
+    FRAGMENT = json.load(f)
 
 STUB = """#!/bin/sh
 dir=$(dirname "$0")
@@ -55,6 +58,10 @@ def make_stubs(root, name, answers=None):
         suffix = "sleep" if args.endswith(" sleep") else "out"
         with open(os.path.join(path, f"{tool}.{args.removesuffix(' sleep')}.{suffix}"), "w") as f:
             f.write(out)
+    zsh = os.path.join(path, "zsh")  # bootstrap.sh asks it for the alias names; a CI machine may have none
+    with open(zsh, "w") as f:
+        f.write("#!/bin/sh\necho dk-alias:g\n")
+    os.chmod(zsh, 0o755)
     return path
 
 
@@ -79,6 +86,20 @@ def make_repo(root, name, branch="main"):
     return path
 
 
+def make_home(root, name, settings=FRAGMENT, aliases=True):
+    """A HOME for the hook, set up as bootstrap.sh leaves it unless told otherwise; settings None writes no file."""
+    home = os.path.join(root, name + "-home")
+    os.makedirs(os.path.join(home, ".claude"))
+    os.makedirs(os.path.join(home, ".config", "dk-agent-kit"))
+    if settings is not None:
+        with open(os.path.join(home, ".claude", "settings.json"), "w") as f:
+            f.write(settings if isinstance(settings, str) else json.dumps(settings))
+    if aliases:
+        with open(os.path.join(home, ".config", "dk-agent-kit", "zsh-aliases"), "w") as f:
+            f.write("# names\ng\n")
+    return home
+
+
 def within_a_budget(attempt):
     for budget in BUDGETS:
         if attempt(budget):
@@ -86,12 +107,17 @@ def within_a_budget(attempt):
     raise AssertionError(f"git never answered the hook inside {BUDGETS[-1]} s")
 
 
-def run(cwd, stubs, raw=None, env=None, timeout=None):
+def run(cwd, stubs, raw=None, env=None, timeout=None, hook=HOOK):
+    """The hook's exit code and output, in zsh and with a HOME that lacks nothing unless env names another."""
+    env = dict(env or {})
+    if "HOME" not in env:
+        env["HOME"] = os.path.join(os.path.dirname(stubs), "current-home")
+        if not os.path.isdir(env["HOME"]):
+            make_home(os.path.dirname(stubs), "current")
     payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "SessionStart", "source": "startup"}
-    out = subprocess.run([sys.executable, "-I", HOOK], input=raw if raw is not None else json.dumps(payload),
+    out = subprocess.run([sys.executable, "-I", hook], input=raw if raw is not None else json.dumps(payload),
                          capture_output=True, text=True, timeout=timeout,
-                         env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"],
-                              **(env or {})})
+                         env={"PATH": stubs + os.pathsep + os.environ["PATH"], "SHELL": "/bin/zsh", **env})
     return out.returncode, out.stdout, out.stderr
 
 
@@ -413,6 +439,21 @@ def case_a_run_record_it_cannot_read_is_named(root):
     code, out, err = run(repo, make_stubs(root, "locked"), env=env)
     assert code == 0 and err == "" and out.startswith("locked · main"), (out, err)
     assert "monthly runs: cannot read the run record; dk-runs says why" in out.splitlines(), out
+
+
+def setup_line(out):
+    return next((line for line in out.splitlines() if line.startswith("dk-agent-kit setup behind")), None)
+
+
+def case_missing_alias_list_is_named(root):
+    repo = make_repo(root, "no-aliases")
+    home = make_home(root, "no-aliases", aliases=False)
+    stubs = make_stubs(root, "no-aliases")
+    code, out, err = run(repo, stubs, env={"HOME": home})
+    assert code == 0 and err == "", (code, err)
+    assert setup_line(out) == "dk-agent-kit setup behind, run its ./bootstrap.sh: zsh alias list", out
+    _, out, _ = run(repo, stubs, env={"HOME": home, "SHELL": "/bin/bash"})
+    assert out.startswith("no-aliases · main") and setup_line(out) is None, out
 
 
 def case_unexpected_payload_is_silent(root):
