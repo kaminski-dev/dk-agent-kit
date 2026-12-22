@@ -1717,8 +1717,10 @@ def comment_review_finding(path, refs, switches, commits=(), deadline=None):
 
     `commits` holds the directories of the `git commit`s earlier in the call. When one may be in the PR's checkout,
     its lines reach the head only after this check, so the check reads what it may take: the working tree since the
-    merge base (`check --worktree`). `deadline` (time.monotonic()) is the one all of the call's checks share: a check
-    passes once it is spent. Without one, the check gets COMMENT_CHECK_SECONDS of its own."""
+    merge base (`check --worktree`), untracked files included; `git diff` shows none, so the prompt names each one
+    that holds a reported line, for the reviewer to read before its record marks the file's lines read. `deadline`
+    (time.monotonic()) is the one all of the call's checks share: a check passes once it is spent. Without one, the
+    check gets COMMENT_CHECK_SECONDS of its own."""
     try:
         import time
         deadline = deadline or time.monotonic() + COMMENT_CHECK_SECONDS
@@ -1741,6 +1743,8 @@ def comment_review_finding(path, refs, switches, commits=(), deadline=None):
         rows = [m for m in map(UNCOVERED.match, out.stdout.splitlines()) if m]
         if out.returncode != 1 or not rows:  # 2, or a crash's 1 with no row, is the check failing: it passes
             return None
+        others = worktree and set((git_read(root, "ls-files", "--others", "--exclude-standard", "-z") or "").split("\0"))
+        untracked = sorted({m.group(1) for m in rows} & others) if others else []
     except Exception:
         return None
     shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
@@ -1748,7 +1752,9 @@ def comment_review_finding(path, refs, switches, commits=(), deadline=None):
     return ("deny", f"This PR adds {len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}: "
             f"{shown}{more}. Start a `dk:comment-reviewer` subagent now, with this prompt as written:\n\n"
             f"Axis: Comments, ids CM.\nFixed point: {fixed}. Diff: `cd {shlex.quote(root)} && git diff "
-            f"{fixed}{'' if worktree else '...HEAD'}`.\n\nIt records the lines it reads as its last step, so this call passes once it is "
+            f"{fixed}{'' if worktree else '...HEAD'}`."
+            + (f"\nUntracked files: {', '.join(map(shlex.quote, untracked))}." if untracked else "")
+            + "\n\nIt records the lines it reads as its last step, so this call passes once it is "
             "done. Answer each finding it reports as dk:code-review's step 5 does: fix it in a commit on this branch, "
             "or keep the comment with your reason. Deleting a comment needs no second review; a fix that adds or "
             "rewords a comment line gets its own reviewer call. Then run this call again, in this same turn: the "
