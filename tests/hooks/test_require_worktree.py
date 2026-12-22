@@ -52,13 +52,13 @@ def add_remote_ref(repo, branch, default=False):
                         f"refs/remotes/origin/{branch}"], check=True)
 
 
-def run(file_path, tool="Edit", cwd=None, raw=None):
+def run(file_path, tool="Edit", cwd=None, raw=None, env=None):
     tool_input = {"file_path": file_path, "old_string": "foo", "new_string": "bar"} if tool == "Edit" \
         else {"file_path": file_path, "content": "bar\n"}
     payload = {"session_id": "test", "cwd": cwd or os.path.dirname(file_path), "hook_event_name": "PreToolUse",
                "tool_name": tool, "tool_input": tool_input}
     out = subprocess.run([sys.executable, "-I", HOOK], input=raw if raw is not None else json.dumps(payload),
-                         capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+                         capture_output=True, text=True, env={"PATH": os.environ["PATH"], **(env or {})})
     return out.returncode, json.loads(out.stdout) if out.stdout.strip() else None, out.stderr
 
 
@@ -143,6 +143,18 @@ def case_path_outside_a_repo_goes_through(root):
     plain = os.path.join(root, "notes")
     os.makedirs(plain)
     assert run(os.path.join(plain, "todo.md"), tool="Write") == (0, None, "")
+
+
+def case_a_draft_goes_through_wherever_the_drafts_folder_is(root):
+    home = make_repo(root, "home", OPT_IN, WORKFLOW)
+    draft = os.path.join(home, "workspace", "drafts", "someone-shelf", "reply.md")
+    assert run(draft, tool="Write", env={"HOME": home}) == (0, None, "")
+    assert denied(run(draft, tool="Write", env={"HOME": root})[1])[0]
+    repo = make_repo(root, "acme-drafts", OPT_IN, WORKFLOW)
+    env = {"HOME": home, "DK_DRAFTS_DIR": os.path.join(repo, "drafts")}
+    assert run(os.path.join(repo, "drafts", "reply.md"), tool="Write", env=env) == (0, None, "")
+    assert denied(run(os.path.join(repo, "src", "a.ts"), env=env)[1])[0]
+    assert run("~/workspace/drafts/reply.md", tool="Write", cwd=repo, env={"HOME": root}) == (0, None, "")
 
 
 def case_broken_settings_fail_open(root):

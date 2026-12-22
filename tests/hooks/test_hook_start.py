@@ -112,6 +112,7 @@ def main():
             "push-gate": payload("Bash", {"command": "echo hi"}, project),
             "require-worktree": payload("Edit", {"file_path": os.path.join(project, "a.txt"), "old_string": "a",
                                                  "new_string": "b"}, project),
+            "draft-lint": payload("Write", {"file_path": os.path.join(project, "a.txt"), "content": "a"}, project),
             "fork-guard": payload("Agent", {"subagent_type": "general-purpose", "description": "look",
                                             "prompt": "Read the file."}, project),
             "pr-attribution": payload("mcp__t3-code__pull_request_create", {"title": "t", "body": "Closes #1"},
@@ -124,7 +125,7 @@ def main():
             name, = [n for n in calls if n in hook["command"]]
             return name, calls[name]
 
-        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 6, len(hooks))
+        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 7, len(hooks))
 
         # Which interpreter starts, and in how many processes.
         for hook in hooks:

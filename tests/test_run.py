@@ -42,10 +42,11 @@ got = selected("plugins/dk-guard/scripts/session-baseline.py")
 check("another hook: its tests and the always-on set", got - fast == {"tests/hooks/test_session_baseline.py"},
       sorted(got - fast))
 got = selected("plugins/dk-guard/scripts/guard-bash.py")
-check("guard-bash: its matrix, and the tests of the push gate, the outgoing texts, the text replay and tier, which load it",
+check("guard-bash: its matrix, and the tests of the push gate, the outgoing texts, the drafts, the text replay and tier, "
+      "which load it",
       "tests/hooks/test_guard_bash.py" in got and got - fast == {
           "tests/hooks/test_push_gate.py", "tests/hooks/test_replay_unslop.py", "tests/hooks/test_outgoing_text.py",
-          "tests/test_tier.py"}, sorted(got - fast))
+          "tests/hooks/test_draft_lint.py", "tests/test_tier.py"}, sorted(got - fast))
 got = selected("plugins/dk/skills/handoff/SKILL.md")
 check("one skill's prose: its test file and the always-on set",
       "tests/skills/test_handoff.py" in got and got <= fast and fast <= got, sorted(got - fast))

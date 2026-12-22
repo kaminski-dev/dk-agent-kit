@@ -7,6 +7,7 @@ prints nothing for any other file. Each case gets a temporary HOME, so none reac
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,105 @@ def case_an_edit_inside_a_fenced_block_of_the_draft_passes(home):
     edit = {"file_path": path, "old_string": "step", "new_string": "a → b"}
     assert_denied(run(home, "Edit", {**edit, "replace_all": True}), "rule 33 ")
     assert_passes(run(home, "Edit", edit))
+
+
+def case_a_write_outside_the_root_is_never_linted(home):
+    for path in ("notes.md", "workspace/shelf/pr-draft.md", "workspace/drafts-old/reply.md", "workspace/drafts.md",
+                 "workspace/drafts/../shelf/reply.md", "elsewhere/workspace/drafts/reply.md"):
+        assert_passes(write(home, os.path.join(home, path)))
+    assert_passes(write(home, "drafts/reply.md", cwd=home))
+    path = put(os.path.join(home, "notes.md"), "One.\n")
+    assert_passes(run(home, "Edit", {"file_path": path, "old_string": "One.", "new_string": "One — two."}))
+
+
+def case_the_ways_to_name_a_file_under_the_root(home):
+    workspace = os.path.join(home, "workspace")
+    assert_denied(write(home, "~/workspace/drafts/someone-shelf/reply.md"))
+    assert_denied(write(home, "drafts/reply.md", cwd=workspace))
+    assert_denied(write(home, os.path.join(workspace, "shelf", "..", "drafts", "reply.md")))
+    assert_denied(write(home, os.path.join(workspace, "drafts", "reply.md")))
+
+
+def case_symlinks_are_followed_for_the_root_and_the_file(home):
+    kept, checkout = os.path.join(home, "kept"), os.path.join(home, "workspace", "shelf")
+    os.makedirs(os.path.join(kept, "someone-shelf"))
+    os.makedirs(checkout)
+    os.symlink(kept, os.path.join(home, "workspace", "drafts"))
+    os.symlink(os.path.join(kept, "someone-shelf"), os.path.join(checkout, "drafts"))
+    os.symlink(checkout, os.path.join(kept, "shelf"))
+    for path in (draft(home), os.path.join(kept, "reply.md"), os.path.join(checkout, "drafts", "reply.md")):
+        assert_denied(write(home, path))
+    assert_passes(write(home, os.path.join(kept, "shelf", "reply.md")))
+
+
+def case_the_variable_moves_the_root(home):
+    moved = os.path.join(home, "notes", "outgoing")
+    for value in (moved, moved + "/", "~/notes/outgoing", "~/notes/x/../outgoing"):
+        env = {"DK_DRAFTS_DIR": value}
+        assert_denied(write(home, os.path.join(moved, "someone-shelf", "reply.md"), env=env))
+        assert_passes(write(home, draft(home), env=env))
+        assert_passes(write(home, moved + "-old/reply.md", env=env))
+    assert_denied(write(home, draft(home), env={"DK_DRAFTS_DIR": ""}))
+    assert_denied(write(home, draft(home), env={"DK_DRAFTS_DIR": "/"}))
+
+
+def case_a_hint_passes_and_is_handed_on(home):
+    code, out, err = write(home, draft(home), "The other surface.\n")
+    spec = out["hookSpecificOutput"]
+    assert (code, err) == (0, "") and "permissionDecision" not in spec, out
+    assert "draft (reply.md), line 1: rule 26 " in spec["additionalContext"], out
+
+
+def case_the_template_lines_of_another_owners_checkout_pass(home):
+    checkout, config = os.path.join(home, "workspace", "shelf"), os.path.join(home, "gh")
+    put(os.path.join(config, "hosts.yml"), "github.com:\n    user: acme\n")
+    put(os.path.join(checkout, ".github", "PULL_REQUEST_TEMPLATE.md"), "## Before → after\n")
+    git = ["git", "-C", checkout]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "remote", "add", "origin", "https://github.com/someone/shelf.git"], check=True)
+    at = {"cwd": checkout, "env": {"GH_CONFIG_DIR": config}}
+    assert_passes(write(home, draft(home), "## Before → after\n\nOne call.\n", **at))
+    assert_denied(write(home, draft(home), "## Before → after\n\nTwo calls → one.\n", **at), "line 3: rule 33 ")
+    path = put(draft(home), "Body.\n")
+    edit = {"file_path": path, "old_string": "Body.", "new_string": "## Before → after"}
+    assert_passes(run(home, "Edit", edit, **at))
+    subprocess.run([*git, "remote", "set-url", "origin", "https://github.com/acme/shelf.git"], check=True)
+    assert_denied(write(home, draft(home), "## Before → after\n", **at), "rule 33 ")
+
+
+def case_a_crash_in_the_lint_lets_the_write_through(home):
+    scripts = os.path.dirname(HOOK)
+    broken = {"raises": "raise RuntimeError('broken on purpose')", "does not parse": "def lint(:",
+              "exits": "import sys; sys.exit(3)", "is missing": None}
+    path = put(draft(home), "One.\n")
+    for module in ("unslop.py", "outgoing-text.py"):
+        for name, text in broken.items():
+            copy = os.path.join(home, f"{module}-{name}".replace(" ", "-"))
+            shutil.copytree(scripts, copy, ignore=shutil.ignore_patterns("__pycache__"))
+            os.remove(os.path.join(copy, module))
+            if text is not None:
+                put(os.path.join(copy, module), text + "\n")
+            hook = os.path.join(copy, "draft-lint.py")
+            assert_passes(write(home, path, hook=hook))
+            assert_passes(run(home, "Edit", {"file_path": path, "old_string": "One.", "new_string": "One — two."},
+                              hook=hook))
+
+
+def case_an_unexpected_payload_passes(home):
+    for raw in ("not json", "[]", "{}", '{"tool_input": null}', '{"tool_input": {"file_path": 3}}'):
+        assert_passes(run(home, "Write", None, raw=raw))
+    for tool_input in ({}, {"content": None}, {"content": 3}, {"new_string": None}):
+        assert_passes(run(home, "Write", {"file_path": draft(home), **tool_input}))
+    with open(put(draft(home), ""), "wb") as f:
+        f.write(b"\xff\n")
+    assert_passes(run(home, "Edit", {"file_path": draft(home), "old_string": "a", "new_string": "b"}))
+
+
+def case_hooks_json_runs_it_on_write_and_edit(home):
+    with open(os.path.join(PLUGIN, "hooks", "hooks.json")) as f:
+        groups = json.load(f)["hooks"]["PreToolUse"]
+    found = [(g["matcher"], "onFailure" in h) for g in groups for h in g["hooks"] if "draft-lint.py" in h["command"]]
+    assert found == [("Edit|Write", False)], found
 
 
 CASES = [v for k, v in list(globals().items()) if k.startswith("case_")]

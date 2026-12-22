@@ -67,7 +67,9 @@ CHECKS = [
     # It loads the guard, and runs dk-gate.
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
-    Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py"], fast=True),
+    Check("tests/hooks/test_draft_lint.py", [HOOKS + "draft-lint.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py",
+                                             HOOKS + "guard-bash.py", HOOKS_JSON]),
+    Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py", HOOKS + "draft-lint.py"], fast=True),
     # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227), and bootstrap.sh, whose
     # merge of the settings fragment the setup line repeats (#282).
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
