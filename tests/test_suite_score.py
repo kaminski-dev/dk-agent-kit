@@ -326,6 +326,91 @@ check("--no-parts undoes the whole change only", out.returncode == 0 and not nam
       and out.stdout.splitlines()[-1].startswith("caught: 1 failing only with the change undone; "),
       out.stdout + out.stderr)
 
+sh(bill, "git", "reset", "-q", "--hard", "HEAD^")
+commit(bill, "Bill a German order", {"shop/bill.py": BILL.format(*KNOWN), "tests/test_bill.py": bill_test(MISSING, GERMAN)})
+out, named = parts(bill)
+check("with both hunks tested, each is caught and the exit code is 0",
+      out.returncode == 0 and named == ["caught: shop/bill.py:2-2", "caught: shop/bill.py:6-6"]
+      and out.stdout.splitlines()[-1] == "parts: 2 caught", out.stdout + out.stderr)
+check("a caught part names a test that notices it", "caught: shop/bill.py:2-2; 1 failing, test_missing " in out.stdout,
+      out.stdout)
+
+# A definition and its use: neither works without the other, and only the third hunk has no test.
+sh(bill, "git", "reset", "-q", "--hard", "HEAD^")
+commit(bill, "Read the rates from a table", {
+    "shop/bill.py": "RATES = {'de': 19}\n" + BILL.format(KNOWN[0], "RATES.get(country, 21)"),
+    "tests/test_bill.py": bill_test(GERMAN)})
+out, named = parts(bill, "--setup", "grep -q '^RATES' shop/bill.py || ! grep -q RATES shop/bill.py")
+check("a hunk that does not build alone is neither caught nor not caught", out.returncode == 1 and named == [
+      "does not build: shop/bill.py:1-1", "not caught: shop/bill.py:3-3", "caught: shop/bill.py:7-7"]
+      and out.stdout.splitlines()[-1] == "parts: 1 caught, 1 not caught, 1 does not build", out.stdout + out.stderr)
+write(bill, {"shop/bill.py": "RATES = {'de': 19}\n" + BILL.format("prices", "RATES.get(country, 21)")})
+out, named = parts(bill, "--setup", "grep -q '^RATES' shop/bill.py || ! grep -q RATES shop/bill.py")
+check("a hunk that does not build alone leaves the exit code 0", out.returncode == 0 and named == [
+      "does not build: shop/bill.py:1-1", "caught: shop/bill.py:7-7"], out.stdout + out.stderr)
+
+# A part whose run says nothing is unknown, so exit 0 may not hide it.
+write(bill, {"shop/bill.py": BILL.format(*KNOWN)})
+RED = "{ echo 'FAIL: test_rate (a.B.c)'; exit 1; }"
+out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; grep -q 'if p' shop/bill.py || exit 3")
+check("a part whose run is red and names no test is no result, and the exit code is 2", out.returncode == 2 and named == [
+      "no result: shop/bill.py:2-2", "caught: shop/bill.py:6-6"], out.stdout + out.stderr)
+(TMP / "chance").unlink(missing_ok=True)
+out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; "
+                              f"grep -q 'if p' shop/bill.py || test -e {TMP}/chance || {{ touch {TMP}/chance; "
+                              "echo 'FAIL: test_total (a.B.c)'; exit 1; }")
+check("a part whose test is red once and green in the next run is not caught", out.returncode == 1 and named == [
+      "not caught: shop/bill.py:2-2", "caught: shop/bill.py:6-6"], out.stdout + out.stderr)
+
+# One part is the whole change, whose run is done.
+write(bill, {"shop/bill.py": BILL.format("prices", KNOWN[1])})
+runs = TMP / "runs"
+out, named = parts(bill, test=f"echo >> {runs}; {UNITTEST}")
+check("a change of one hunk is not run again", out.returncode == 0 and named == ["caught: shop/bill.py:6-6"]
+      and runs.read_text().count("\n") == 3, (out.stdout + out.stderr, runs.read_text()))
+
+# A run of an hour must not mix in what is edited meanwhile, such as the missing test being written.
+write(bill, {"shop/bill.py": BILL.format(*KNOWN)})
+out = subprocess.run([sys.executable, "-I", str(SCORE), "branch", "HEAD^", "--test",
+                      f"echo '# edited' > {bill}/shop/bill.py; rm -f {bill}/tests/test_bill.py; {UNITTEST}"],
+                     cwd=bill, capture_output=True, text=True, env={**os.environ, "TMPDIR": str(TMP)})
+check("an edit made while the runs go on is not part of them", "\ncaught: shop/bill.py:6-6; 1 failing" in out.stdout
+      and out.returncode == 1, out.stdout + out.stderr)
+sh(bill, "git", "checkout", "-q", "HEAD", ".")
+
+# The parts that are no edited lines: a new file, a deleted one, removed lines, a mode, a binary file.
+kinds = repo({"gone.txt": "a\nb\n", "cut.txt": "1\n2\n3\n4\n", "run.sh": "one\n", "logo.bin": "\0one", "same.sh": "one\n"})
+(kinds / "gone.txt").unlink()
+write(kinds, {"cut.txt": "1\n4\n", "run.sh": "two\n", "logo.bin": "\0two", "new.txt": "x\ny\nz\n", "test_it": ""})
+for name in ("run.sh", "same.sh"):
+    (kinds / name).chmod(0o755)
+commit(kinds, "Change a bit of everything", {})
+SHOW = r"""for f in *; do printf '%s %s %s\n' $f "$(test -x $f && echo x || echo -)" "$(od -An -c $f | tr -d ' \n')"; done; """
+out, named = parts(kinds, "--out", str(TMP / "kinds"), test=f"{SHOW} test -e gone.txt && test ! -e new.txt && {RED} || exit 0")
+trees = [set((TMP / "kinds" / f"{run}.log").read_text().splitlines())
+         for run in ("first-run", *(f"part-{n}" for n in range(1, len(named) + 1)))]
+check("each kind of part is named, and undone alone it leaves the rest of the change as it is", dict(zip(
+      (line[len("not caught: "):] for line in named), ((trees[0] - t, t - trees[0]) for t in trees[1:]))) == {
+      "cut.txt:2-3 before the change": ({r"cut.txt - 1\n4\n"}, {r"cut.txt - 1\n2\n3\n4\n"}),
+      "gone.txt:1-2 before the change": (set(), {r"gone.txt - a\nb\n"}),
+      "logo.bin": ({r"logo.bin - \0two"}, {r"logo.bin - \0one"}),
+      "new.txt:1-3": ({r"new.txt - x\ny\nz\n"}, set()),
+      "run.sh:1-1": ({r"run.sh x two\n"}, {r"run.sh x one\n"}),
+      "run.sh (its mode)": ({r"run.sh x two\n"}, {r"run.sh - two\n"}),
+      "same.sh": ({r"same.sh x one\n"}, {r"same.sh - one\n"})}, out.stdout + out.stderr)
+
+# Over the limit: per file. One file's 20 lines are tested, the other's one is not.
+wide = repo({"many.txt": "".join(f"a{n}\n-\n" for n in range(20)), "one.txt": "a\n"})
+commit(wide, "Change 21 places", {"many.txt": "".join(f"b{n}\n-\n" for n in range(20)), "one.txt": "b\n", "test_it": ""})
+MANY = f"grep -q a many.txt && {RED}; exit 0"
+out, named = parts(wide, test=MANY)
+check("a change of 21 hunks is undone per file, and the output says so", out.returncode == 1 and named == [
+      "caught: many.txt", "not caught: one.txt"] and "21 hunks, over the limit of 20" in out.stdout, out.stdout + out.stderr)
+out, named = parts(wide, "--max-hunks", "21", test=MANY)
+check("--max-hunks moves the limit", len(named) == 21 and named[0] == "caught: many.txt:1-1"
+      and named[-1] == "not caught: one.txt:1-1" and "over the limit" not in out.stdout, out.stdout + out.stderr)
+check("a --max-hunks that is no count exits 2", parts(wide, "--max-hunks", "-1", test=MANY)[0].returncode == 2)
+
 # A red that is no test noticing the change.
 restart()
 commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})

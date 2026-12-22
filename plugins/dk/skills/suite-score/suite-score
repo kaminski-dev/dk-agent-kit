@@ -6,8 +6,22 @@
     python3 -I suite-score corpus <fixes file> --test '<command>' [--ref <ref>] [options]
 
 branch keeps the tests of the current change, everything since the merge base with <base>, uncommitted and untracked
-files included, and restores its other paths from that merge base. Its last line is `caught: …` or `does not build: …`,
+files included, and restores its other paths from that merge base. It then prints `caught: …` or `does not build: …`,
 both exit 0, or `not caught: …`, exit 1: no test notices the change. `no result: …` exits 2.
+
+A caught change is then undone one part at a time, since one tested part hides an untested one. A part is one run of
+changed lines (a `git diff -U0` hunk), or a whole file that is new, deleted, binary or a link. Each part gets a line,
+and the counts end the output:
+
+    caught: <file>:<first line>-<last line>; <how many> failing, <the first of them>; <log>
+    not caught: <file>:<first line>-<last line>; <log>
+    does not build: …     not scored: the rest of the change does not build without this part
+    no mutant: …          not scored: the part does not come off alone, as a file whose place a directory took
+    no result: …          as below
+
+The lines are those of the changed file; a part that only removes lines has the old file's, marked `before the change`.
+A part not caught makes the exit code 1; with none, a part with no result makes it 2. With more than 20 parts, each
+file is undone as one, and the output says so.
 
 propose prints the commits of a git range, such as v1.0..origin/main, that touch both test and other files and name an
 issue (#12): a first list of fixes, newest first, merges left out.
@@ -27,6 +41,8 @@ gets one outcome, and the counts end the output:
 
 Options:
 
+    --no-parts            branch only: undo the whole change and stop there
+    --max-hunks <n>       branch only: the most parts to undo one at a time before it goes by file (default 20)
     --setup '<command>'   run before the tests in every worktree, e.g. the install; one that fails only with the fix
                           undone counts as `does not build`
     --fail-line <regex>   for a runner this command does not know: a line it matches names a failing test, in the
@@ -36,7 +52,8 @@ Options:
 
 Both commands run under `sh` at the worktree's root, with the caller's environment. The failing tests are read from
 the output of go test, Vitest, bun test, Python's unittest, Gradle (JUnit and TestNG) and Maven Surefire. With several
-modules, give the build `--continue` (Gradle) or `-fae` (Maven): it stops at the first red module otherwise.
+modules, give the build `--continue` (Gradle) or `-fae` (Maven): it stops at the first red module otherwise. Turn off
+a build's own fail-fast and retry of failed tests too: the one hides tests that notice, the other runs tests twice.
 
 The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices
 nothing, so it never counts; a first run that is red and names no test, or has tests that do not build, ends the
@@ -44,8 +61,8 @@ command with exit 2. A test can also go red by chance: a run in which a test fai
 only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
 set whatever makes it fail there.
 
-Undoing a fix reverse-applies its patch, with a three-way merge, for the paths that are no tests. What a test file is,
-dk:code-review's `tier` defines. The checkout, its index and its branches are never touched: each run has a detached
+Corpus undoes a fix by reverse-applying its patch, with a three-way merge, for the paths that are no tests. What a test
+file is, dk:code-review's `tier` defines. The checkout, its index and its branches are never touched: each run has a detached
 worktree in the temp directory, one at a time, removed when it ends, on a failure or a signal too. results.json is
 written after every commit and names its failing tests with their files.
 """
@@ -356,33 +373,48 @@ class Scorer:
         return outcome, failing, round(run.seconds + again.seconds, 1)
 
 
+LINE = re.compile(rb"[^\n]*\n|[^\n]+")  # as git counts them
+
+
 def splice(start, count, old):
-    """Puts the old lines in the place of `count` lines from line `start`, counted from 0."""
+    """Puts the old lines in the place of `count` lines from line `start` on."""
     def undo(target):
-        now, mode = re.findall(rb"[^\n]*\n|[^\n]+", target.read_bytes()), target.stat().st_mode
-        target.unlink()  # a file nobody may write is replaced all the same
-        target.write_bytes(b"".join([*now[:start], *old, *now[start + count:]]))
+        now, mode = LINE.findall(target.read_bytes()), target.stat().st_mode
+        target.unlink()  # so that a read-only file is written too
+        target.write_bytes(b"".join([*now[:start - 1], *old, *now[start - 1 + count:]]))
         target.chmod(mode)
     return undo
 
 
+def whole(path, old, new):
+    """The change to one path as a single part, with its lines when the file is new or deleted."""
+    text, note = (new, "") if old is None else (old, " before the change")
+    if (old is None) != (new is None) and isinstance(text, tuple) and text[0] and b"\0" not in text[0]:
+        return Part(f"{path}:1-{len(LINE.findall(text[0]))}{note}", path, None)
+    return Part(path, path, None)
+
+
 def parts_of(path, before, after):
-    """The parts of the change to one path, given the trees before and after it: each run of changed lines, or the whole
-    path when it is new, deleted, binary or a link."""
+    """The parts of the change to one path, given the trees before and after it: each run of changed lines, or the
+    whole path when it is new, deleted, binary or a link."""
     old, new = version(before, path), version(after, path)
-    diff = b""
-    if isinstance(old, tuple) and isinstance(new, tuple):
-        diff = git("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "--inter-hunk-context=0",
-                   "--", str(before / path), str(after / path), check=False).stdout
-    hunks = re.findall(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.M)
-    if not hunks:
-        return [Part(path, path, None)]
-    was, parts = re.findall(rb"[^\n]*\n|[^\n]+", old[0]), []
-    for hunk in hunks:
+    if not (isinstance(old, tuple) and isinstance(new, tuple)):
+        return [whole(path, old, new)]
+    diff = git("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "--inter-hunk-context=0",
+               "--", str(before / path), str(after / path), check=False).stdout
+    was, parts = LINE.findall(old[0]), []
+    for hunk in re.findall(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.M):
         old_start, old_count, start, count = (int(n or 1) for n in hunk)
-        first = start - 1
-        lost = was[old_start - 1:old_start - 1 + old_count]
-        parts.append(Part(f"{path}:{start}-{start + count - 1}", path, splice(first, count, lost)))
+        lost = was[old_start - 1:old_start - 1 + old_count] if old_count else []
+        if count:
+            name = f"{path}:{start}-{start + count - 1}"
+        else:  # only removed lines; git names the line above them
+            name, start = f"{path}:{old_start}-{old_start + old_count - 1} before the change", start + 1
+        parts.append(Part(name, path, splice(start, count, lost)))
+    if not parts:
+        return [whole(path, old, new)]
+    if old[1] != new[1]:
+        parts.append(Part(f"{path} (its mode)", path, lambda target: target.chmod(target.stat().st_mode ^ 0o111)))
     return parts
 
 
@@ -426,23 +458,35 @@ def branch(args, scorer, root):
            NO_RESULT: "no result: the run timed out, or went red and named no test"}[outcome]
           + f"; {scorer.out / 'undone.log'}", flush=True)
     if outcome == CAUGHT and not args.no_parts:
-        return each_part(scorer, base, change, changed, parts, green)
+        return each_part(scorer, base, change, changed, parts, green, failing)
     return {NOT_CAUGHT: 1, NO_RESULT: 2}.get(outcome, 0)
 
 
-def each_part(scorer, base, change, changed, parts, green):
-    """Undoes one part of the change at a time and prints which of them no test notices."""
+def each_part(scorer, base, change, changed, parts, green, whole_run):
+    """Undoes one part of the caught change at a time and prints which of them no test notices."""
+    what, limit = f"{len(parts)} hunks", scorer.args.max_hunks
+    if len(parts) > limit:
+        parts = [Part(path, path, None) for path in dict.fromkeys(part.path for part in parts)]
+        what += f", over the limit of {limit} (--max-hunks), so per file: {len(parts)} files"
+    print(f"undoing each part on its own, {what}, "
+          + (f"at most {2 * len(parts)} runs" if len(parts) > 1 else "which the run above undid"), flush=True)
     counts = collections.Counter()
     for number, part in enumerate(parts, 1):
-        with scorer.worktree(base) as tree:
-            scorer.overlay(change, [p for p in changed if part.undo or p != part.path])
-            if part.undo:
-                part.undo(tree / part.path)
-            same = version(tree, part.path) == version(change, part.path)  # another part of the change stands in its way
-            outcome, failing, seconds = (NO_MUTANT, [], 0) if same else scorer.undone(f"part-{number}", green)
+        name = f"part-{number}" if len(parts) > 1 else "undone"
+        if len(parts) == 1:
+            outcome, failing = CAUGHT, whole_run
+        else:
+            with scorer.worktree(base) as tree:
+                scorer.overlay(change, [p for p in changed if part.undo or p != part.path])
+                if part.undo:
+                    part.undo(tree / part.path)
+                same = version(tree, part.path) == version(change, part.path)  # another part stands in its way
+                outcome, failing, _ = (NO_MUTANT, [], 0) if same else scorer.undone(name, green)
         counts[outcome] += 1
-        print(f"{outcome}: {part.name}; {scorer.out / f'part-{number}.log'}", flush=True)
-    return 1 if counts[NOT_CAUGHT] else 0
+        print("; ".join([f"{outcome}: {part.name}", *([f"{len(failing)} failing, {failing[0].test}"] if failing else []),
+                         str(scorer.out / f"{name}.log")]), flush=True)
+    print("parts: " + ", ".join(f"{counts[outcome]} {outcome}" for outcome in OUTCOMES if counts[outcome]))
+    return 1 if counts[NOT_CAUGHT] else 2 if counts[NO_RESULT] else 0
 
 
 def propose(revisions):
@@ -520,6 +564,12 @@ def pattern(text):
         raise argparse.ArgumentTypeError(f"not a regex: {e}")
 
 
+def whole_number(text):
+    if not text.isdecimal():
+        raise argparse.ArgumentTypeError(f"not a whole number: {text}")
+    return int(text)
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      usage=argparse.SUPPRESS, add_help=True)
@@ -533,6 +583,7 @@ def parse(argv):
     mode = modes.add_parser("branch", parents=[runs])
     mode.add_argument("base")
     mode.add_argument("--no-parts", action="store_true")
+    mode.add_argument("--max-hunks", type=whole_number, default=20)
     mode = modes.add_parser("propose")
     mode.add_argument("range")
     mode = modes.add_parser("corpus", parents=[runs])
