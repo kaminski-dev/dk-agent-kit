@@ -18,7 +18,8 @@ cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case. A
 case's `files` ({path under HOME: text, or [text, times]}) are on disk while it
 runs, for a rule that reads a file the command names (`~/scratch/1/pr.md`). A case's
 `agent_type` is the hook input's key of that name, the type of the subagent that makes
-the call; a case without one is the main session's call, whose input has no such key.
+the call; a case without one is the main session's call, whose input has no such key. After the cases,
+shared_deadline checks that a call's PR-open checks share one time budget.
 """
 import importlib.util
 import json
@@ -124,7 +125,8 @@ FILL = "    cache.fill()  # fill is idempotent: a second worker's call costs one
 def make_comment_checkouts(root, home):
     """A repo of the gh user `acme` (the HOME's gh hosts.yml) at `~/workspace/remarks` on `main`, its origin holding
     `main` and `pre-main`, with a worktree per kind of change: comment lines no reviewer read, comments read and then
-    deleted or reworded, code alone, and the batch branch; and two checkouts of repos of another owner."""
+    deleted or reworded, code alone, the batch branch, and code committed under an uncommitted comment line, read or
+    not; and two checkouts of repos of another owner."""
     workspace = os.path.join(home, "workspace")
     os.makedirs(os.path.join(home, ".config", "gh"))
     with open(os.path.join(home, ".config", "gh", "hosts.yml"), "w") as f:
@@ -184,6 +186,12 @@ def make_comment_checkouts(root, home):
     commit(reviewed(worktree(main, "remarks-reworded", "feat/reworded", {"app/reworded.py": WARM + cache})),
            {"app/reworded.py": WARM + cache.replace("one lookup", "a lookup")})
     worktree(main, "remarks-batch", "pre-main", {"app/cache.py": WARM + cache})
+    for name, review in (("remarks-dirty", False), ("remarks-dirty-reviewed", True)):
+        path = worktree(main, name, f"feat/{name[8:]}", {f"app/{name[8:]}.py": cache.replace(FILL, "    cache.fill()\n")})
+        with open(os.path.join(path, "app", f"{name[8:]}.py"), "w") as f:
+            f.write(WARM + cache)
+        if review:
+            reviewed(path)
     for name, url, upstream in (("theirs", "https://github.com/someone/theirs.git", None),
                                 ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
         git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
@@ -258,6 +266,31 @@ def run(cmd, cwd, home, background=False, max_seconds=None, agent_type=None):
     return "hint", spec.get("additionalContext", "")
 
 
+def shared_deadline(guard, cwd, home, root):
+    """Several PR opens in one call share COMMENT_CHECK_SECONDS: with a check that never answers, the call passes once
+    that time is spent, where a budget per open would take one share each and outrun the hook's 30 s. Run in-process
+    with the budget at 1 s and a stand-in check that sleeps. Returns the lines to print and how many failed."""
+    slow = os.path.join(root, "slow-check.py")
+    with open(slow, "w") as f:
+        f.write("import time\ntime.sleep(30)\n")
+    saved = guard.COMMENT_REVIEW, guard.COMMENT_CHECK_SECONDS
+    guard.COMMENT_REVIEW, guard.COMMENT_CHECK_SECONDS = slow, 1
+    lines, failed = [], 0
+    try:
+        opens = " && ".join(f"gh pr create --base pre-main --title t{k} --body x" for k in range(3))
+        for cmd in (opens, opens + "; echo 'unterminated"):
+            start = time.monotonic()
+            got, reason = decide(guard, cmd, cwd, home)
+            took = time.monotonic() - start
+            ok = got == "allow" and took < 2
+            failed += not ok
+            lines.append(f"{'ok  ' if ok else 'FAIL'} allow got {got:5} in {took:.1f} s (under 2 s) | three PR opens "
+                         f"with a check that never answers{' [raw]' if 'unterminated' in cmd else ''}")
+    finally:
+        guard.COMMENT_REVIEW, guard.COMMENT_CHECK_SECONDS = saved
+    return lines, failed
+
+
 def main():
     cases = json.load(open(os.path.join(HERE, "guard_bash_cases.json")))
     process = [c for c in cases if by_process(c)]
@@ -295,7 +328,10 @@ def main():
             print(f"{mark} {case['expect']:5} got {got:5} | {case['cmd'].splitlines()[0][:90]}{tags}")
             if not ok and reason:
                 print(f"       reason: {reason}")
-    print(f"\n{len(cases) - failed}/{len(cases)} passed ({len(process)} as hook processes) "
+        lines, slow_failed = shared_deadline(guard, repos["remarks"], homes[True], root)
+        print("\n".join(lines))
+        failed += slow_failed
+    print(f"\n{len(cases) + 2 - failed}/{len(cases) + 2} passed ({len(process)} as hook processes) "
           f"in {time.monotonic() - start:.1f} s")
     if missing:
         print("FAIL the process cases lack: " + ", ".join(missing) + " (mark one with \"process\": true)")

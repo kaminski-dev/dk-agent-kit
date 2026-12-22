@@ -248,6 +248,18 @@ def git_out(*args: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
+def checked_out(head: str, root: str) -> str | None:
+    """The root of a worktree of this checkout's repo whose HEAD is `head`: `root`, this checkout's, when it is, else
+    the first `git worktree list` names; None when none is."""
+    if git_out("rev-parse", "HEAD") == head:
+        return root
+    for block in (git_out("worktree", "list", "--porcelain") or "").split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if fields.get("HEAD") == head and "bare" not in fields and os.path.isdir(fields.get("worktree", "")):
+            return fields["worktree"]
+    return None
+
+
 def owned(repo: str) -> bool:
     """Whether the gh user, as gh's hosts.yml names it for origin's host, owns `repo`, origin, the upstream remote and
     the remote gh resolved as the base repo: guard-bash.py's owned(), dk:issue-flow's **Ownership.** from local
@@ -452,7 +464,7 @@ class Watcher:
         self.required: set[str] | None = None
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
-        self.comments_read: set[str] = set()  # heads the comment check passed, or cannot judge
+        self.comments_read: set[str] = set()  # `head:base` pairs the comment check passed, or cannot judge
 
     def load(self) -> Json | None:
         try:
@@ -539,13 +551,15 @@ class Watcher:
         """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
         `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
         added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
-        at PR open exempts both), on a machine without the command, for a head or base this checkout does not hold,
-        and on any failure of the check: an error of its own never holds a PR."""
-        if head in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
+        at PR open exempts both), on a machine without the command, for a base this checkout does not hold or a head
+        no worktree of its repo has checked out, and on any failure of the check: an error of its own never holds a
+        PR. The prompt's `cd` is that worktree, since the reviewer's diff and its record both read HEAD."""
+        compared = f"{head}:{base_oid or base}"
+        if compared in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
             return None
         rows, fixed, root = self.comment_rows(base_oid, base, head)
         if not rows:
-            self.comments_read.add(head)
+            self.comments_read.add(compared)
             return None
         shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
         more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
@@ -555,18 +569,21 @@ class Watcher:
                 f"Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`.\"")
 
     def comment_rows(self, base_oid: str | None, base: str, head: str) -> tuple[list[re.Match[str]], str, str]:
-        """The rows `dk-comment-review check` holds ready on, the merge base it ran from and the checkout's root;
-        no rows wherever unreviewed() says None."""
+        """The rows `dk-comment-review check` holds ready on, the merge base it ran from and the root of the worktree
+        on `head`; no rows wherever unreviewed() says None."""
         command = shutil.which("dk-comment-review")
         root = git_out("rev-parse", "--show-toplevel")
         if not command or not root or git_out("cat-file", "-e", f"{head}^{{commit}}") is None:
+            return [], "", ""
+        root = checked_out(head, root)
+        if not root:
             return [], "", ""
         fixed = next((git_out("merge-base", ref, head) for ref in (base_oid, f"origin/{base}", base)
                       if ref and git_out("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
         if not fixed:
             return [], "", ""
         try:
-            proc = subprocess.run([command, "check", fixed, head], capture_output=True, text=True,
+            proc = subprocess.run([command, "check", fixed, head], cwd=root, capture_output=True, text=True,
                                   timeout=COMMENT_CHECK_SECONDS)
         except (OSError, subprocess.SubprocessError) as error:
             log(f"comment check failed, so it holds nothing: {error}")
@@ -797,7 +814,9 @@ class Watcher:
                 self.emit(f"blocked:{head}:{' '.join(unresolved)}", blocked_line)
             elif not unread_lines and merge_state not in (None, "UNKNOWN", "BEHIND", "DIRTY"):
                 if held := self.unreviewed(pr, base_oid, base, head):  # checked each poll, so a record ends it
-                    self.emit(f"comments:{head}", held)
+                    # keyed by its text, which names the fixed point and not the base's tip: a base that moves
+                    # past the branch prints nothing new, and a retarget does
+                    self.emit(f"comments:{held}", held)
                 else:
                     self.reported.add(checks_key)
                     self.emit(ready_key, ready_line)

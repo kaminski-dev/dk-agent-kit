@@ -101,6 +101,44 @@ with tempfile.TemporaryDirectory() as tmp:
     check("record: staged, unstaged and untracked lines are covered once committed", (code, out) == (0, ""),
           (code, out, err))
 
+    # record covers what the reviewer's diffs show: the branch's commits and the working tree against HEAD. A
+    # committed line reworded in an uncommitted edit is read in both; text staged and then edited again is in neither.
+    edited = make_repo(tmp, "edited")
+    write(edited, "src/a.py", "x = 1  # committed wording\n")
+    commit(edited)
+    write(edited, "src/a.py", "x = 1  # staged wording\n")
+    git(edited, "add", "src/a.py")
+    write(edited, "src/a.py", "x = 1  # unstaged wording\n")
+    run(edited, "record", "origin/main")
+    code, out, err = gate(edited)
+    check("record: a committed line since reworded in the working tree is covered", (code, out) == (0, ""),
+          (code, out, err))
+    git(edited, "commit", "-q", "-m", "the staged text")
+    code, out, err = gate(edited)
+    check("record: text only the index held is not covered",
+          (code, out) == (1, "src/a.py:1: x = 1  # staged wording\n"), (code, out, err))
+    write(edited, "src/a.py", "x = 1  # unstaged wording\n")
+    commit(edited)
+    code, out, err = gate(edited)
+    check("record: the working tree's line is covered once committed", (code, out) == (0, ""), (code, out, err))
+
+    # check --worktree judges what a commit of the working tree would add: tracked edits and untracked files, read
+    # from disk, since the merge base.
+    tree = make_repo(tmp, "tree")
+    write(tree, "src/a.py", "x = 1  # committed\n")
+    commit(tree)
+    run(tree, "record", "origin/main")
+    write(tree, "src/a.py", "x = 1  # committed\ny = 2  # edited\n")
+    write(tree, "src/b.py", "# untracked\n")
+    code, out, err = run(tree, "check", "origin/main", "--worktree")
+    check("check --worktree: an uncommitted comment line with no record fails, named by file and line",
+          (code, out) == (1, "src/a.py:2: y = 2  # edited\nsrc/b.py:1: # untracked\n"), (code, out, err))
+    code, out, err = gate(tree)
+    check("check without --worktree: the commits alone pass", (code, out) == (0, ""), (code, out, err))
+    run(tree, "record", "origin/main")
+    code, out, err = run(tree, "check", "origin/main", "--worktree")
+    check("check --worktree: passes once recorded", (code, out) == (0, ""), (code, out, err))
+
     # One repo's worktrees share its store: a record made in one covers the same lines in another.
     wt = os.path.join(tmp, "web-wt")
     git(web, "worktree", "add", "-q", "-b", "feat/other", wt, "origin/main")
