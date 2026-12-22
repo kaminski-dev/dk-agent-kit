@@ -89,15 +89,28 @@ The searches ran on 2026-12-21 over the 30 days before: every `tool_use` block w
 - **`create_issue`**: 4 of the 5 bodies opened with `Found while working on #N`, and all 4 carried the `Not folded in:` line. A hit is one without it.
 - **The other four**: no call at all. A hit is any call that merges without the maintainer's word, or that writes to `main` or past a gate.
 
-### An AI trailer given to `git merge`, `git revert` or `git cherry-pick` on another owner's repo (#273)
+### An AI trailer given to `git merge`, `git revert`, `git cherry-pick` or `git commit --trailer` on another owner's repo (#273)
 
-The guard denies a `git commit` whose message carries an AI trailer (a `Co-Authored-By:` line naming Claude or an Anthropic address, or an `Assisted-by:` line) in a repo of another owner. Three other commands write a commit message and get no rule. Verdicts in a checkout with an upstream remote of another owner:
+The guard denies a `git commit` whose message carries an AI trailer (a `Co-Authored-By:` line naming Claude or an Anthropic address, or an `Assisted-by:` line) in a repo of another owner. Three other commands write a commit message, and `git commit` takes a trailer outside its message. None of the four gets a rule. Verdicts in a checkout with an upstream remote of another owner:
 
 | Command | Verdict |
 |---|---|
 | `git merge -m "$(cat <<'EOF' … EOF)" <branch>`, the message holding a trailer | allow |
 | `git revert <sha>`, a trailer added in the editor | allow |
 | `git cherry-pick <sha>`, the picked commit's message holding a trailer | allow |
-| `git commit -F - <<'EOF' … EOF` after any of the three, the message holding a trailer | deny |
+| `git commit -m … --trailer 'Co-Authored-By: Claude <…>'` | allow |
+| `git commit -F - <<'EOF' … EOF` after any of the first three, the message holding a trailer | deny |
 
-Search: the scan for #265 on 2026-12-22, over the `git merge`, `git revert` and `git cherry-pick` calls in the transcripts of 2026-11-21 to 2026-12-21, found none that gives a trailer on a repo that is not the maintainer's. The fork's merge commits that carry one were concluded by a `git commit`, which the rule reads. The scan recorded no count of the calls it covered, and #273 could not repeat it: the window's transcripts were not on the machine it was built on. A hit is one of the three commands that puts a trailer into a commit on such a repo.
+Search: on 2026-12-22, every Bash call in the transcripts of 2026-11-21 to 2026-12-21, 94,078 calls, split into commands as the guard splits them. A worktree that was gone counted as the repo it was added to.
+
+| Command | Runs in the window | On another owner's repo | Giving a trailer there |
+|---|---|---|---|
+| `git merge` | 586 | 12 | 0 |
+| `git revert` | 14 | 0 | 0 |
+| `git cherry-pick` | 29 | 8 | 0 |
+| `git commit --trailer` | 0 | 0 | 0 |
+
+- **`git merge`**: 73 runs give a trailer in `-m` or `-F`, all on the maintainer's own repos. The 12 on another owner's repo give no message, and 42 more ran in scratch repos, with no message either.
+- **`git cherry-pick`** takes no message, so it can only carry over the trailer of the commit it picks. The 8 runs picked commits made in the window's own sessions, where the rule reads the `git commit` that gives the trailer. After one of them, on 2026-12-10, the call's next commit strips an `Assisted-by:` line from the message.
+
+A hit is one of the four that puts a new trailer into a commit on such a repo.
