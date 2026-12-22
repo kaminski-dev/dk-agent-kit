@@ -98,6 +98,11 @@ elif name == "graphql":
         poll = [p for at, p in fix["timeline"] if at <= elapsed][-1]
     else:
         poll = fix["polls"][min(n, len(fix["polls"]) - 1)]
+    if n == fix.get("record_at", [None])[0]:  # dk:comment-reviewer's record, between the poll before and this one
+        import subprocess
+        _, fixed, where = fix["record_at"]
+        subprocess.run(["dk-comment-review", "record", fixed], cwd=os.path.join(os.path.dirname(state), where),
+                       check=True, capture_output=True)
     print(json.dumps({"data": {"viewer": {"login": "kaminski-dev"}, "repository": {"pullRequest": poll}}}))
 elif name == "rules":
     print("\n".join(fix.get("required", [])))
@@ -569,6 +574,24 @@ def reviewed_then_ready(root):
     return check(name, proc, out, err, 0, fill(["ready on <commented:7>"]), "comment reviewer")
 
 
+def ready_again_after_hold(root):
+    """--until merged: a head reported ready against one base, then held against a new one, then recorded by
+    dk:comment-reviewer between two polls (the stub's record_at): ready on prints again once the hold clears, and
+    only once while it stays ready."""
+    name = "until merged: a head held after its ready line prints ready on again once its hold clears"
+    fix = fill(dict(polls=[remarks("after", base="second")] * 2 + [remarks("after")] * 4 + [pr(state="MERGED")],
+                    checks=GREEN, checkout="remarks", args=["--until", "merged"],
+                    record_at=[4, "<main>", "remarks-after"]))
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    ready, held = f"#1 ready on {SHAS['after'][:7]}", "2 comment lines no comment reviewer has read"
+    result = check(name, proc, out, err, 0, [ready, held, "#1 merged:"], None)
+    if result.startswith("ok") and not (out.count(ready) == 2 and out.index(ready) < out.index(held) < out.rindex(ready)):
+        result = f"FAIL {name}: want ready on, the hold, then ready on once more\n     stdout {out.strip()!r}"
+    return result
+
+
 OUTGROWN = [pr(threads=[thread(inline(7), resolved=True, total=101)])]
 # name: (polls before the restart or the state file in place of a first run, polls after it, exit code, lines stdout
 # must hold, text stdout must not hold)
@@ -654,7 +677,8 @@ def main():
         checkout(root, "no-ci", "- **No CI**: `main` runs no CI, so checks never register.")
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
-            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root)]
+            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
+                     pool.submit(ready_again_after_hold, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             results = [job.result() for job in jobs]
     for line in results:
