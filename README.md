@@ -222,10 +222,11 @@ search behind the parked ones. Titles are not linted. The guard reads a body
 from `--body`, a here-doc or a file, and a text it cannot read passes: a missing
 file, a substitution other than `cat` of a here-doc, a pipe, a reused commit
 message, a commit message in a variable set from a here-doc, or a file that an
-earlier command of the call may have changed. On a repo of another owner,
-the lines of its PR template and issue forms pass as they are. The check fails open, unlike most of the guard: a crash, a file that is
-no UTF-8 or 5 seconds without an answer let the call through. The code is in
-`scripts/outgoing-text.py`, whose `check()` the hook on drafts calls too.
+earlier command of the call may have changed. On a repo of another owner, the
+lines of its PR template and issue forms pass as they are. The check fails open,
+unlike most of the guard: a crash, a file that is no UTF-8 or 5 seconds without
+an answer let the call through. The code is in `scripts/outgoing-text.py`, whose
+`check()` the hook on drafts calls too.
 
 **A draft you send by hand** passes no tool on its way out, so it is linted when
 it is written (#276). For a repo of another owner, `dk:issue-flow` writes each
