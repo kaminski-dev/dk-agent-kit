@@ -24,7 +24,8 @@ the run go to stderr.
   merged      keep watching past ready until the PR merges or closes: every
               event above prints and the watch goes on, a failed check and a
               DIRTY merge state included, and `ready on <sha>` prints once per
-              head, on the conditions of ready. Its deadline (--minutes, 480 by default) counts from the
+              head, on the conditions of ready, and again once a comment
+              line hold on that head clears. Its deadline (--minutes, 480 by default) counts from the
               first run of this watch, kept in the state file, so a watcher
               restarted after its monitor expired keeps it; a push does not
               move it. It polls every 60 seconds by default.
@@ -817,6 +818,9 @@ class Watcher:
                     # keyed by its text, which names the fixed point and not the base's tip: a base that moves
                     # past the branch prints nothing new, and a retarget does
                     self.emit(f"comments:{held}", held)
+                    # the hold ends this head's ready episode, so ready on prints again once a record clears it
+                    self.reported.discard(ready_key)
+                    self.printed.discard(ready_line)
                 else:
                     self.reported.add(checks_key)
                     self.emit(ready_key, ready_line)
