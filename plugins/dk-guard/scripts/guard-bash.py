@@ -3010,24 +3010,32 @@ def foreign_template(path, outgoing):
     return outgoing.template_lines(root) if root else []
 
 
+def lint_findings(rows):
+    """outgoing-text.py's finding on texts given as outgoing_texts gives them. A bug here never blocks a call: any error
+    passes."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("outgoing_text", OUTGOING_TEXT)
+        outgoing = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(outgoing)
+        finding = outgoing.check([outgoing.Text(what, text, on_disk, lambda path=path: foreign_template(path, outgoing))
+                                  for what, text, on_disk, path in rows])
+        return [finding] if finding else []
+    except (Exception, SystemExit):
+        return []
+
+
 def text_findings(cmd, cwd):
-    """outgoing-text.py's finding on the texts a call sends to other people. A bug here never blocks a call: a text it
-    cannot read, a command the splitter cannot read and any error pass."""
+    """lint_findings of a call. A command the splitter cannot read passes, as a text the guard cannot read does."""
     try:
         segs = split(cmd) or []
         if not any(sent_as(command(seg)[1]) for seg in segs):
             return []
         unescape_heredocs(segs)
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("outgoing_text", OUTGOING_TEXT)
-        outgoing = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(outgoing)
-        finding = outgoing.check([
-            outgoing.Text(what, text, on_disk, lambda path=path: foreign_template(path, outgoing))
-            for what, text, on_disk, path in outgoing_texts(segs, cwd)])
-        return [finding] if finding else []
+        rows = list(outgoing_texts(segs, cwd))
     except Exception:
         return []
+    return lint_findings(rows) if any(text for _, text, _, _ in rows) else []
 
 
 def decide(cmd, cwd, background=False, agent_type=None):
