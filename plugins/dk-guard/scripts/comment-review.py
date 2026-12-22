@@ -6,8 +6,9 @@ comment lines with no record.
     dk-comment-review check <base> <head>    print each comment line added between the merge base of <base> and
                                              <head>, and <head>, that has no record, as <file>:<line>: <text>
 
-record: the change is everything since the merge base of <fixed-point> and HEAD, as dk:code-review's tier script
-counts it: commits, staged, unstaged and untracked files. Each added line's fingerprint is its file's repo-relative
+record: the change is everything since the merge base of <fixed-point> and HEAD, as a reviewer's diffs show it:
+the branch's commits, the working tree against HEAD (staged and unstaged edits), and untracked files; text the index
+alone holds is in neither diff, so it is not recorded. Each added line's fingerprint is its file's repo-relative
 path and its text, surrounding whitespace stripped, so a reworded line or one moved to another file needs a new
 record, and a deleted one needs none. A record means a reviewer read the line, not that the line is fine.
 
@@ -123,11 +124,11 @@ def added_lines(cwd, *diff_args):
 
 
 def change_lines(cwd, fixed_point):
-    """Every line the change since the merge base of fixed_point and HEAD adds: commits, staged, unstaged and
-    untracked files, as tier counts the change."""
+    """Every line the change since the merge base of fixed_point and HEAD adds: in its commits, in the working tree
+    against HEAD, and in untracked files."""
     root = toplevel(cwd)
     base = merge_base(root, fixed_point, "HEAD")
-    rows = added_lines(root, base)
+    rows = added_lines(root, base, "HEAD") + added_lines(root, "HEAD")
     for path in filter(None, git(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0")):
         name = path.decode("utf-8", "replace")
         full = os.path.join(root, name)
