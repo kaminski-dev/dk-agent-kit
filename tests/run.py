@@ -80,11 +80,15 @@ CHECKS = [
     skill("ordering-check", "README.md", "THIRD_PARTY/*"),
     skill("post-deploy-check", HOOKS + "session-baseline.py", SKILLS + "issue-flow/after-merge.md"),
     skill("pr", SKILLS + "to-spec/*", SKILLS + "research-codebase/*"),
+    skill("research"),
     skill("retro"),
     skill("setup"),
     skill("suite-score"),
+    skill("to-spec"),
+    skill("to-tickets"),
     skill("triage"),
     skill("verify"),
+    skill("unslop"),
     skill("verify-doc-check", BIN + "dk-runs"),
     # It also reads every SKILL.md's disable-model-invocation line, and grades briefs on those of the skills
     # below; another skill that changes that line alone runs it in CI only.
@@ -96,7 +100,8 @@ CHECKS = [
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md",
                                  HOOKS + "guard-bash.py"]),
     # It imports tier for what a test file is.
-    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier"]),
+    Check("tests/test_suite_score.py", [SKILLS + "suite-score/suite-score", SKILLS + "code-review/tier",
+                                        "tests/fixtures/suite_score/*"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
     Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
@@ -118,6 +123,7 @@ CHECKS = [
     Check("tests/test_dk_comment_review.py", [HOOKS + "comment-review.py", BIN + "dk-comment-review"]),
     # It compares the command's test-file definition with tier's.
     Check("tests/test_dk_testlint.py", [BIN + "dk-testlint", SKILLS + "code-review/tier", "README.md"]),
+    Check("tests/test_dk_unslop.py", [HOOKS + "unslop.py", BIN + "dk-unslop"]),
     Check("tests/test_tla_toolchain.sh", [SKILLS + "ordering-check/tla-toolchain"]),
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
                                             SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
