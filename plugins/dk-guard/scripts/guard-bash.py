@@ -15,9 +15,10 @@ opened a PR whose change touches a stored-row path of the repo's workflow.md wit
 no `Old rows:` line in the body (`gh pr create`) or opened a PR whose commits add
 a comment line no comment reviewer read, in a repo of the gh user (`gh pr create`
 or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
-cannot read, and on any error of its own) or put an AI trailer into another owner's history (`git
-commit` with a Claude or Anthropic co-author line or an Assisted-by line in its message, where a remote names an owner
-other than the gh user; a message or a repo it cannot read passes) or removed a
+cannot read, and on any error of its own) or put an AI trailer into another
+owner's history (`git commit` with a Claude or Anthropic co-author line or an
+Assisted-by line in its message, where a remote names an owner other than the gh
+user; a message or a repo it cannot read passes) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
@@ -1809,38 +1810,56 @@ def printed_heredoc(seg):
     return seg.heredoc_bodies[0] if seg.words == ["cat"] and len(seg.heredoc_bodies) == 1 and not seg.piped_out else None
 
 
+REBASE_EXEC = LazyPattern(r"(?:^|\\n|\n)exec[ \t]+((?:(?!\\n)[^\n])+)")  # a todo's line, in printf's text or a here-doc
+
+
 def commit_messages(segs, cwd):
     """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, and
-    whether that came from a file on disk. The message is what the call gives in -m, in -F <file> (as an earlier
-    here-doc of the call writes it, else as it is on disk) or in the here-doc of `-F -`. In -m, a variable the call
-    set is filled in, and so is a `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a
-    here-doc's text is as written, unexpanded and with the tabs `<<-` drops. It is None when the guard cannot read it: a reused message (`--amend --no-edit`,
-    -C), one typed in the editor, a pipe, or a file that is missing or written by another command."""
-    walk, written = Walk(cwd), {}
+    whether that came from a file on disk. A commit in an `exec` line of a rebase todo the call writes counts too.
+    The message is what the call gives in -m, in -F <file> (as an earlier here-doc of the call writes it, else as it
+    is on disk) or in the here-doc of `-F -`. In -m, a variable the call set is filled in, and so is a
+    `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a here-doc's text is as written, unexpanded and
+    with the tabs `<<-` drops. It is None when the guard cannot read it: a reused message (`--amend --no-edit`, -C),
+    one typed in the editor, a pipe, or a file that is missing or written by another command."""
+    walk, written, execs = Walk(cwd), {}, []
     for seg in segs:
         words = walk.follow(seg)
         note_writes(written, walk, seg)
-        if not words or (path := git_commit_dir(walk.fill_git_dirs(words, seg), walk.path(seg))) is False:
+        if seg.redirects:
+            execs += [line for text in (*seg.words, *seg.heredoc_bodies) if "exec" in text
+                      for line in REBASE_EXEC.findall(walk.resolve(text, seg)[0])]
+        if not words or os.path.basename(words[0]) != "git":
             continue
-        args = git_subcommand(words, None)[0]
-        messages, files = commit_message_options(args[1:])
-        printed = iter([text for sub in seg.subs if sub and (text := printed_heredoc(sub[0])) is not None])
-        texts = [re.sub(r"\$\(\)", lambda m: next(printed, m.group()), walk.resolve(m, seg)[0]) for m in messages]
-        on_disk = False
-        for name, attached in files[-1:]:
-            if name == "-":
-                texts.append(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None)
-                continue
-            name = walk.resolve("./" + name if attached and name.startswith("~") else name, seg)[0]
-            file = os.path.normpath(cd_into(path, name) or name)
-            writes = written.get(file, [])
-            on_disk = not writes
-            if on_disk:
-                texts.append(read_body_file(file) or None)
-            else:
-                parts = [printed_heredoc(writer) for _, writer, _ in writes]
-                texts.append(None if None in parts or writes[0][0] not in TRUNCATES else "\n".join(parts))
-        yield Commit(path, None if not texts or None in texts else "\n\n".join(texts), on_disk)
+        args, path = git_subcommand(walk.fill_git_dirs(words, seg), walk.path(seg))
+        if args[:1] == ["commit"]:
+            yield Commit(path, *commit_message(args[1:], seg, path, walk, written))
+        elif args[:1] == ["rebase"]:
+            for inner in itertools.chain.from_iterable(split(line) or [] for line in execs):
+                words = command(inner)[1]
+                if git_commit_dir(words or [""], path) is not False:
+                    yield Commit(path, *commit_message(git_subcommand(words, path)[0][1:], inner, path, walk, written))
+
+
+def commit_message(args, seg, path, walk, written):
+    """(message, on_disk) of a Commit, from the words after `commit` in the segment `seg`, run in `path`."""
+    messages, files = commit_message_options(args)
+    printed = iter([text for sub in seg.subs if sub and (text := printed_heredoc(sub[0])) is not None])
+    texts = [re.sub(r"\$\(\)", lambda m: next(printed, m.group()), walk.resolve(m, seg)[0]) for m in messages]
+    on_disk = False
+    for name, attached in files[-1:]:
+        if name == "-":
+            texts.append(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None)
+            continue
+        name = walk.resolve("./" + name if attached and name.startswith("~") else name, seg)[0]
+        file = os.path.normpath(cd_into(path, name) or name)
+        writes = written.get(file, [])
+        on_disk = not writes
+        if on_disk:
+            texts.append(read_body_file(file) or None)
+        else:
+            parts = [printed_heredoc(writer) for _, writer, _ in writes]
+            texts.append(None if None in parts or writes[0][0] not in TRUNCATES else "\n".join(parts))
+    return None if not texts or None in texts else "\n\n".join(texts), on_disk
 
 
 # A Claude co-author by name alone (`Claude`, `Claude Opus 5`, `claude[bot]`), so that a person called Claude with a
