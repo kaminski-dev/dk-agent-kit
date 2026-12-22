@@ -84,6 +84,7 @@ CHECKS = [
     skill("suite-score"),
     skill("triage"),
     skill("verify"),
+    skill("unslop"),
     skill("verify-doc-check", BIN + "dk-runs"),
     # It also reads every SKILL.md's disable-model-invocation line, and grades briefs on those of the skills
     # below; another skill that changes that line alone runs it in CI only.
