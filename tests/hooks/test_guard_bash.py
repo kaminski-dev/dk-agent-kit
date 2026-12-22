@@ -120,14 +120,35 @@ def make_rows_checkouts(root, workspace):
 COMMENT_REVIEW = os.path.join(PLUGIN, "scripts", "comment-review.py")
 WARM = "# Warm the cache before the first request, so a cold start stays under a second.\n"
 FILL = "    cache.fill()  # fill is idempotent: a second worker's call costs one lookup\n"
+TEMPLATES = {  # each label breaks a deny rule of dk-unslop
+    ".github/PULL_REQUEST_TEMPLATE.md": "## \U0001f4dd What changes\n\n- [ ] Tests added \u2014 or not needed\n",
+    ".github/ISSUE_TEMPLATE/bug.yml": """name: Bug
+body:
+  - type: textarea
+    attributes:
+      label: "Steps \u2192 result"
+      value: |
+        1. Open the page \u2014 as a guest
+  - type: checkboxes
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched \u2014 it is new
+          required: true
+  - type: dropdown
+    attributes:
+      label: Version
+      options:
+        - 'Latest \u2014 nightly'
+"""}
 
 
 def make_comment_checkouts(root, home):
     """A repo of the gh user `acme` (the HOME's gh hosts.yml) at `~/workspace/remarks` on `main`, its origin holding
     `main` and `pre-main`, with a worktree per kind of change: comment lines no reviewer read, comments read and then
-    deleted or reworded, code alone, the batch branch, and code committed under an uncommitted comment line, read or
+    deleted or reworded, code alone, the batch branch, code with the repo's TEMPLATES, and code committed under an uncommitted comment line, read or
     not (the unread one with an untracked comment line too), and an unread committed comment line under uncommitted
-    work; and two checkouts of repos of another owner."""
+    work; and two checkouts of repos of another owner, with TEMPLATES."""
     workspace = os.path.join(home, "workspace")
     os.makedirs(os.path.join(home, ".config", "gh"))
     with open(os.path.join(home, ".config", "gh", "hosts.yml"), "w") as f:
@@ -179,7 +200,7 @@ def make_comment_checkouts(root, home):
     cache = "def warm(cache):\n" + FILL
     main = clone("remarks", "git@github.com:acme/remarks.git")
     worktree(main, "remarks-262", "feat/262-unreviewed", {"app/cache.py": WARM + cache})
-    worktree(main, "remarks-plain", "feat/plain", {"app/cache.py": cache.replace(FILL, "    cache.fill()\n")})
+    worktree(main, "remarks-plain", "feat/plain", {"app/cache.py": cache.replace(FILL, "    cache.fill()\n"), **TEMPLATES})
     # the store is the repo's, so each reviewed worktree's lines live in a file of its own
     reviewed(worktree(main, "remarks-reviewed", "feat/reviewed", {"app/reviewed.py": WARM + cache}))
     commit(reviewed(worktree(main, "remarks-deleted", "feat/deleted", {"app/deleted.py": WARM + cache})),
@@ -205,7 +226,7 @@ def make_comment_checkouts(root, home):
     for name, url, upstream in (("theirs", "https://github.com/someone/theirs.git", None),
                                 ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
         git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
-        commit(os.path.join(workspace, name), {"app/cache.py": WARM + cache})
+        commit(os.path.join(workspace, name), {"app/cache.py": WARM + cache, **TEMPLATES})
     return os.path.join(workspace, "remarks-262")
 
 

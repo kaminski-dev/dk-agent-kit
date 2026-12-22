@@ -4,8 +4,8 @@ A hook loads this file by path and calls check(texts), which lints them with uns
 It fails open: check() gives None for any error, its own or the lint's, and once SECONDS have passed.
 """
 import collections
-import glob
 import importlib.util
+import json
 import os
 import re
 import signal
@@ -15,6 +15,7 @@ SHOWN = 5
 # what: how the answer names the text, as in `commit message`. on_disk: whether a hook read it from a file the call only
 # names. template: a function that gives the lines to skip, asked only when the text has a hit, or None.
 Text = collections.namedtuple("Text", "what text on_disk template", defaults=[False, None])
+TEMPLATE = r"(?i)(?:pull_request|issue)_template(?:\.\w+)?"
 
 
 class TimeUp(BaseException):
@@ -73,3 +74,47 @@ def hits(unslop, text):
     found = unslop.lint(text.text)
     lines = found and text.template and text.template()
     return unslop.lint(text.text, lines) if lines else found
+
+
+def template_lines(root):
+    """The lines of the PR and issue templates and issue forms in the checkout at `root`, a form's labels and options as
+    GitHub writes them into the body."""
+    folders, found = [os.path.join(root, name) for name in ("", ".github", "docs")], []
+    for folder in folders:
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            path = os.path.join(folder, name)
+            if folder in folders[:3] and not re.fullmatch(TEMPLATE, name):
+                continue
+            if os.path.isdir(path):
+                folders.append(path)
+                continue
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+            found += form_lines(lines) if name.lower().endswith((".yml", ".yaml")) else lines
+    return found
+
+
+def form_lines(lines):
+    for k, line in enumerate(lines):
+        item = line.strip()
+        label = re.fullmatch(r"(?:- +)?label:\s*(.+)", item)
+        value = label[1] if label else item.removeprefix("- ")
+        if re.fullmatch(r"[|>][-+\d]*", value):  # the label stands on the deeper lines below
+            indent, value = len(line) - len(line.lstrip()), ""
+            for below in lines[k + 1:]:
+                if len(below) - len(below.lstrip()) <= indent:
+                    break
+                value = f"{value} {below.strip()}".strip()
+        value = unquoted(value)
+        yield from (item, value, f"### {value}", f"- [ ] {value}")
+
+
+def unquoted(value):
+    if len(value) > 1 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    if len(value) > 1 and value[0] == value[-1] == '"':
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value[1:-1]
+    return value

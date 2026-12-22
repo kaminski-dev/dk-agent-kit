@@ -2863,7 +2863,9 @@ OUTGOING_TEXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outgoi
 # The gh commands whose body is linted, each with what a denial calls it. Those without a past hit have no rule:
 # .out-of-scope/unhit-guard-shapes.md.
 TEXT_COMMANDS = {("pr", "create"): "PR body", ("pr", "new"): "PR body", ("pr", "edit"): "PR body",
-                 ("issue", "create"): "issue body", ("issue", "new"): "issue body", ("issue", "edit"): "issue body"}
+                 ("issue", "create"): "issue body", ("issue", "new"): "issue body", ("issue", "edit"): "issue body",
+                 ("issue", "comment"): "comment", ("pr", "comment"): "comment"}
+API_FIELD = LazyPattern(r"(-[fF]|--(?:raw-)?field)(?:$|=?(.+))", re.S)
 HEREDOC_ESCAPE = LazyPattern(r"\\([`$\\\n])")
 # Commands that leave the files they name as they are, sed without -i among them.
 FILE_READERS = FILE_CHECKS | set(PATTERN_TOOLS) | {"cat", "head", "tail", "wc", "diff", "echo", "printf", "cd", "git",
@@ -2875,7 +2877,12 @@ def sent_as(words):
     """What a command's words send to other people, as a denial names it, or None."""
     if words and os.path.basename(words[0]) == "git":  # a rebase may run a `git commit` of its todo
         return "commit message" if git_subcommand(words, None)[0][:1] in (["commit"], ["rebase"]) else None
-    return TEXT_COMMANDS.get(tuple((gh_args(words) or [])[:2]))
+    if words and os.path.basename(words[0]) == "dk-comment-edit":
+        return "comment" if len(words) > 2 else None
+    args = gh_args(words) or []
+    if args[:1] == ["api"]:
+        return None if api_reads(args[1:]) else "body"
+    return TEXT_COMMANDS.get(tuple(args[:2]))
 
 
 def unescape_heredocs(segs):
@@ -2945,15 +2952,40 @@ class CallFiles:
         return text, on_disk, os.path.basename(file)
 
 
-def body_texts(words, seg, files):
-    """The body a gh command's words give, the last one as gh takes it, as (text, on_disk, file name or None)."""
-    bodies, named = body_options(gh_args(words)[2:])
-    if not named:
-        return [(body, False, None) for body in bodies[-1:]]
-    name, attached = named[-1]
+def stored(name, seg, files):
+    """The text gh reads from a file option's value, `-` for stdin, as CallFiles.read gives it."""
     if name == "-":
-        return [(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None, False, None)]
-    return [files.read("./" + name if attached and name.startswith("~") else name, seg)]
+        return seg.heredoc_bodies[-1] if seg.heredoc_bodies else None, False, None
+    return files.read(name, seg)
+
+
+def body_texts(words, seg, files):
+    """The bodies the words of a command other than `git commit` give, as (text, on_disk, file name or None)."""
+    if os.path.basename(words[0]) == "dk-comment-edit":
+        return [files.read(words[2], seg)]
+    args = gh_args(words)
+    if args[0] == "api":
+        return api_bodies(args[1:], seg, files)
+    bodies, named = body_options(args[2:])
+    if named:  # gh takes the last one
+        name, attached = named[-1]
+        return [stored("./" + name if attached and name.startswith("~") else name, seg, files)]
+    return [(body, False, None) for body in bodies[-1:]]
+
+
+def api_bodies(args, seg, files):
+    """The `body` fields of a `gh api` write, those of a review's line comments included."""
+    found, it = [], iter(args)
+    for w in it:
+        field = API_FIELD.fullmatch(w)
+        key, _, value = (field.group(2) or next(it, "")).partition("=") if field else ("", "", "")
+        if key != "body" and not key.endswith("[body]"):
+            continue
+        if field.group(1) in ("-F", "--field") and value.startswith("@"):
+            found.append(stored(value[1:], seg, files))
+        else:
+            found.append((value, False, None))
+    return found
 
 
 def outgoing_texts(segs, cwd):
@@ -2972,6 +3004,12 @@ def outgoing_texts(segs, cwd):
                 yield f"{what} ({name})" if name else what, text, on_disk, files.walk.path(seg)
 
 
+def foreign_template(path, outgoing):
+    """The template lines a text sent from the directory `path` may repeat as they are: none in a repo of the gh user."""
+    root = git_read(path, "rev-parse", "--show-toplevel") if other_owner(path) else None
+    return outgoing.template_lines(root) if root else []
+
+
 def text_findings(cmd, cwd):
     """outgoing-text.py's finding on the texts a call sends to other people. A bug here never blocks a call: a text it
     cannot read, a command the splitter cannot read and any error pass."""
@@ -2984,7 +3022,9 @@ def text_findings(cmd, cwd):
         spec = importlib.util.spec_from_file_location("outgoing_text", OUTGOING_TEXT)
         outgoing = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(outgoing)
-        finding = outgoing.check([outgoing.Text(what, text, on_disk) for what, text, on_disk, _ in outgoing_texts(segs, cwd)])
+        finding = outgoing.check([
+            outgoing.Text(what, text, on_disk, lambda path=path: foreign_template(path, outgoing))
+            for what, text, on_disk, path in outgoing_texts(segs, cwd)])
         return [finding] if finding else []
     except Exception:
         return []
