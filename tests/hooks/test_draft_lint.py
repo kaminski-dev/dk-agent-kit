@@ -65,9 +65,10 @@ def case_an_edit_is_judged_on_the_text_it_puts_in(home):
     path = put(draft(home), "It ran — then stopped.\n\nThe chart holds.\n")
     edit = {"file_path": path, "old_string": "The chart holds."}
     assert_denied(run(home, "Edit", {**edit, "new_string": "One point.\n\nThe chart → the table."}),
-                  "text put into the draft (reply.md), line 3: rule 33 ")
+                  "dk-guard: ", "draft (reply.md), line 5: rule 33 ")
     assert_passes(run(home, "Edit", {**edit, "new_string": "The table holds."}))
     assert_passes(run(home, "Edit", {**edit, "old_string": "stopped", "new_string": "ended"}))
+    assert_denied(run(home, "Edit", {**edit, "old_string": "stopped", "new_string": "a → b"}), "line 1: rule 33 ")
     whole = {"file_path": path, "old_string": "It ran — then stopped.\n\nThe chart holds."}
     assert_passes(run(home, "Edit", {**whole, "new_string": "It ran — then stopped.\n\nThe table holds."}))
     assert_denied(run(home, "Edit", {"file_path": draft(home, "new.md"), "old_string": "", "new_string": SLOP}))
@@ -82,6 +83,42 @@ def case_an_edit_inside_a_fenced_block_of_the_draft_passes(home):
     edit = {"file_path": path, "old_string": "step", "new_string": "a → b"}
     assert_denied(run(home, "Edit", {**edit, "replace_all": True}), "rule 33 ")
     assert_passes(run(home, "Edit", edit))
+
+
+def case_an_edit_that_moves_the_end_of_a_fenced_block_is_judged_on_what_the_draft_then_shows(home):
+    path = put(draft(home), "The log:\n\n```\nstep one\nstep → two\n```\n\nAll steps ran.\n")
+    edit = {"file_path": path, "old_string": "```\n\nAll steps ran."}
+    assert_denied(run(home, "Edit", {**edit, "new_string": "```\n\nAll → ran."}), "line 8: rule 33 ")
+    assert_passes(run(home, "Edit", {**edit, "new_string": "```\n\nEach step ran."}))
+    edit = {"file_path": path, "old_string": "```\nstep one", "new_string": "step one"}
+    assert_denied(run(home, "Edit", edit), "line 4: rule 33 ")
+
+
+def case_a_hit_the_draft_had_is_not_the_edits_and_a_second_one_is(home):
+    path = put(draft(home), "It ran — then stopped.\n\nThe end.\n")
+    for old, new in (("The end.", "The last line."), ("It", "The run"), ("The end.", "The end.\n\nOne more line.")):
+        assert_passes(run(home, "Edit", {"file_path": path, "old_string": old, "new_string": new}))
+    for new in ("He ran — then stopped.", "It ran — then ended."):
+        assert_denied(run(home, "Edit", {"file_path": path, "old_string": "The end.", "new_string": new}), "line 3: rule 13 ")
+    edit = {"file_path": path, "old_string": "The end.", "new_string": "It is not just fast,\nbut also small."}
+    assert_denied(run(home, "Edit", edit), "line 3: rule 9 ")
+
+
+def case_a_hit_that_forms_with_the_text_around_the_edit_is_the_edits(home):
+    for text, old, new, rule in (
+            ("We can use the cache.", "use", "leverage", 31), ("It ran, then stopped.", ",", " —", 13),
+            ("It is fast, but also small.", "is fast", "is not just fast", 9),
+            ("The step `a → b` ran.", "`a → b`", "a → b", 33), ("> a → b\n\nSo it ran.", "> a", "a", 33)):
+        path = put(draft(home), text + "\n")
+        assert_denied(run(home, "Edit", {"file_path": path, "old_string": old, "new_string": new}), f"line 1: rule {rule} ")
+
+
+def case_an_edit_that_spans_an_old_hit_and_leaves_it_passes(home):
+    path = put(draft(home), "It ran — then it stoped.\n")
+    edit = {"file_path": path, "old_string": "It ran — then it stoped."}
+    assert_passes(run(home, "Edit", {**edit, "new_string": "It ran — then it stopped."}))
+    assert_denied(run(home, "Edit", {**edit, "new_string": "It ran — then it stopped — twice."}), "`stopped — twice")
+    assert_denied(run(home, "Edit", {**edit, "new_string": "The run — it stopped."}), "`run — it`")
 
 
 def case_an_edit_whose_old_string_is_not_literally_in_the_draft_is_judged_on_its_text(home):

@@ -138,7 +138,8 @@ RULES = [
 ]
 LONGEST = 80
 LANGUAGES = ("en", "de")
-# Common words of one language that the other lacks or rarely uses: `was`, `in` and `an` are in both.
+# Common words of one language that the other lacks or rarely uses. `in` and `an` are common in both, so in neither list;
+# `was` counts as English.
 GERMAN = frozenset("""aber auch auf aus bei bitte da\u00df danke das dass dem den der des die doch durch ein eine einem einen
     einer es f\u00fcr haben hat ich ihr ihre im ist jetzt kann k\u00f6nnen mit nach nicht noch nur oder schon sein sich sie
     sind und uns vom von waren wenn werden wie wir wird wurde wurden zu zum zur \u00fcber""".split())
@@ -208,11 +209,10 @@ def readable(text, skip_lines=()):
 
 def language(text):
     """de when a text holds more of German's common words than of English's, else en."""
-    return "de" if holds_more(text, GERMAN) else "en"
+    return "de" if holds_more_than_english(text, GERMAN) else "en"
 
 
-def holds_more(text, common):
-    """Whether a text holds more of these common words than of English's."""
+def holds_more_than_english(text, common):
     found = re.findall(r"[^\W\d_]+", text.lower())
     return sum(w in common for w in found) > sum(w in ENGLISH for w in found)
 
@@ -222,7 +222,8 @@ def lint(text, skip_lines=(), lang=None):
     LANGUAGES; without it the text's common words decide."""
     text = text.replace("\r\n", "\n")
     shown, text = text, readable(text, skip_lines)
-    english = text if lang else "\n".join(blank(x) if holds_more(x, POLISH) else x for x in text.split("\n"))
+    english = text if lang else "\n".join(
+        blank(x) if holds_more_than_english(x, POLISH) else x for x in text.split("\n"))
     lang = lang or language(text)
     unquoted = re.sub(QUOTED, lambda m: blank(m[0], "\0"), text)
     found = []

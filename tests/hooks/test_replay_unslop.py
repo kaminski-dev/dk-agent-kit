@@ -68,7 +68,6 @@ def bash_case(name, command, want):
     check(name, got == want, got)
 
 
-# Commit messages.
 COMMIT = "git commit"
 for name, command, want in [
     ("-m", "git add -A && git commit -qm 'Fix it'", "Fix it"),
@@ -83,7 +82,6 @@ for name, command, want in [
 bash_case("two commits in one call", "git commit -m One; git -C /x commit -m Two", [(COMMIT, "One"), (COMMIT, "Two")])
 bash_case("a commit named in quotes sends nothing", "echo 'git commit -m x'; git log", [])
 
-# The gh commands that take a body.
 for command, name in [
     ("gh pr create --title T --body 'A text'", "gh pr create"),
     ("gh pr new -t T -b 'A text'", "gh pr create"),
@@ -102,7 +100,6 @@ bash_case("a body with an expansion keeps it", "gh pr comment 5 --body \"In $(da
 bash_case("a body the splitter cannot read", "gh pr comment 5 --body 'A text'; echo 'x", [("gh pr comment", None)])
 bash_case("reads and help send nothing", "gh pr view 5; gh issue list; gh pr create --help", [])
 
-# A body file.
 F = str(WORK / "body.md")
 SEND = f"gh issue comment 5 --body-file {F}"
 
@@ -169,7 +166,6 @@ for quote, want in (("", "Run `a - b` for $5."), ("'", ESCAPED)):
     bash_case(f"gh: escapes in a here-doc whose delimiter is <<{quote}EOF{quote}",
               f"gh pr create --body \"$(cat <<{quote}EOF{quote}\n{ESCAPED}\nEOF\n)\"", [("gh pr create", want)])
 
-# dk-comment-edit, and the gh api calls that write a body.
 EDIT, API = "dk-comment-edit", "gh api"
 got = Projects().bash(f"cat > {F} <<'EOF'\nA text\nEOF").bash(f"dk-comment-edit 123 {F}").texts()
 check("dk-comment-edit reads its file", got == [(EDIT, "A text")], got)
@@ -197,7 +193,6 @@ for command in ("gh api repos/a/b/issues/5/comments", "gh api -X PATCH repos/a/b
                 "gh api -X GET search/issues -f q=x -f body=y"):
     bash_case(f"writes no body: {command}", command, [])
 
-# The host's tools.
 for tool, given, want in [
     ("mcp__t3-code__pull_request_create", {"title": "T", "body": "A text"}, ("host: create a PR", "A text")),
     ("mcp__github__create_pull_request", {"title": "T", "body": "A text"}, ("host: create a PR", "A text")),
@@ -214,7 +209,6 @@ check("a review's body and its line comments", got == [("host: review a PR", "On
 got = Projects().call("mcp__t3-code__read_issue", key="5").call("mcp__t3-code__send_to_user", message="x").texts()
 check("a tool that sends nothing to others", got == [], got)
 
-# The transcripts.
 p = Projects().bash("git commit -m Before", day="2026-11-30").bash("git commit -m First", day="2026-12-01")
 p.bash("git commit -m Last", day="2026-12-02").bash("git commit -m After", day="2026-12-03")
 got = p.texts(until="2026-12-02")
@@ -239,7 +233,6 @@ got = Projects().bash("git commit -m One").extract(out=HERE / "extract.jsonl")
 check("an extract inside a git checkout is refused", got.returncode == 2 and "customer text" in got.stderr
       and not (HERE / "extract.jsonl").exists(), got)
 
-# The replay.
 DASH = "One \u2014 two."
 
 

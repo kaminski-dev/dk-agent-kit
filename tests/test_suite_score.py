@@ -571,6 +571,19 @@ for what, command, args, why in (
      "run 2 of 20 did not run :a:b:test again"),
     ("answers from Gradle's build cache", "[ $n != 2 ] || echo '> Task :integrationTest FROM-CACHE'", (),
      "run 2 of 20 did not run :integrationTest again"),
+    ("runs no go test", "[ $n != 2 ] || printf 'ok  \\ta/b\\t0.002s [no tests to run]\\n?   \\ta/c\\t[no test files]\\n'", (),
+     "run 2 of 20 ran no test: ok  \ta/b\t0.002s [no tests to run]"),
+    ("runs no Gradle test", "[ $n != 2 ] || echo '> Task :a:test NO-SOURCE'", (),
+     "run 2 of 20 ran no test: > Task :a:test NO-SOURCE"),
+    ("runs no Maven test", "[ $n != 2 ] || echo '[INFO] No tests to run.'", (),
+     "run 2 of 20 ran no test: [INFO] No tests to run."),
+    ("runs no unittest test, before Python 3.12", "[ $n != 2 ] || printf 'Ran 0 tests in 0.000s\\n\\nOK\\n'", (),
+     "run 2 of 20 ran no test: Ran 0 tests in 0.000s"),
+    ("runs no Vitest test", "[ $n != 2 ] || printf '\\033[2m      Tests \\033[22m \\033[33m1 skipped\\033[39m (1)\\n'", (),
+     "run 2 of 20 ran no test: Tests  1 skipped (1)"),
+    ("finds no Vitest file", "[ $n != 2 ] || echo 'No test files found, exiting with code 0'", (),
+     "run 2 of 20 ran no test: No test files found, exiting with code 0"),
+    ("skips every bun test", "[ $n != 2 ] || printf ' 0 pass\\n 2 skip\\n 0 fail\\n'", (), "run 2 of 20 ran no test: 0 pass"),
 ):
     out, ran = counting(command, *args)
     check(f"a run that {what} is no result, ends the runs and exits 2", (out.returncode, ran) == (2, 2)
@@ -578,6 +591,16 @@ for what, command, args, why in (
 out, ran = counting("printf '> Task :compileTestJava UP-TO-DATE\\n> Task :testClasses UP-TO-DATE\\n> Task :test\\n'",
                     "--runs", "2")
 check("a Gradle run that only skips compiling is a run", out.returncode == 0, out.stdout + out.stderr)
+for what, empty, ran_one in (
+    ("go package", "ok  \\ta/b\\t0.1s [no tests to run]", "ok  \\ta/c\\t0.1s\\tcoverage: 9.1%% of statements"),
+    ("Gradle task", "> Task :a:test NO-SOURCE", "> Task :b:test"),
+    ("Maven module", "[INFO] No tests to run.", "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0"),
+    ("unittest call", "Ran 0 tests in 0.000s", "Ran 1 test in 0.000s"),
+    ("Vitest project", "      Tests  2 skipped (2)", "      Tests  \\033[32m1 passed\\033[39m | 1 skipped (2)"),
+    ("go package", "?   \\ta/b\\t[no test files]", " 3 pass"),
+):
+    out, ran = counting(f"printf '{empty}\\n{ran_one}\\n'", "--runs", "2")
+    check(f"a {what} without a test beside one with tests is a run", out.returncode == 0, out.stdout + out.stderr)
 out, ran = counting("[ -f built ] || exit 1", "--runs", "3", "--setup", "[ ! -f built ] && touch built")
 check("the setup runs once, before the first run", (out.returncode, ran) == (0, 3), out.stdout + out.stderr)
 out = steady(waits, "--setup", "exit 1")

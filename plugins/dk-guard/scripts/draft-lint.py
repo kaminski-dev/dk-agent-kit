@@ -4,11 +4,13 @@
 A mail, a chat message or a comment the maintainer posts passes no tool, so no
 hook on a command sees it. dk:issue-flow writes such a draft to a file under
 the drafts folder, ~/workspace/drafts unless DK_DRAFTS_DIR names another, and
-this hook lints it there: a Write's content, or the text an Edit puts in, that
-breaks a deny rule is denied with the answer the other channels give
-(outgoing-text.py), and the hints are handed on. Every other file is left
-alone, and so is every write when the hook itself fails: it fails open.
+this hook lints it there: a Write's content, or the draft as an Edit leaves it
+without the hits the Edit did not cause. A text that breaks a deny rule is denied with
+the answer the other channels give (outgoing-text.py), and the hints are handed
+on. Every other file is left alone, and so is every write when the hook itself
+fails: it fails open.
 """
+import collections
 import json
 import os
 import sys
@@ -50,25 +52,30 @@ def decide(data):
     draft = f"draft ({os.path.basename(path)})"
     if "content" in tool_input:
         return outgoing.check([outgoing.Text(draft, tool_input["content"], False, template)])
-    found = outgoing.check([outgoing.Text(f"text put into the {draft}", tool_input["new_string"], False, template)])
-    if found and found[0] == "deny" and passes_in_place(outgoing, resolved(path, cwd), tool_input, template):
-        return None
-    return found
+    before, old, new = read(resolved(path, cwd)), tool_input["old_string"], tool_input["new_string"]
+    if old not in before:  # the Edit tool also matches straight quotes to curly ones, so the edit may still apply
+        return outgoing.check([outgoing.Text(f"text put into the {draft}", new, False, template)])
+
+    after = before.replace(old, new, -1 if tool_input.get("replace_all") else 1)
+
+    def not_the_edits():
+        """The template's lines, and those whose hits the draft had as often before the edit. A hit is known by its rule
+        and its phrase, so one whose phrase the edit rewords is the edit's."""
+        lint = load("unslop.py").lint
+        had, has = (collections.Counter((hit.rule, hit.phrase) for hit in lint(text)) for text in (before, after))
+        lines, added = after.split("\n"), has - had
+        of_edit = {lines[hit.line - 1] for hit in lint(after) if (hit.rule, hit.phrase) in added}
+        return template() + [lines[hit.line - 1] for hit in lint(after) if lines[hit.line - 1] not in of_edit]
+
+    return outgoing.check([outgoing.Text(draft, after, False, not_the_edits)])
 
 
-def passes_in_place(outgoing, path, edit, template):
-    """Whether what an edit puts in passes where it stands, as inside a fenced block that its text alone does not show.
-    The lines the draft holds already are skipped: they are not the edit's."""
+def read(path):
     try:
         with open(path, encoding="utf-8") as f:
-            before = f.read()
+            return f.read()
     except FileNotFoundError:
-        return False
-    if edit["old_string"] not in before:
-        return False  # the Edit tool also matches straight quotes to curly ones, so the edit may still apply
-    after = before.replace(edit["old_string"], edit["new_string"], -1 if edit.get("replace_all") else 1)
-    found = outgoing.check([outgoing.Text("", after, False, lambda: before.splitlines() + template())])
-    return not (found and found[0] == "deny")
+        return ""
 
 
 def main():

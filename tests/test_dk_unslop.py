@@ -144,7 +144,6 @@ expect("the phrase inside a sentence, or a second surface beside it",
        "It was not folded in: same surface.\n\n- Not folded in: same surface: another surface.\n",
        ["hint t.md:1: rule 26: surface", "hint t.md:3: rule 26: surface"])
 
-# The language.
 GERMAN = ("Der Fehler ist behoben \u2014 die Seite l\u00e4dt wieder. \U0001f389\n\n"
           "Das ist crucial f\u00fcr \u201edas Harness\u201c, und wir utilizen es nicht in order to testen.\n")
 EVERY = ["t.md:1: rule 13: behoben \u2014 die", "t.md:1: rule 18: \U0001f389"]
@@ -213,7 +212,6 @@ expect("--skip-lines twice: the lines of both", FILLED, [f"t.md:5: {HIT}"],
 got = run("check", "--skip-lines", "none.md", "a.md")
 check("--skip-lines with a file it cannot read: exit 2", got[0] == 2 and "none.md" in got[2], got)
 
-# The files, the exit codes and stdin.
 (DIR / "a.md").write_text("One \u2014 two.\n")
 (DIR / "b.md").write_text("Fine.\n\nThree \u2014 four.\n")
 (DIR / "bad.md").write_bytes(b"caf\xe9\n")

@@ -1818,12 +1818,12 @@ REBASE_EXEC = LazyPattern(r"(?:^|\\n|\n)exec[ \t]+((?:(?!\\n)[^\n])+)")  # a tod
 
 def commit_messages(segs, cwd):
     """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, whether
-    that came from a file on disk, and the path of its -F <file>, or None. A commit in an `exec` line of a rebase todo the call writes counts too.
-    The message is what the call gives in -m, in -F <file> (as an earlier here-doc of the call writes it, else as it
-    is on disk) or in the here-doc of `-F -`. In -m, a variable the call set is filled in, and so is a
-    `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a here-doc's text is as written, unexpanded and
-    with the tabs `<<-` drops. It is None when the guard cannot read it: a reused message (`--amend --no-edit`, -C),
-    one typed in the editor, a pipe, or a file that is missing or written by another command."""
+    that came from a file on disk, and the path of its -F <file>, or None. A commit in an `exec` line of a rebase todo
+    the call writes counts too. The message is what the call gives in -m, in -F <file> (as an earlier here-doc of the
+    call writes it, else as it is on disk) or in the here-doc of `-F -`. In -m, a variable the call set is filled in,
+    and so is a `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a here-doc's text is as written,
+    unexpanded and with the tabs `<<-` drops. It is None when the guard cannot read it: a reused message (`--amend
+    --no-edit`, -C), one typed in the editor, a pipe, or a file that is missing or written by another command."""
     walk, written, execs = Walk(cwd), {}, []
     for seg in segs:
         words = walk.follow(seg)
