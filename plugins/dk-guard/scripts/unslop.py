@@ -52,6 +52,9 @@ EMOJI = (r"(?:[\U0001F1E6-\U0001F1FF\U0001F300-\U0001F64F\U0001F680-\U0001F6FF\U
          r"[\uFE0F\u20E3\u200D\U0001F3FB-\U0001F3FF]*")
 
 SMALL_WORD = r"(?:an?|the|and|or|of|in|to|for|with|on|at|by|from|as|vs|but|nor|via|per|into|is)\b"
+# What follows a noun at the start of a sentence: a preposition, a conjunction or a verb.
+NOUN_FOLLOWS = (r"of|in|on|at|for|from|with|to|by|over|per|vs|than|as|and|or|but|not|is|are|was|were|has|had|can|could|will"
+                r"|would|may|might|must|should|comes?|matters|means|gives|makes|helps|grows")
 
 RULES = [
     Rule(3, "hint", "en", "a trailing `-ing` phrase that adds no fact (rough)", words(
@@ -104,7 +107,9 @@ RULES = [
         # `more leverage` is a noun.
         r"utili[sz](?:e|es|ed|ing)|leverag(?:es|ed|ing)"
         r"|(?:to|we|you|they|can|could|will|would|should|may|might|must) leverage"
-        r"|leverage (?:the|an?|our|its|their|this|that|these|existing|your)"), ""),
+        r"|leverage (?:the|an?|our|its|their|this|that|these|existing|your)"
+        # `Leverage caching here.` opens a sentence, a list item or a commit subject; `Leverage is low.` is a noun.
+        r"|(?:(?:(?<![^\n])|(?<=[-*+#.!?)]\s))(?-i:L)|(?<=:\s)l)everage (?!(?:" + NOUN_FOLLOWS + r")\b)\w+"), ""),
     Rule(33, "deny", "en", "arrows",
          r"[\u2190-\u21ff\u27f0-\u27ff\u2794\u2798-\u27af\u27b1-\u27be\u2900-\u297f\u2b05-\u2b0d](?!\ufe0f)"
          r"|(?<!\S)(?:<?-{1,2}>|<-{1,2}|<?={1,2}>)(?!\S)", "words"),
@@ -127,7 +132,7 @@ SKIPPED = (
     r"|[ \t]*(?:" + MARKER + r")?(?:[Cc]loses|[Rr]efs):?[ \t]+(?:[\w.-]+/[\w.-]+)?#\d.*)"
     r"|(?P<comment><!--[\s\S]*?-->)"
     r"|(?<![`\\])(?P<ticks>`+)(?!`)(?:(?!" + BLOCK_END + r")[\s\S])*?(?<!`)(?P=ticks)(?!`)"
-    r"|(?i:^[ \t]*not folded in:[ \t]*same surface\b)"  # guard-bash.py requires the phrase
+    r"|(?i:^[ \t]*(?:" + MARKER + r")*not folded in:[ \t]*same surface\b)"  # guard-bash.py requires the phrase
     r"|(?<=\]\()[^\s)]+|\bhttps?://[^\s<>|]+")
 TRAILER = r"[A-Za-z][A-Za-z0-9-]*:[ \t]"
 # `Change-Id` or `Signed-off-by`: `Note:` or `Follow-up:` alone does not make a last paragraph a trailer block.

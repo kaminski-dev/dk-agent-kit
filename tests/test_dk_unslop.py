@@ -65,7 +65,8 @@ CASES = {
          "It is important to note the port. The rows come in order, to the end.\n"),
     26: ("hint", "Fine.\nThis is the harness.\n", 2, "harness", "It is vectorized, wedged and resurfaced.\n"),
     31: ("deny", "It will leverage the cache.\n", 1, "will leverage",
-         "CPU utilization is 80%. The module gives more leverage.\n"),
+         "CPU utilization is 80%. The module gives more leverage. Leverage is low.\n\nLeverage: none.\n\n"
+         "# Leverage of the cache\n\nLeverage comes from the seam.\n"),
     33: ("deny", "Fine.\nThe issue \u2192 worktree step.\n", 2, "issue \u2192 worktree",
          "It holds when a >= b and b <= c. Call ptr->next.\n"),
 }
@@ -104,6 +105,10 @@ for rule, text, phrases in [
     (23, "It's worth noting that it stops.", ["It's worth noting that"]),
     (26, "Primitives, a north star and a flywheel.", ["Primitives", "north star", "flywheel"]),
     (31, "It utilizes X by leveraging Y.", ["utilizes", "leveraging"]),
+    (31, "Leverage caching here.", ["Leverage caching"]),
+    (31, "- Leverage caching here.", ["Leverage caching"]),
+    (31, "feat(api): leverage caching", ["leverage caching"]),
+    (31, "It is slow. Leverage caching here.", ["Leverage caching"]),
     (33, "a -> b => c \u21d2 d", ["a -> b", "b => c", "c \u21d2 d"]),
 ]:
     mark = "hint " if CASES[rule][0] == "hint" else ""
@@ -113,6 +118,11 @@ expect("two hits of one text come in its order", "It is crucial \u2014 yes.\n\nW
 expect("a hint beside a denying hit: exit 1", "The harness is crucial.\n",
        ["hint t.md:1: rule 26: harness", "t.md:1: rule 7: crucial"])
 expect("the phrase the guard requires", "Found while working on #3.\n\nNot folded in: same surface: another\npackage.\n", [])
+for text in ("- Not folded in: same surface: another package.", "  2. not folded in: Same surface: another package."):
+    expect(f"the phrase in a list item: {text!r}", f"Filed:\n\n{text}\n", [])
+expect("the phrase inside a sentence, or a second surface beside it",
+       "It was not folded in: same surface.\n\n- Not folded in: same surface: another surface.\n",
+       ["hint t.md:1: rule 26: surface", "hint t.md:3: rule 26: surface"])
 
 # The language.
 GERMAN = ("Der Fehler ist behoben \u2014 die Seite l\u00e4dt wieder. \U0001f389\n\n"
