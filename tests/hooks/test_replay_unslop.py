@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Runs extract_texts.py on small synthetic transcripts and replay_history.py --unslop on what it writes. Every
+transcript and text is written for this test."""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+TMP = tempfile.TemporaryDirectory(prefix="replay-unslop-")
+DIR = pathlib.Path(TMP.name).resolve()
+WORK = DIR / "work"
+WORK.mkdir()
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
+    if not ok:
+        failures.append(name)
+
+
+class Projects:
+    """A transcript root: call() adds a tool call to a transcript, one minute after the one before it."""
+    made = 0
+
+    def __init__(self):
+        Projects.made += 1
+        self.root, self.n = DIR / f"projects-{Projects.made}", 0
+
+    def add(self, record, file="-work/s1.jsonl"):
+        path = self.root / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a") as f:
+            f.write((record if isinstance(record, str) else json.dumps(record, separators=(",", ":"))) + "\n")
+
+    def call(self, name, file="-work/s1.jsonl", day="2026-12-10", id=None, error=False, cwd=str(WORK), **tool_input):
+        self.n += 1
+        id, ts = id or f"toolu_{self.n}", f"{day}T10:{self.n:02}:00.000Z"
+        self.add({"type": "assistant", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {
+            "role": "assistant", "content": [{"type": "tool_use", "id": id, "name": name, "input": tool_input}]}}, file)
+        if error:
+            self.add({"type": "user", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {"content": [
+                {"type": "tool_result", "tool_use_id": id, "is_error": True, "content": "no"}]}}, file)
+        return self
+
+    def bash(self, command, **more):
+        return self.call("Bash", command=command, **more)
+
+    def extract(self, since="2026-12-01", until="2026-12-31", out=None):
+        self.out = out or self.root.with_suffix(".jsonl")
+        return subprocess.run([sys.executable, "-I", str(HERE / "extract_texts.py"), since, until, str(self.out),
+                               "--projects-dir", str(self.root)], capture_output=True, text=True, timeout=60)
+
+    def texts(self, **window):
+        """[(channel, text)] of the extract, a text that is not readable as None and one the call does not give as ""."""
+        run = self.extract(**window)
+        if run.returncode:
+            return run.stderr
+        self.rows = [json.loads(line) for line in open(self.out)]
+        return [(t["channel"], t["text"]) for row in self.rows for t in row["texts"]]
+
+
+def bash_case(name, command, want):
+    got = Projects().bash(command).texts()
+    check(name, got == want, got)
+
+
+# Commit messages.
+COMMIT = "git commit"
+for name, command, want in [
+    ("-m", "git add -A && git commit -qm 'Fix it'", "Fix it"),
+    ("-F - with a here-doc", "git commit -F - <<'EOF'\nFix it\n\nBody.\nEOF", "Fix it\n\nBody."),
+    ("a here-doc in -m", "git commit -m \"$(cat <<'EOF'\nFix it\nEOF\n)\"", "Fix it"),
+    ("--amend --no-edit gives no text", "git commit --amend --no-edit", ""),
+    ("a message piped in", "make-message | git commit -F -", None),
+    ("a message that is one expansion", "git commit -m \"$(make-message)\"", None),
+    ("a command the splitter cannot read", "git commit -m 'Fix it'; echo 'x", None),
+]:
+    bash_case(f"git commit: {name}", command, [(COMMIT, want)])
+bash_case("two commits in one call", "git commit -m One; git -C /x commit -m Two", [(COMMIT, "One"), (COMMIT, "Two")])
+bash_case("a commit named in quotes sends nothing", "echo 'git commit -m x'; git log", [])
+
+# The gh commands that take a body.
+for command, name in [
+    ("gh pr create --title T --body 'A text'", "gh pr create"),
+    ("gh pr new -t T -b 'A text'", "gh pr create"),
+    ("gh -R a/b pr edit 5 --add-label x --body='A text'", "gh pr edit"),
+    ("gh issue create -t T --label a --body \"$(cat <<'EOF'\nA text\nEOF\n)\"", "gh issue create"),
+    ("B=$(cat <<'EOF'\nA text\nEOF\n)\ngh issue edit 5 --title \"$(date)\" --body \"$B\"", "gh issue edit"),
+    ("gh issue comment 5 --body-file - <<'EOF'\nA text\nEOF", "gh issue comment"),
+    ("cat <<'EOF' | gh issue comment 5 -F -\nA text\nEOF", "gh issue comment"),
+    ("gh pr review 5 -a -b 'A text'", "gh pr review"),
+    ("gh pr review 5 --request-changes -b'A text'", "gh pr review"),
+]:
+    bash_case(command, command, [(name, "A text")])
+bash_case("gh pr edit with a label alone gives no text", "gh pr edit 5 --add-label x", [("gh pr edit", "")])
+bash_case("a body with an expansion keeps it", "gh pr comment 5 --body \"In $(date) we stop\"",
+          [("gh pr comment", "In $() we stop")])
+bash_case("a body the splitter cannot read", "gh pr comment 5 --body 'A text'; echo 'x", [("gh pr comment", None)])
+bash_case("reads and help send nothing", "gh pr view 5; gh issue list; gh pr create --help", [])
+
+# A body file.
+F = str(WORK / "body.md")
+SEND = f"gh issue comment 5 --body-file {F}"
+
+
+def file_case(name, project, want):
+    got = project.bash(SEND).texts()
+    check(name, got[-1:] == [("gh issue comment", want)], got)
+
+
+file_case("a file that is gone: the session's Write", Projects().call("Write", file_path=F, content="A text"), "A text")
+file_case("the last Write before the call", Projects().call("Write", file_path=F, content="Old")
+          .call("Write", file_path=F, content="New"), "New")
+got = Projects().call("Write", file_path=F, content="Old").bash(SEND).call("Write", file_path=F, content="New").texts()
+check("a Write after the call is not read", got == [("gh issue comment", "Old")], got)
+file_case("a Write that failed changed nothing", Projects().call("Write", file_path=F, content="Old")
+          .call("Write", file_path=F, content="New", error=True), "Old")
+file_case("an Edit is applied", Projects().call("Write", file_path=F, content="a b a")
+          .call("Edit", file_path=F, old_string="a", new_string="c", replace_all=True)
+          .call("Edit", file_path=F, old_string="b", new_string="d"), "c d c")
+file_case("a subagent's Write", Projects().call("Write", file_path=F, content="A text", file="-work/s1/subagents/a.jsonl"),
+          "A text")
+file_case("a Write before the window", Projects().call("Write", file_path=F, content="A text", day="2026-11-30"), "A text")
+file_case("another session's Write is not this one's",
+          Projects().call("Write", file_path=F, content="A text", file="-work/s2.jsonl"), None)
+file_case("an earlier call's here-doc", Projects().bash(f"cat > {F} <<'EOF'\nOne\nEOF")
+          .bash("cat >> body.md <<'EOF'\nTwo\nEOF"), "One\nTwo")
+file_case("a here-doc that appends to a Write", Projects().call("Write", file_path=F, content="One\n")
+          .bash("cat >> body.md <<'EOF'\nTwo\nEOF"), "One\nTwo")
+for change in (f"sed -i 's/A/B/' {F}", f"make-text > {F}", f"python3 - <<'EOF'\nopen('{F}', 'w')\nEOF", "mv other.md body.md"):
+    file_case(f"a file another command changed since: {change.split()[0]}",
+              Projects().call("Write", file_path=F, content="A text").bash(change), None)
+file_case("a command that only reads the file", Projects().call("Write", file_path=F, content="A text")
+          .bash(f"sed -n 1p {F}; wc -l {F}"), "A text")
+file_case("no Write at all", Projects(), None)
+got = Projects().bash(f"cat > body.md <<'EOF'\nA text\nEOF\ngh pr create --body \"$(cat {F})\"").texts()
+check("a here-doc of the same call, read back with cat", got == [("gh pr create", "A text")], got)
+got = Projects().call("Write", file_path=F, content="Fix it").bash("git commit -F body.md").texts()
+check("git commit -F reads the session's Write too", got == [(COMMIT, "Fix it")], got)
+got = Projects().call("Write", file_path="/Users/someone/b.md", content="A text") \
+    .bash("gh pr create -F ~/b.md", cwd="/Users/someone/work").texts()
+check("~ is the home of the machine the session ran on", got == [("gh pr create", "A text")], got)
+
+pathlib.Path(F).write_text("On disk")
+os.utime(F, (1765000000, 1765000000))  # before every call
+file_case("a file on disk no one changed since the call", Projects(), "On disk")
+file_case("the session's Write over an older file on disk", Projects().call("Write", file_path=F, content="A text"), "A text")
+os.utime(F, (4000000000, 4000000000))
+file_case("a file on disk changed after the call is not what it sent", Projects(), None)
+os.remove(F)
+
+# The transcripts.
+p = Projects().bash("git commit -m Before", day="2026-11-30").bash("git commit -m First", day="2026-12-01")
+p.bash("git commit -m Last", day="2026-12-02").bash("git commit -m After", day="2026-12-03")
+got = p.texts(until="2026-12-02")
+check("the window holds both its days", got == [(COMMIT, "First"), (COMMIT, "Last")], got)
+p = Projects().bash("git commit -m One", id="a").bash("git commit -m One", id="a", file="-work/resumed.jsonl")
+got = p.texts()
+check("a call a resumed session repeats counts once", got == [(COMMIT, "One")], got)
+p = Projects()
+p.add('{"type":"assistant","message":{"content":[{"type":"tool_use"')
+p.add({"type": "api-request-blob", "message": {"role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "git commit -m Copy"}}]}})
+p.bash("git commit -m One", file="-work/s1/subagents/agent-1.jsonl")
+(p.root / "-work/s1/subagents/agent-1.meta.json").write_text('{"agentType": "general-purpose"}')
+got = p.texts()
+check("a torn line and an API copy are passed over, a subagent's call is read", got == [(COMMIT, "One")], got)
+row = p.rows[0]
+check("a row is what --pr-open reads, and names its call", (row["tool_name"], row["tool_input"], row["cwd"],
+      row["agent_type"], row["session"], row["id"]) == ("Bash", {"command": "git commit -m One"}, str(WORK),
+                                                        "general-purpose", "s1", "toolu_1"), row)
+
+print(f"{len(failures)} failures")
+sys.exit(1 if failures else 0)
