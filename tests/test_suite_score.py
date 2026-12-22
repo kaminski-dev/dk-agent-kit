@@ -8,6 +8,7 @@ The fixture suites run under Python's own unittest, so no check needs a package;
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -294,6 +295,37 @@ out = score(java, "branch", "HEAD^", "--test",
 check("the tests under src/test/ stay when the change under src/main/ is undone",
       out.returncode == 0 and "\ncaught: 1 failing" in out.stdout, out.stdout + out.stderr)
 
+# The per-part pass (#279): each hunk undone on its own. The two lines are close enough for `git diff` to show one hunk.
+BILL = "def total(prices):\n    return sum({0})\n\n\ndef rate(country):\n    return {1}\n"
+bill = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "",
+             "shop/bill.py": BILL.format("prices", "21")})
+KNOWN = ("p for p in prices if p", "{'de': 19}.get(country, 21)")
+
+
+def bill_test(*cases):
+    return "import unittest\nfrom shop import bill\n\n\nclass Bill(unittest.TestCase):\n" + "".join(cases)
+
+
+def parts(d, *args, test=UNITTEST):
+    """Branch mode against the last commit, with its lines about the parts: all after the whole change's outcome."""
+    out = score(d, "branch", "HEAD^", "--test", test, *args)
+    after = out.stdout.partition("\ncaught: ")[2].splitlines()[1:]
+    return out, [line.split("; ")[0] for line in after if re.match("(not )?caught: |does not build: |no ", line)]
+
+
+MISSING = case("missing", "self.assertEqual(bill.total([1, None]), 1)")
+GERMAN = case("de", "self.assertEqual(bill.rate('de'), 19)")
+commit(bill, "Bill a German order", {"shop/bill.py": BILL.format(*KNOWN), "tests/test_bill.py": bill_test(GERMAN)})
+out, named = parts(bill)
+check("of two hunks, the one no test notices is named by its file and lines, and the exit code is 1",
+      out.returncode == 1 and named == ["not caught: shop/bill.py:2-2", "caught: shop/bill.py:6-6"],
+      out.stdout + out.stderr)
+
+out, named = parts(bill, "--no-parts")
+check("--no-parts undoes the whole change only", out.returncode == 0 and not named
+      and out.stdout.splitlines()[-1].startswith("caught: 1 failing only with the change undone; "),
+      out.stdout + out.stderr)
+
 # A red that is no test noticing the change.
 restart()
 commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})
@@ -443,7 +475,7 @@ jvm_fix = commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path
 def replay(log):
     """Branch mode on a fix whose undone run prints the recorded log, with the exit code its build had."""
     code = 0 if log.endswith("-green") else 1
-    return score(jvm, "branch", "HEAD^", "--test", f"grep -q 19 junit4/src/main/java/com/example/junit4/Tax.java || "
+    return score(jvm, "branch", "HEAD^", "--no-parts", "--test", f"grep -q 19 junit4/src/main/java/com/example/junit4/Tax.java || "
                                                    f"{{ cat {LOGS / log}.log; exit {code}; }}")
 
 

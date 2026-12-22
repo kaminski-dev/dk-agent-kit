@@ -77,6 +77,7 @@ OUTCOMES = [CAUGHT, OWN, NOT_CAUGHT, NO_BUILD, NO_MUTANT, NO_RESULT]
 
 Failure = collections.namedtuple("Failure", "test files")  # files: where a test of that name lives, repo-relative
 Run = collections.namedtuple("Run", "code failing unbuilt seconds setup_failed")  # code None: timed out
+Part = collections.namedtuple("Part", "name path undo")  # undo changes the file in place; None: the path is left out
 
 
 def stop(message):
@@ -230,6 +231,23 @@ class Reader:
         return list(failing.values()), unbuilt
 
 
+def standing(top, path):
+    """The link or file that stands where a directory of the path would be, or None."""
+    parents = [top / p for p in reversed(pathlib.PurePath(path).parents)]
+    return next((p for p in parents if p.is_symlink() or p.is_file()), None)
+
+
+def version(top, path):
+    """What the tree at `top` has at the path: None, a link's target, or a file's bytes and whether it can be executed.
+    It follows no linked directory, since the files behind one are not the tree's."""
+    file = top / path
+    if standing(top, path):
+        return None
+    if file.is_symlink():
+        return os.readlink(file)
+    return (file.read_bytes(), bool(file.stat().st_mode & 0o100)) if file.is_file() else None
+
+
 class Scorer:
     def __init__(self, args, out, temp):
         self.args, self.out, self.tree = args, out, temp / "tree"
@@ -247,18 +265,22 @@ class Scorer:
                 shutil.rmtree(self.tree, ignore_errors=True)
                 git(*remove, check=False)
 
+    def snapshot(self, root, paths):
+        """A copy of the checkout's version of these paths, so that an edit made during the runs changes none of them."""
+        copy = self.tree.parent / "change"
+        for path in paths:
+            if version(root, path) is not None:
+                (copy / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / path, copy / path, follow_symlinks=False)
+        return copy
+
     def overlay(self, root, paths):
         """Gives the worktree the checkout's version of these paths, deletions included. It follows no linked directory,
         since the files behind one are not the worktree's."""
-        def above(top, path):
-            """The link or file that stands where a directory of the path would be, or None."""
-            parents = [top / p for p in reversed(pathlib.PurePath(path).parents)]
-            return next((p for p in parents if p.is_symlink() or p.is_file()), None)
-
         for path in paths:
             source, target = root / path, self.tree / path
-            stays = not above(root, path) and (source.is_symlink() or source.is_file())
-            other = above(self.tree, path)
+            stays = not standing(root, path) and (source.is_symlink() or source.is_file())
+            other = standing(self.tree, path)
             if other and not stays:
                 continue
             if other:
@@ -334,6 +356,36 @@ class Scorer:
         return outcome, failing, round(run.seconds + again.seconds, 1)
 
 
+def splice(start, count, old):
+    """Puts the old lines in the place of `count` lines from line `start`, counted from 0."""
+    def undo(target):
+        now, mode = re.findall(rb"[^\n]*\n|[^\n]+", target.read_bytes()), target.stat().st_mode
+        target.unlink()  # a file nobody may write is replaced all the same
+        target.write_bytes(b"".join([*now[:start], *old, *now[start + count:]]))
+        target.chmod(mode)
+    return undo
+
+
+def parts_of(path, before, after):
+    """The parts of the change to one path, given the trees before and after it: each run of changed lines, or the whole
+    path when it is new, deleted, binary or a link."""
+    old, new = version(before, path), version(after, path)
+    diff = b""
+    if isinstance(old, tuple) and isinstance(new, tuple):
+        diff = git("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "--inter-hunk-context=0",
+                   "--", str(before / path), str(after / path), check=False).stdout
+    hunks = re.findall(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.M)
+    if not hunks:
+        return [Part(path, path, None)]
+    was, parts = re.findall(rb"[^\n]*\n|[^\n]+", old[0]), []
+    for hunk in hunks:
+        old_start, old_count, start, count = (int(n or 1) for n in hunk)
+        first = start - 1
+        lost = was[old_start - 1:old_start - 1 + old_count]
+        parts.append(Part(f"{path}:{start}-{start + count - 1}", path, splice(first, count, lost)))
+    return parts
+
+
 def judge(green, run, touched=()):
     """The outcome of a run with a fix undone, and the tests that failed because of it. `touched` holds the files
     whose tests are the fix's own."""
@@ -357,11 +409,13 @@ def branch(args, scorer, root):
     tests = [p for p in changed if tier.is_test_file(p)]
     if tests == changed:
         stop(f"nothing to undo: the change since {base[:9]} touches no path but tests")
-    with scorer.worktree(base):
-        scorer.overlay(root, changed)
+    change = scorer.snapshot(root, changed)
+    with scorer.worktree(base) as tree:
+        parts = [part for path in changed if path not in tests for part in parts_of(path, tree, change)]
+        scorer.overlay(change, changed)
         green = scorer.first("first-run", "with the change")
     with scorer.worktree(base):
-        scorer.overlay(root, tests)
+        scorer.overlay(change, tests)
         outcome, failing, seconds = scorer.undone("undone", green)
     print(f"run with the change undone, back to {base[:9]}: {seconds} s")
     for failure in failing:
@@ -370,8 +424,25 @@ def branch(args, scorer, root):
            NO_BUILD: "does not build: tests cannot compile or load without the change",
            NOT_CAUGHT: "not caught: no test notices the change",
            NO_RESULT: "no result: the run timed out, or went red and named no test"}[outcome]
-          + f"; {scorer.out / 'undone.log'}")
+          + f"; {scorer.out / 'undone.log'}", flush=True)
+    if outcome == CAUGHT and not args.no_parts:
+        return each_part(scorer, base, change, changed, parts, green)
     return {NOT_CAUGHT: 1, NO_RESULT: 2}.get(outcome, 0)
+
+
+def each_part(scorer, base, change, changed, parts, green):
+    """Undoes one part of the change at a time and prints which of them no test notices."""
+    counts = collections.Counter()
+    for number, part in enumerate(parts, 1):
+        with scorer.worktree(base) as tree:
+            scorer.overlay(change, [p for p in changed if part.undo or p != part.path])
+            if part.undo:
+                part.undo(tree / part.path)
+            same = version(tree, part.path) == version(change, part.path)  # another part of the change stands in its way
+            outcome, failing, seconds = (NO_MUTANT, [], 0) if same else scorer.undone(f"part-{number}", green)
+        counts[outcome] += 1
+        print(f"{outcome}: {part.name}; {scorer.out / f'part-{number}.log'}", flush=True)
+    return 1 if counts[NOT_CAUGHT] else 0
 
 
 def propose(revisions):
@@ -461,6 +532,7 @@ def parse(argv):
     runs.add_argument("--out", type=pathlib.Path)
     mode = modes.add_parser("branch", parents=[runs])
     mode.add_argument("base")
+    mode.add_argument("--no-parts", action="store_true")
     mode = modes.add_parser("propose")
     mode.add_argument("range")
     mode = modes.add_parser("corpus", parents=[runs])
