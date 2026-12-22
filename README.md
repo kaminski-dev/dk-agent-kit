@@ -155,7 +155,8 @@ names a run more than 35 days old.
 at a time in a throwaway worktree and counts the ones a test notices, any test
 or only the one the fix brought. Run it before replacing or pruning a suite.
 Its branch mode undoes the current change alone, the red run `dk:verify` asks
-of a bug fix, and exits 1 when no test notices.
+of a bug fix, then each part of it on its own, and exits 1 when no test notices
+the change or one of its parts.
 
 ### Where a command gets stopped
 
