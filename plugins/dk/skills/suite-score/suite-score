@@ -62,9 +62,9 @@ only the tests red both times count. A test that skips when its database is miss
 set whatever makes it fail there.
 
 Corpus undoes a fix by reverse-applying its patch, with a three-way merge, for the paths that are no tests. What a test
-file is, dk:code-review's `tier` defines. The checkout, its index and its branches are never touched: each run has a detached
-worktree in the temp directory, one at a time, removed when it ends, on a failure or a signal too. results.json is
-written after every commit and names its failing tests with their files.
+file is, dk:code-review's `tier` defines. The checkout, its index and its branches are never touched: each run has a
+detached worktree in the temp directory, one at a time, removed when it ends, on a failure or a signal too.
+results.json is written after every commit and names its failing tests with their files.
 """
 import argparse
 import collections
@@ -283,7 +283,7 @@ class Scorer:
                 git(*remove, check=False)
 
     def snapshot(self, root, paths):
-        """A copy of the checkout's version of these paths, so that an edit made during the runs changes none of them."""
+        """A copy of the checkout's version of these paths, so that no edit made during the runs is in one."""
         copy = self.tree.parent / "change"
         for path in paths:
             if version(root, path) is not None:
