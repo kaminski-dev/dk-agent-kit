@@ -40,12 +40,33 @@ def expect(name, text, want, *args, code=None):
 
 # rule: (level, a text that breaks it, the hit's line, its phrase, a text that looks close and passes)
 CASES = {
+    7: ("deny", "Fine.\nThis is a crucial fix.\n", 2, "crucial",
+        "The page prints in landscape mode. The name has an underscore. See docs/pivotal.md and foster-care.\n"),
+    8: ("hint", "Fine.\nThe table serves as\na cache.\n", 2, "serves as",
+        "The proxy serves assets. The new features a user sees are listed.\n"),
+    9: ("deny", "It is not just a cache,\nbut a queue.\n", 1, "not just a cache, but",
+        "It is not just a cache. But it is fast.\n\n- not just this\n- but that\n"),
     13: ("deny", "Fix the reader\n\nIt reads the file \u2014 then stops.\n", 3, "file \u2014 then",
          "- a well-known item\n- pages 4-7, 9 - 3 = 6\n\n---\n\n| a | b |\n|---|---|\n| - | run --all |\n\n- - nested\n"),
+    18: ("deny", "Fine.\n\n## \U0001f680 Release\n", 3, "\U0001f680", "\u2713 done, \u2717 failed, \u00a9 2026, 5 \u2265 4\n"),
+    19: ("deny", "It prints \u201cno such file\u201d here.\n", 1, "\u201cno such file\u201d",
+         "It prints \"no such file\" and 5\u2032 here. It's fine.\n"),
+    20: ("deny", "Done.\n\nLet me know if it fails.\n", 3, "Let me know if",
+         "The log lets me know. Let the caller know if it fails.\n"),
+    23: ("deny", "It is important to note that it\nstops. Sort in order\nto merge.\n", 1, "It is important to note that",
+         "It is important to note the port. The rows come in order, to the end.\n"),
+    26: ("hint", "Fine.\nThis is the harness.\n", 2, "harness", "It is vectorized, wedged and resurfaced.\n"),
+    31: ("deny", "It will leverage the cache.\n", 1, "will leverage",
+         "CPU utilization is 80%. The module gives more leverage.\n"),
+    33: ("deny", "Fine.\nThe issue \u2192 worktree step.\n", 2, "issue \u2192 worktree",
+         "It holds when a >= b and b <= c. Call ptr->next.\n"),
 }
 for rule, (level, broken, line, phrase, close) in CASES.items():
     mark = "hint " if level == "hint" else ""
-    expect(f"rule {rule}: a text that breaks it", broken, [f"{mark}t.md:{line}: rule {rule}: {phrase}"])
+    code, lines = lint(broken)
+    check(f"rule {rule}: a text that breaks it", code == (level == "deny")
+          and lines[:1] == [f"{mark}t.md:{line}: rule {rule}: {phrase}"]
+          and all(f": rule {rule}: " in x for x in lines), (code, lines))
     expect(f"rule {rule}: a text that looks close", close, [])
 
 for text, phrase in {
@@ -56,6 +77,45 @@ for text, phrase in {
     "It stops -\nthen it waits.": "stops -",
 }.items():
     expect(f"rule 13: {text!r}", text, [f"t.md:1: rule 13: {phrase}"])
+
+for rule, text, phrases in [
+    (7, "Additionally, we delve into a vibrant landscape.", ["Additionally", "delve", "vibrant", "landscape"]),
+    (7, "It enhances, fosters and showcases the testament.", ["enhances", "fosters", "showcases", "testament"]),
+    (7, "This underscores the need for a pivotal step.", ["underscores the", "pivotal"]),
+    (8, "It stands as a wall, boasts speed and features a cache.", ["stands as", "boasts", "features a"]),
+    (9, "It isn't only fast but also small.", ["isn't only fast but"]),
+    (18, "Ship it \u2705 \u26a0\ufe0f \U0001f389\U0001f389", ["\u2705", "\u26a0\ufe0f", "\U0001f389\U0001f389"]),
+    (19, "It doesn\u2019t \u2018stop\u2019.", ["doesn\u2019t", "\u2018stop\u2019"]),
+    (20, "I hope this helps! Feel free to ask.", ["I hope this helps", "Feel free to ask"]),
+    (23, "In order to stop, due to the fact that it runs.", ["In order to", "due to the fact that"]),
+    (23, "It's worth noting that it stops.", ["It's worth noting that"]),
+    (26, "Primitives, a north star and a flywheel.", ["Primitives", "north star", "flywheel"]),
+    (31, "It utilizes X by leveraging Y.", ["utilizes", "leveraging"]),
+    (33, "a -> b => c \u21d2 d", ["a -> b", "b => c", "c \u21d2 d"]),
+]:
+    mark = "hint " if CASES[rule][0] == "hint" else ""
+    expect(f"rule {rule}: {text!r}", text, [f"{mark}t.md:1: rule {rule}: {p}" for p in phrases])
+expect("two hits of one text come in its order", "It is crucial \u2014 yes.\n\nWe utilize it.\n",
+       ["t.md:1: rule 7: crucial", "t.md:1: rule 13: crucial \u2014 yes.", "t.md:3: rule 31: utilize"])
+expect("a hint beside a denying hit: exit 1", "The harness is crucial.\n",
+       ["hint t.md:1: rule 26: harness", "t.md:1: rule 7: crucial"])
+expect("the phrase the guard requires", "Found while working on #3.\n\nNot folded in: same surface: another\npackage.\n", [])
+
+# The language.
+GERMAN = ("Der Fehler ist behoben \u2014 die Seite l\u00e4dt wieder. \U0001f389\n\n"
+          "Das ist crucial f\u00fcr \u201edas Harness\u201c, und wir utilizen es nicht in order to testen.\n")
+EVERY = ["t.md:1: rule 13: behoben \u2014 die", "t.md:1: rule 18: \U0001f389"]
+expect("a German text: rules 13 and 18 alone", GERMAN, EVERY)
+WORDS = ["t.md:3: rule 7: crucial", "t.md:3: rule 23: in order to", "hint t.md:3: rule 26: Harness"]
+code, lines = lint(GERMAN, "--lang", "en")
+check("--lang en on the same text: its word-list hits too", code == 1 and all(x in lines for x in WORDS + EVERY),
+      (code, lines))
+expect("--lang de on an English text", "This is crucial.\n", [], "--lang", "de")
+expect("a German text around English code, quotes and links",
+       "Der Import ist jetzt crucial.\n\n```\nthe code is for the test and it is not in the tree\n```\n"
+       "> the words of the other person are not for us\n", [])
+expect("an English text that names a German word", "The label \"und\" is crucial for the page.\n",
+       ["t.md:1: rule 7: crucial"])
 
 # What is skipped, each beside a line that is not.
 D = "one \u2014 two"
@@ -109,7 +169,8 @@ for name, what in (("none.md", "a file that does not exist"), (".", "a directory
     check(f"{what}: exit 2, named on stderr", got[:2] == (2, []) and name in got[2], got)
 got = run("check", "a.md", "none.md", "b.md")
 check("one file it cannot read: exit 2, and the others are reported", got[:2] == (2, BOTH) and "none.md" in got[2], got)
-for args in ([], ["check"], ["lint", "a.md"], ["check", "--strict", "a.md"], ["check", "--skip-lines"]):
+for args in ([], ["check"], ["lint", "a.md"], ["check", "--strict", "a.md"], ["check", "--skip-lines"], ["check", "--lang", "fr", "a.md"],
+             ["check", "a.md", "--lang"]):
     got = run(*args)
     check(f"{args}: exit 2 with the usage", got[:2] == (2, []) and "dk-unslop check" in got[2], got)
 expect("a CRLF text", "Fine.\r\n\r\nOne \u2014 two.\r\n", ["t.md:3: rule 13: One \u2014 two."])
