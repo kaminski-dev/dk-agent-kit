@@ -283,9 +283,13 @@ def load(path):
 command, tier = load(CMD), load(TIER)
 mine, tiers = command.is_test_file, tier.is_test_file
 TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json",
-         "a/testdata/book.json", "web/list.snap"]
+         "a/testdata/book.json", "web/list.snap",
+         "src/test/java/shop/Fakes.java", "core/src/test/resources/book.json", "it/ShelfTest.java", "it/ShelfTests.java",
+         "it/ShelfIT.java", "it/ShelfTest.kt", "it/ShelfTest.scala"]
 OTHERS = ["web/latest.ts", "web/contest.ts", "web/test.ts", "web/a.test.snap.ts", "web/a.tests.ts", "test/a.ts",
-          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests", "testdata"]
+          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests", "testdata",
+          "src/main/java/shop/Contest.java", "src/main/java/shop/Audit.java", "test/java/shop/Shelf.java",
+          "mysrc/test/Shelf.java", "src/testing/Shelf.java", "web/ShelfTest.ts"]
 apart = [path for path in TESTS + OTHERS if mine(path) != tiers(path)]
 check("the test files are those `tier` counts", not apart, apart)
 check("and the paths compared hold both kinds", all(map(mine, TESTS)) and not any(map(mine, OTHERS)),
