@@ -1097,5 +1097,8 @@
   {"cmd": "gh api repos/acme/remarks/pulls/5/comments -f body=Fixed", "repo": "remarks", "expect": "allow"},
   {"why": "#262 scope amendment: a body built by printf or echo inside --body's substitution is read for the attribution line; the headless run's call, which the rule let through", "cmd": "git push -u origin feat/9-media-hook 2>&1 && gh pr create --base main --title \"Note why the server render answers false\" --body \"$(printf 'Closes #9\\n\\n🤖 Generated with [Claude Code](https://claude.com/claude-code)')\" 2>&1", "expect": "deny", "says": ["dk:pr"]},
   {"cmd": "gh pr edit 5 --body \"$(echo \"Closes #9\"; echo; echo '🤖 Generated with [Claude Code](https://claude.com/claude-code)')\"", "expect": "deny"},
-  {"cmd": "gh pr create --title t --body \"$(printf 'The guard denies `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.\\n\\nCloses #9')\"", "expect": "allow"}
+  {"cmd": "gh pr create --title t --body \"$(printf 'The guard denies `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.\\n\\nCloses #9')\"", "expect": "allow"},
+  {"why": "#259 review 5010162338: only what printf or echo print is known body text; another command's output stays unknown, so a grep or sed that drops the attribution line passes", "cmd": "gh pr create --title t --body \"$(grep -Fv 'Generated with [Claude Code]' ~/scratch/9/pr.md)\"", "expect": "allow"},
+  {"cmd": "gh pr edit 5 --body \"$(sed '/Generated with \\[Claude Code\\]/d' ~/scratch/9/pr.md)\"", "expect": "allow"},
+  {"cmd": "gh pr create --title t --body \"$(cat ~/scratch/9/pr.md | grep -v 'Generated with [Claude Code]')\"", "expect": "allow"}
 ]
