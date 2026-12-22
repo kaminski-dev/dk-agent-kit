@@ -158,6 +158,17 @@ os.utime(F, (4000000000, 4000000000))
 file_case("a file on disk changed after the call is not what it sent", Projects(), None)
 os.remove(F)
 
+got = Projects().bash(f"printf '%s\\n' 'A text' '' 'More.' > {F}").bash(SEND).texts()
+check("a file printf wrote, one line per word", got == [("gh issue comment", "A text\n\nMore.")], got)
+bash_case("git commit -m with printf", "git commit -m \"$(printf 'Fix it\\n\\nBody 100%%.')\"", [(COMMIT, "Fix it\n\nBody 100%.")])
+bash_case("printf with a format it does not know", "gh pr comment 5 -b \"$(printf '%5d' 3)\"", [("gh pr comment", None)])
+ESCAPED = "Run \\`a - b\\` for \\$5."
+for quote, want in (("", "Run `a - b` for $5."), ("'", ESCAPED)):
+    bash_case(f"git commit: escapes in a here-doc whose delimiter is <<{quote}EOF{quote}",
+              f"git commit -F - <<{quote}EOF{quote}\n{ESCAPED}\nEOF", [(COMMIT, want)])
+    bash_case(f"gh: escapes in a here-doc whose delimiter is <<{quote}EOF{quote}",
+              f"gh pr create --body \"$(cat <<{quote}EOF{quote}\n{ESCAPED}\nEOF\n)\"", [("gh pr create", want)])
+
 # dk-comment-edit, and the gh api calls that write a body.
 EDIT, API = "dk-comment-edit", "gh api"
 got = Projects().bash(f"cat > {F} <<'EOF'\nA text\nEOF").bash(f"dk-comment-edit 123 {F}").texts()
@@ -255,20 +266,25 @@ check("per channel: calls, read, repeats, not readable, none given, with a denyi
       (["5", "2", "1", "1", "1", "2"], ["1", "1", "0", "0", "0", "0"], ["1", "1", "0", "0", "0", "0"]), out)
 check("a channel with no call has its row of zeros", rows.get("host: update a PR") == ["0"] * 6, out)
 check("per rule: level, hits, texts, how many to read, two cells to fill in",
-      (rows.get("13"), rows.get("26"), rows.get("7")) == (["deny", "2", "2", "2", "", ""], ["hint", "2", "2", "2", "", ""],
+      (rows.get("13 (deny)"), rows.get("26"), rows.get("7")) == (["deny", "2", "2", "2", "", ""], ["hint", "2", "2", "2", "", ""],
                                                           ["deny", "0", "0", "0", "", ""]), out)
 check("stdout quotes no text", "harness" not in out and "One" not in out, out)
 check("the samples file quotes each hit in its line, with its call", all(x in samples for x in
-      ("## Rule 13", "One \u2014 two.", "The harness \u2014 yes.", "toolu_1", "git commit")) and "toolu_2" not in samples, samples)
+      ("## Rule 13 (deny)", "One \u2014 two.", "The harness \u2014 yes.", "toolu_1", "git commit")) and "toolu_2" not in samples, samples)
 past = samples.partition("# One past command")[2]
 check("one past command per channel with a denying hit, with the guard's verdict on it today",
       "## git commit" in past and "allow" in past and "gh pr comment" not in past and DASH in past, samples)
+
+rows = replay(Projects().bash("git commit -m 'It stops - then it waits.'"))[0]
+check("a rule with patterns of two levels has a row for each, and its hint denies nothing",
+      (rows.get("13 (deny)"), rows.get("13 (hint)"), rows.get("git commit")) ==
+      (["deny", "0", "0", "0", "", ""], ["hint", "1", "1", "1", "", ""], ["1", "1", "0", "0", "0", "0"]), rows)
 
 p = Projects()
 for n in range(60):
     p.call("Bash", id=f"id{n}", command=f"git commit -m 'Text {n} \u2014 two.'")
 rows, samples, out = replay(p)
-check("60 hits: 50 to read", rows.get("13") == ["deny", "60", "60", "50", "", ""] and "## Rule 13: 50 of 60 hits" in samples
+check("60 hits: 50 to read", rows.get("13 (deny)") == ["deny", "60", "60", "50", "", ""] and "## Rule 13 (deny): 50 of 60 hits" in samples
       and "\n50. " in samples and "\n51. " not in samples, out)
 check("a second run draws the same sample", replay(p)[1] == samples)
 

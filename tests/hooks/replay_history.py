@@ -121,7 +121,14 @@ def replay_unslop(path, samples_path):
     except extract.argparse.ArgumentTypeError as e:
         sys.exit(f"replay_history.py: {e}")
     channels = {name: collections.Counter() for name in extract.CHANNELS}
-    hits = {str(rule.number): [] for rule in lint.RULES}  # rule: [(row, channel, text, hit)]
+    numbers = collections.Counter(rule.number for rule in lint.RULES)
+
+    def name_of(number, level):
+        """A rule's row; one with patterns of two levels has a row for each."""
+        return str(number) if numbers[number] == 1 else f"{number} ({level})"
+
+    levels = {name_of(rule.number, rule.level): rule.level for rule in lint.RULES}
+    hits = {name: [] for name in levels}  # rule: [(row, channel, text, hit)]
     hits[GERMAN_QUOTES] = []
     denied, seen = {}, set()  # channel: [(row, text, its denying hits)]
     for line in open(path, encoding="utf-8"):
@@ -137,7 +144,7 @@ def replay_unslop(path, samples_path):
             seen.add((channel, text))
             found = lint.lint(text)
             for hit in found:
-                hits[str(hit.rule)].append((row, channel, text, hit))
+                hits[name_of(hit.rule, hit.level)].append((row, channel, text, hit))
             if lint.language(lint.readable(text)) == "de":
                 hits[GERMAN_QUOTES] += [(row, channel, text, hit) for hit in lint.lint(text, lang="en")
                                         if hit.rule == 19]
@@ -146,7 +153,6 @@ def replay_unslop(path, samples_path):
                 denied.setdefault(channel, []).append((row, text, denying))
 
     size, rules, drawn = int(os.environ.get("SAMPLES", "50")), [], []
-    levels = {str(rule.number): rule.level for rule in lint.RULES}
     applied = any(rule.number == 19 and rule.languages == "all" for rule in lint.RULES)
     levels[GERMAN_QUOTES] = levels["19"] if applied else "not applied"
     for rule in sorted(hits, key=lambda r: (int(r.split()[0]), r)):

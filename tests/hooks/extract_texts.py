@@ -16,6 +16,7 @@ OUT holds customer text: it is refused inside a git checkout. Prints the texts p
 """
 import argparse
 import collections
+import concurrent.futures
 import datetime
 import importlib.util
 import json
@@ -49,6 +50,7 @@ BODY_ENDPOINT = re.compile(r"/(?:comments|replies|reviews|issues|pulls)(?:/\d+)?
 BODY_VARIABLE = re.compile(r"\bbody:\s*\$(\w+)")  # in a GraphQL mutation, and one given in the document itself
 BODY_INLINE = re.compile(r'\bbody:\s*("(?:\\.|[^"\\])*")', re.S)
 EXPANSION = re.compile(r"\$(?:\(\)|\w+|\{\w+\})")
+ESCAPE = re.compile(r"\\([`$\\\n])")
 ERROR = re.compile(r'"is_error":\s*true')
 HOME = re.compile(r"/(?:home|Users)/[^/]+|/root(?=/|$)")
 # What a command that names a file may do to it, beside a redirection.
@@ -90,9 +92,10 @@ class Files:
         writes = {}
         guard.note_writes(writes, walk, seg)
         for path, ((op, _, _), *_) in writes.items():
-            text = guard.printed_heredoc(seg)
+            heredoc = guard.printed_heredoc(seg)
+            text = printf_text(words) if words[:1] == ["printf"] else None if heredoc is None else heredoc + "\n"
             before = "" if op in guard.TRUNCATES else self.read(path, when)
-            self.write(path, None if None in (text, before) else before + text + "\n", when)
+            self.write(path, None if None in (text, before) else before + text, when)
         program = os.path.basename(words[0]) if words else ""
         said = "\n".join([*words[1:], *seg.heredoc_bodies])
         if program in CHANGES_FILES or program in ("sed", "gsed", "perl") and any(map(IN_PLACE.fullmatch, words[1:])) \
@@ -121,6 +124,21 @@ def given_bodies(data):
     comments = data.get("comments")
     return [part["body"] for part in (data, *(comments if isinstance(comments, list) else []))
             if isinstance(part, dict) and isinstance(part.get("body"), str)]
+
+
+def unescape_heredocs(segs):
+    """Read each here-doc the shell expands as it hands it on: without the backslash before a backtick, `$` or `\\`."""
+    for seg in segs:
+        if seg.heredoc_fills:
+            seg.heredoc_bodies = [ESCAPE.sub(lambda m: m[1].strip("\n"), body) for body in seg.heredoc_bodies]
+
+
+def printf_text(words):
+    """What `printf` prints for a format that is plain text or `%s\\n`, None for another."""
+    if len(words) > 1 and words[1] in ("%s\\n", "%s\n"):
+        return "".join(word + "\n" for word in words[2:])
+    text = words[1].replace("%%", "") if len(words) == 2 else "%"
+    return None if "%" in text or re.search(r"\\[^n]", text) else words[1].replace("%%", "%").replace("\\n", "\n")
 
 
 def readable(text):
@@ -157,7 +175,9 @@ class BashCall:
         return self.files.read(self.walk.guess(name, seg), self.when)
 
     def printed(self, seg):
-        """What a `cat` of one here-doc or one file prints, or `$(<file)`; None for any other command."""
+        """What a `cat` of one here-doc or one file prints, a `printf` or `$(<file)`; None for any other command."""
+        if seg.words[:1] == ["printf"]:
+            return printf_text(seg.words)
         if seg.words == ["cat"] and len(seg.heredoc_bodies) == 1:
             return seg.heredoc_bodies[0]
         names = seg.words[1:] if seg.words else [target for op, target in seg.redirects if op == "<"]
@@ -232,6 +252,14 @@ class BashCall:
             args = [w for w in args if w not in ("-a", "-r")]
         return [self.body(args, seg)]
 
+    def commit_text(self, message, filled):
+        """The guard's reading of a commit message, else what -m gives with the call's `$(printf ...)` and variables
+        filled in."""
+        text = readable(message)
+        words = guard.command_words(filled)[1]
+        given = guard.commit_message_options(guard.git_subcommand(words, None)[0][1:])[0]
+        return readable("\n\n".join(given)) if text is None and given else text
+
     def texts(self, segs, commits):
         for seg in segs:
             filled = self.filled(seg)
@@ -245,7 +273,7 @@ class BashCall:
             if name == COMMIT:
                 commit = next(commits)
                 given = any(guard.commit_message_options(guard.git_subcommand(words, None)[0][1:]))
-                yield name, readable(commit.message) if given else ""
+                yield name, self.commit_text(commit.message, filled) if given else ""
             elif name:
                 for text in self.sent(name, guard.command_words(filled)[1][1:], seg):
                     yield name, readable(text)
@@ -261,6 +289,7 @@ def bash_texts(cmd, cwd, files, when):
             if name and (name != API or "body" in " ".join(words)):
                 yield name, None
         return
+    unescape_heredocs(segs)
     guard.read_body_file = lambda path: files.read(path, when) or ""  # commit_messages reads a -F file with it
     yield from BashCall(cwd, files, when).texts(segs, guard.commit_messages(segs, cwd))
 
@@ -300,6 +329,7 @@ def calls(paths):
 def session_texts(paths):
     """(record, block, agent type, [(channel, text)]) for each call of a session that sends text."""
     files = Files()
+    found = []
     for record, block, agent, failed in calls(paths):
         name, given, cwd = block["name"], block["input"], record.get("cwd") or "/"
         when = datetime.datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).timestamp()
@@ -316,7 +346,8 @@ def session_texts(paths):
             elif isinstance(given.get("content"), str):
                 files.write(given["file_path"], given["content"], when)
         if texts:
-            yield record, block, agent, texts
+            found.append((record, block, agent, texts))
+    return found
 
 
 def iso_date(value):
@@ -349,9 +380,13 @@ def main():
     if not sessions:
         sys.exit(f"no transcript under {args.projects_dir}")
     seen, counts, written = set(), collections.defaultdict(collections.Counter), 0
-    with open(args.out, "w", encoding="utf-8") as out:
-        for paths in sessions.values():
-            for record, block, agent, texts in session_texts(paths):
+    # The largest sessions first, so none is left to one process at the end.
+    order = sorted(sessions, key=lambda key: -sum(path.stat().st_size for path in sessions[key]))
+    with open(args.out, "w", encoding="utf-8") as out, \
+            concurrent.futures.ProcessPoolExecutor(min(12, os.cpu_count() or 1)) as pool:
+        found = dict(zip(order, pool.map(session_texts, [sessions[key] for key in order])))
+        for key in sessions:
+            for record, block, agent, texts in found[key]:
                 if not args.since <= record["timestamp"][:10] <= args.until or block.get("id") in seen:
                     continue
                 seen.add(block.get("id"))
