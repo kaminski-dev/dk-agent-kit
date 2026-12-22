@@ -59,6 +59,11 @@ for what, pattern in (
     # Every worktree starts bare, so tests that need an install end the command before anything is undone (#252).
     ("where that run's install comes from", r"`<install>` the fresh-worktree setup from `workflow\.md`"),
     ("the test named in the red run's output", r"seen red once the `caught` list names it"),
+    # Reviewers removed one check of a fix and its tests stayed green; the whole fix undone at once hides that (#279).
+    ("each part no test notices, which owes a test or the evidence's reason",
+     r"undoes each part of a caught fix on its own[^|]*`not caught: <file>:<lines>`[^|]*owes a test[^|]*"
+     r"or a line in the evidence that says why the part needs none"),
+    ("the per-part lines in the evidence file", r"per-part lines[^|]*go into `\$RUN/evidence\.md`"),
     ("a mutation by hand when the undone fix does not build", r"`does not build`[^|]*mutate the fix by hand"),
     ("what makes a seam too shallow, without dk:diagnosing-bugs loaded", r"[Nn]o correct seam[^|]*shallower than the bug"),
     ("the control run on the original scenario in the test's place",
