@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register.
+# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register; ready waits for dk-guard's `dk-comment-review check` on the head.
 """pr-wait: watch one GitHub pull request and print one line per real event (dk:issue-flow step 6).
 
   python3 -I pr-wait <pr> [--until ready|green|any-change|merged] [--repo owner/name] [--minutes 20] [--interval 20]
@@ -17,13 +17,15 @@ the run go to stderr.
               --minutes under 3 never reaches green on a PR without checks)
   ready       green, the review bot gave its verdict on the current head, no
               review thread is unresolved, the merge state is known and not
-              BEHIND, and every comment, review and thread fit the page read
+              BEHIND, every comment, review and thread fit the page read, and
+              a comment reviewer has read every comment line the head adds
               (default)
   any-change  stop after the first poll that prints an event
   merged      keep watching past ready until the PR merges or closes: every
               event above prints and the watch goes on, a failed check and a
               DIRTY merge state included, and `ready on <sha>` prints once per
-              head. Its deadline (--minutes, 480 by default) counts from the
+              head, on the conditions of ready, and again once a comment
+              line hold on that head clears. Its deadline (--minutes, 480 by default) counts from the
               first run of this watch, kept in the state file, so a watcher
               restarted after its monitor expired keeps it; a push does not
               move it. It polls every 60 seconds by default.
@@ -38,12 +40,19 @@ A base the **No CI** line of workflow.md names in backticks runs no checks, so
 on it no checks at all count as done at once, without the 3-minute wait for
 checks to register.
 
+The comment lines come from `dk-comment-review check <merge base> <head>`, run
+in this checkout (dk-guard's check at PR open, on the commits pushed since).
+Ready is reported as before for a head from pre-main, a repo the gh user does
+not own (gh's hosts.yml against the remotes and the PR's repo), a machine
+without dk-comment-review on PATH, a head or base this checkout does not hold,
+and a check that fails or takes over 30 seconds.
+
 Exit codes
   0  the --until condition is met, or the PR merged
   1  the condition cannot be met without action: a required check failed, the
      branch conflicts with its base, the PR closed, `ready` is blocked by
      unresolved threads, a BEHIND branch, more comments, reviews or threads
-     than one page reads, or a bot that will not review the head on its own, GitHub stayed unreachable, or the deadline passed (--minutes
+     than one page reads, a comment line no comment reviewer has read, or a bot that will not review the head on its own, GitHub stayed unreachable, or the deadline passed (--minutes
      after the last head change)
   2  bad arguments, unknown PR, or another pr-wait already watches this PR
   3  --until merged: its deadline passed with the PR still open
@@ -72,6 +81,10 @@ Events
     than the page read: `read <n> of <total> ...`, printed once per run, and
     again with an event whenever the last poll, a restarted watcher's
     included, did not report that page with the same count and total
+  - comment lines of the head no comment reviewer has read (`<file>:<line>`,
+    the first ten), with the dk:comment-reviewer prompt that records them
+    (ready, and --until merged again whenever its text changes: a new head,
+    fixed point or set of lines, or new uncommitted work in the worktree)
   - the PR merged or closed
   - ready on the head (--until merged)
   - the deadline passed
@@ -87,12 +100,15 @@ reports only what comes after.
 from __future__ import annotations
 
 import argparse
+import collections
 import fcntl
 import hashlib
 import html
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -138,13 +154,21 @@ FAILED = ("fail", "cancel")
 # gh pr checks buckets, worst first. Duplicate names (push and pull_request runs
 # of one job) collapse to the worst bucket.
 RANK = {"fail": 4, "cancel": 3, "pending": 2, "pass": 1, "skipping": 0}
+# dk-guard's dk-comment-review check, as its check at PR open runs it (guard-bash.py's comment_review_finding): a row
+# per added comment line no comment reviewer has read, on exit 1. Past the timeout, or on any other answer, it passes.
+COMMENT_CHECK_SECONDS = 30
+UNCOVERED = re.compile(r"^(.+?):(\d+): (.*)$")
+SHOWN_LINES = 10
+COMMENT_DENIAL = "no comment reviewer has read"
+SHARED = "pre-main"  # a batch PR's head, whose lines were reviewed in their own PRs
+REMOTE_URL = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+([^/]+)/[^/]+?(?:\.git)?/*$", re.I)
 
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      url state headRefOid baseRefName mergeStateStatus
+      url state headRefOid headRefName baseRefName mergeStateStatus
       author { login }
       baseRef { target { oid } }
       comments(last: 100) { totalCount nodes { id url body authorAssociation author { login __typename } } }
@@ -218,6 +242,74 @@ def origin_repo():
     url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
     m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
     return m.group(1) if m else None
+
+
+def git_out(*args: str) -> str | None:
+    """git's stdout in the current checkout, stripped; None when it fails."""
+    proc = subprocess.run(["git", *args], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def uncommitted(root: str) -> bool:
+    """Whether the worktree at `root` holds a staged or unstaged edit to a tracked file."""
+    return bool(git_out("-C", root, "diff", "HEAD", "--name-only", "--ignore-submodules=all"))
+
+
+def untracked(root: str) -> list[str]:
+    """The untracked files of the worktree at `root` that are not ignored."""
+    listed = git_out("-C", root, "ls-files", "--others", "--exclude-standard", "-z") or ""
+    return sorted(filter(None, listed.split("\0")))
+
+
+def checked_out(head: str, root: str) -> str | None:
+    """The root of a worktree of this checkout's repo whose HEAD is `head`: `root`, this checkout's, when it is, else
+    the first `git worktree list` names; None when none is."""
+    if git_out("rev-parse", "HEAD") == head:
+        return root
+    for block in (git_out("worktree", "list", "--porcelain") or "").split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if fields.get("HEAD") == head and "bare" not in fields and os.path.isdir(fields.get("worktree", "")):
+            return fields["worktree"]
+    return None
+
+
+def owned(repo: str) -> bool:
+    """Whether the gh user, as gh's hosts.yml names it for origin's host, owns `repo`, origin, the upstream remote and
+    the remote gh resolved as the base repo: guard-bash.py's owned(), dk:issue-flow's **Ownership.** from local
+    files, which costs no gh call. False when it cannot tell."""
+    remotes: dict[str, dict[str, str]] = collections.defaultdict(dict)
+    for line in (git_out("config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$") or "").splitlines():
+        key, _, value = line.partition(" ")
+        name, _, field = key[len("remote."):].rpartition(".")
+        remotes[name].setdefault(field, value)
+    owners = [("github.com", repo.split("/")[0].lower())]  # (host, owner) of each repo read
+    for name, fields in remotes.items():
+        if name in ("origin", "upstream") or fields.get("gh-resolved"):
+            m = REMOTE_URL.match(fields.get("url", ""))
+            owners.append((m.group(1).lower(), m.group(2).lower()) if m else ("", ""))
+    origin = REMOTE_URL.match(remotes.get("origin", {}).get("url", ""))
+    login = origin and gh_login(origin.group(1).lower())
+    return bool(login) and all(owner == (origin.group(1).lower(), login.lower()) for owner in owners)
+
+
+def gh_login(host: str) -> str | None:
+    """The user gh is logged in as on `host`, from its hosts.yml; None when it names none."""
+    folder = os.environ.get("GH_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "gh")
+    try:
+        lines = Path(folder, "hosts.yml").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    current = None
+    for line in lines:
+        top = re.match(r"""^["']?([^\s#"':][^"':]*)["']?:\s*$""", line)
+        if top:
+            current = top.group(1).lower()
+            continue
+        user = re.match(r"""^\s+user:\s*["']?([^\s"'#]+)""", line)
+        if user and current == host:
+            return user.group(1)
+    return None
 
 
 def workflow() -> str:
@@ -385,6 +477,7 @@ class Watcher:
         self.required: set[str] | None = None
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
+        self.comments_read: set[str] = set()  # `head:base` pairs the comment check passed, or cannot judge
 
     def load(self) -> Json | None:
         try:
@@ -466,6 +559,56 @@ class Watcher:
         except GhError:
             return ""
         return f"; {count} commit{'' if count == '1' else 's'} behind {base}"
+
+    def unreviewed(self, pr: Json, base_oid: str | None, base: str, head: str) -> str | None:
+        """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
+        `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
+        added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
+        at PR open exempts both), on a machine without the command, for a base this checkout does not hold or a head
+        no worktree of its repo has checked out, and on any failure of the check: an error of its own never holds a
+        PR. The prompt's `cd` is that worktree, since the reviewer's diff and its record both read HEAD; it shows all
+        the record marks, that worktree's uncommitted edits and untracked files included."""
+        compared = f"{head}:{base_oid or base}"
+        if compared in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
+            return None
+        rows, fixed, root = self.comment_rows(base_oid, base, head)
+        if not rows:
+            self.comments_read.add(compared)
+            return None
+        shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
+        more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
+        return (f"{len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}, so ready is not reported on "
+                f"{head[:7]}: {shown}{more}. Start a dk:comment-reviewer subagent with this prompt as written: "
+                f"\"Axis: Comments, ids CM. Fixed point: {fixed}. "
+                f"Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`."
+                + (f" Uncommitted: `cd {shlex.quote(root)} && git diff HEAD`." if uncommitted(root) else "")
+                + (f" Untracked files: {', '.join(map(shlex.quote, files))}." if (files := untracked(root)) else "")
+                + "\"")
+
+    def comment_rows(self, base_oid: str | None, base: str, head: str) -> tuple[list[re.Match[str]], str, str]:
+        """The rows `dk-comment-review check` holds ready on, the merge base it ran from and the root of the worktree
+        on `head`; no rows wherever unreviewed() says None."""
+        command = shutil.which("dk-comment-review")
+        root = git_out("rev-parse", "--show-toplevel")
+        if not command or not root or git_out("cat-file", "-e", f"{head}^{{commit}}") is None:
+            return [], "", ""
+        root = checked_out(head, root)
+        if not root:
+            return [], "", ""
+        fixed = next((git_out("merge-base", ref, head) for ref in (base_oid, f"origin/{base}", base)
+                      if ref and git_out("rev-parse", "--verify", "-q", f"{ref}^{{commit}}")), None)
+        if not fixed:
+            return [], "", ""
+        try:
+            proc = subprocess.run([command, "check", fixed, head], cwd=root, capture_output=True, text=True,
+                                  timeout=COMMENT_CHECK_SECONDS)
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"comment check failed, so it holds nothing: {error}")
+            return [], "", ""
+        rows = [m for m in map(UNCOVERED.match, proc.stdout.splitlines()) if m]
+        if proc.returncode != 1 or not rows:  # 2, or a crash's 1 with no row, is the check failing: it passes
+            return [], "", ""
+        return rows, fixed, root
 
     def bot_verdict(self, head: str, comments: list[Json], reviews: list[Json], threads: list[Json]) -> str | None:
         """The review bot's verdict on head. A review counts when it has a body or starts a thread of its own;
@@ -679,14 +822,24 @@ class Watcher:
                 if unread_lines:
                     self.finish(1, bot_lines + unread_lines)
                 if merge_state and merge_state != "UNKNOWN":  # GitHub has not computed it yet: keep polling
+                    if held := self.unreviewed(pr, base_oid, base, head):
+                        self.finish(1, bot_lines + [held])
                     self.reported.update((checks_key, ready_key))  # a merged watch after this one says it no more
                     self.finish(0, bot_lines + [ready_line + self.behind(base, base_oid, head)])
         if self.until == "merged" and reviewed_ok:
             if unresolved:
                 self.emit(f"blocked:{head}:{' '.join(unresolved)}", blocked_line)
             elif not unread_lines and merge_state not in (None, "UNKNOWN", "BEHIND", "DIRTY"):
-                self.reported.add(checks_key)
-                self.emit(ready_key, ready_line)
+                if held := self.unreviewed(pr, base_oid, base, head):  # checked each poll, so a record ends it
+                    # keyed by its text, which names the fixed point and not the base's tip: a base that moves
+                    # past the branch prints nothing new, and a retarget does
+                    self.emit(f"comments:{held}", held)
+                    # the hold ends this head's ready episode, so ready on prints again once a record clears it
+                    self.reported.discard(ready_key)
+                    self.printed.discard(ready_line)
+                else:
+                    self.reported.add(checks_key)
+                    self.emit(ready_key, ready_line)
         if all_done and (stable or self.baseline):
             self.emit(checks_key, f"checks finished on {short}: {summary}")
         if self.until == "any-change" and self.events:

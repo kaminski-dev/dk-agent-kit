@@ -8,9 +8,15 @@ by the seconds since the first poll; `check_polls` does the same for the checks.
 is acme/ledger on github.com, with HOME in the case's directory so its lock and
 state files stay there. The summary-comment bodies copy the shapes CodeRabbit
 writes: its status and recent-review blocks, the rate-limit and the pause notice.
+
+The comment-review cases run the real dk-comment-review, with gh logged in as
+acme and a store of the case's own, in `remarks`: a checkout of acme/ledger
+whose commits the PR's head and base name. A `<name>` in a case is that
+commit's SHA, `<name:7>` its first seven characters.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +25,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "plugins", "dk", "skills", "issue-flow", "pr-wait")
+REVIEW_BIN = os.path.normpath(os.path.join(HERE, "..", "plugins", "dk-guard", "bin"))
+COMMENT_REVIEW = os.path.join(REVIEW_BIN, "..", "scripts", "comment-review.py")
+# The session running the tests may have some dk-guard's bin on PATH; a case chooses whether this one is there.
+OTHER_PATH = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                             if not os.path.exists(os.path.join(d, "dk-comment-review")))
+WARM = "# Warm the cache before the first request, so a cold start stays under a second.\n"
+SECOND = "# Fill it again after a deploy, since the cache lives in the process.\n"
 OLD, HEAD, NEW = "0" * 40, "1" * 40, "2" * 40
 BASE, MOVED = "a" * 40, "b" * 40
 ME = {"login": "kaminski-dev", "__typename": "User"}
@@ -85,6 +98,11 @@ elif name == "graphql":
         poll = [p for at, p in fix["timeline"] if at <= elapsed][-1]
     else:
         poll = fix["polls"][min(n, len(fix["polls"]) - 1)]
+    if n == fix.get("record_at", [None])[0]:  # dk:comment-reviewer's record, between the poll before and this one
+        import subprocess
+        _, fixed, where = fix["record_at"]
+        subprocess.run(["dk-comment-review", "record", fixed], cwd=os.path.join(os.path.dirname(state), where),
+                       check=True, capture_output=True)
     print(json.dumps({"data": {"viewer": {"login": "kaminski-dev"}, "repository": {"pullRequest": poll}}}))
 elif name == "rules":
     print("\n".join(fix.get("required", [])))
@@ -97,11 +115,13 @@ else:
 '''
 
 
-def pr(head=HEAD, state="OPEN", merge="CLEAN", base=BASE, comments=(), reviews=(), threads=(), totals=None):
+def pr(head=HEAD, state="OPEN", merge="CLEAN", base=BASE, comments=(), reviews=(), threads=(), totals=None,
+       branch="feat/1-x"):
     """totals: a connection's totalCount when it holds more than its nodes, as {"comments": 130}."""
     totals = totals or {}
     return {
-        "url": "https://github.com/acme/ledger/pull/1", "state": state, "headRefOid": head, "baseRefName": "main",
+        "url": "https://github.com/acme/ledger/pull/1", "state": state, "headRefOid": head, "headRefName": branch,
+        "baseRefName": "main",
         "mergeStateStatus": merge, "author": ME, "baseRef": {"target": {"oid": base}},
         **{key: {"totalCount": totals.get(key, len(nodes)), "nodes": list(nodes)}
            for key, nodes in (("comments", comments), ("reviews", reviews), ("reviewThreads", threads))},
@@ -163,6 +183,16 @@ HUMAN = "Please rename the flag"
 READY = pr(reviews=[review(7, "x")])
 PEER = {"login": "reviewer", "__typename": "User"}
 STRANGER = {"login": "drive-by", "__typename": "User"}
+
+
+def remarks(head, base="main", **kw):
+    """A PR on `remarks` whose head is that checkout's commit `head` and whose base is its commit `base`, the bot's
+    review on it, and every other ready condition met."""
+    return pr(head=f"<{head}>", base=f"<{base}>", reviews=[review(7, "x", commit=f"<{head}>")], **kw)
+
+
+UNREVIEWED = ["1 comment line no comment reviewer has read, so ready is not reported on <commented:7>: app/cache.py:1",
+              "Start a dk:comment-reviewer subagent", "Fixed point: <main>."]
 
 # name: (fixture, exit code, lines stdout must hold, text stdout must not hold)
 CASES = {
@@ -366,7 +396,61 @@ CASES = {
     "an inherited GH_REPO: every gh call asks for origin's repo": (dict(
         polls=[pr(reviews=[review(12, "x")])], checks=GREEN, env={"GH_REPO": "kaminski-dev/dk-agent-kit"}, repo="acme/ledger"),
         0, ["reviews 12"], "deadline"),
+    "a comment line of the head no comment reviewer has read holds ready": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1, UNREVIEWED, "#1 ready on"),
+    "a head that adds no comment line is ready as today": (dict(
+        polls=[remarks("plain")], checks=GREEN, checkout="remarks"), 0, ["ready on <plain:7>"], "comment reviewer"),
+    "a batch PR from pre-main is ready as today": (dict(
+        polls=[remarks("commented", branch="pre-main")], checks=GREEN, checkout="remarks"),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a repo of another owner is ready as today": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks", login="other"),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a PR in another owner's repo, watched from a checkout of the gh user's, is ready as today": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks", args=["--repo", "someone/ledger"]),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "a machine without dk-comment-review is ready as today": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks", no_review=True),
+        0, ["ready on <commented:7>"], "comment reviewer"),
+    "until merged: a comment line no reviewer has read holds ready on, and the watch goes on": (dict(
+        polls=[remarks("commented")] * 3 + [pr(state="MERGED")], checks=GREEN, checkout="remarks",
+        args=["--until", "merged"]), 0, [UNREVIEWED[0], "#1 merged:"], "#1 ready on"),
+    "until merged: a head whose comment lines a reviewer has read prints ready on": (dict(
+        polls=[remarks("commented")] * 3 + [pr(state="MERGED")], checks=GREEN, checkout="remarks", record=True,
+        args=["--until", "merged"]), 0, ["#1 ready on <commented:7>", "#1 merged:"], "comment reviewer"),
+    "until merged: a head that passed against one base is checked again against its new base": (dict(
+        polls=[remarks("after", base="second")] * 2 + [remarks("after")] * 2 + [pr(state="MERGED")], checks=GREEN,
+        checkout="remarks", args=["--until", "merged"]),
+        0, ["#1 ready on <after:7>", "2 comment lines no comment reviewer has read, so ready is not reported on "
+            "<after:7>", "Fixed point: <main>.", "#1 merged:"], None),
+    "until merged: a hold prints again when its base moves the fixed point": (dict(
+        polls=[remarks("after", base="commented")] * 2 + [remarks("after")] * 2 + [pr(state="MERGED")], checks=GREEN,
+        checkout="remarks", args=["--until", "merged"]),
+        0, ["1 comment line no comment reviewer has read", "Fixed point: <commented>.",
+            "2 comment lines no comment reviewer has read", "Fixed point: <main>.", "#1 merged:"], "#1 ready on"),
+    "a head another worktree has checked out is held with that worktree in the prompt": (dict(
+        polls=[remarks("after")], checks=GREEN, checkout="remarks"),
+        1, ["2 comment lines no comment reviewer has read, so ready is not reported on <after:7>",
+            "remarks-after && git diff <main>...HEAD"], "#1 ready on"),
+    "a hold's prompt shows the worktree's uncommitted edits and untracked files, which the record marks": (dict(
+        polls=[remarks("after")], checks=GREEN, checkout="remarks"),
+        1, ["remarks-after && git diff HEAD`.", "Untracked files: app/extra.py."], "#1 ready on"),
+    "a head no worktree has checked out is ready as today": (dict(
+        polls=[remarks("second")], checks=GREEN, checkout="remarks"), 0, ["ready on <second:7>"], "comment reviewer"),
+    "a head the checkout does not hold is ready as today": (dict(
+        polls=[pr(base="<main>", reviews=[review(7, "x")])], checks=GREEN, checkout="remarks"),
+        0, ["ready on 1111111"], "comment reviewer"),
 }
+
+
+SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, set in main()
+
+
+def fill(value):
+    """`value` with each `<name>` of SHAS replaced by its SHA and each `<name:7>` by its first seven characters."""
+    text = json.dumps(value)
+    text = re.sub(r"<(\w+):7>", lambda m: SHAS[m.group(1)][:7], text)
+    return json.loads(re.sub(r"<(\w+)>", lambda m: SHAS.get(m.group(1), m.group(0)), text))
 
 
 def case_env(root, name, fix):
@@ -378,7 +462,15 @@ def case_env(root, name, fix):
         os.makedirs(os.path.join(case, ".local", "state", "pr-wait"))
         with open(os.path.join(case, ".local", "state", "pr-wait", "acme__ledger__1.json"), "w") as f:
             json.dump(fix["state"], f)
-    return case, {"PATH": f"{root}/bin:{os.environ['PATH']}", "FIX": f"{case}/fix.json", "STATE": case, "HOME": case}
+    path = f"{root}/bin:{OTHER_PATH}" if fix.get("no_review") else f"{root}/bin:{REVIEW_BIN}:{OTHER_PATH}"
+    return case, {"PATH": path, "FIX": f"{case}/fix.json", "STATE": case, "HOME": case,
+                  "GH_CONFIG_DIR": f"{root}/gh/{fix.get('login', 'acme')}", "DK_COMMENT_REVIEW_DIR": f"{case}/store"}
+
+
+def record(root, env):
+    """What dk:comment-reviewer's last step runs, in the remarks checkout, whose HEAD is the commented head."""
+    subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "record", SHAS["main"]], cwd=os.path.join(root, "remarks"),
+                   env=env, check=True, capture_output=True)
 
 
 def start(root, case, env, fix, extra=()):
@@ -412,7 +504,10 @@ def check(name, proc, out, err, code, want, unwanted, fix=None, case=None):
 
 
 def run_case(root, name, fix, code, want, unwanted):
+    fix, want, unwanted = fill([fix, want, unwanted])
     case, env = case_env(root, name, fix)
+    if fix.get("record"):
+        record(root, env)
     proc = start(root, case, env, fix)
     out, err = proc.communicate(timeout=60)
     return check(name, proc, out, err, code, want, unwanted, fix, case)
@@ -465,6 +560,41 @@ def restart(root, name, before, after, code, want, unwanted):
     return check(name, proc, out, err, code, want, unwanted)
 
 
+def reviewed_then_ready(root):
+    """A watcher held by a comment line no reviewer read, then dk:comment-reviewer's record, then the next watcher:
+    it reports ready on the same head."""
+    name = "once the comment reviewer has read the head's lines, the next watcher reports ready"
+    fix = fill(dict(polls=[remarks("commented")], checks=GREEN, checkout="remarks"))
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    first = check(name + " (before the record)", proc, out, err, 1, fill(UNREVIEWED), "#1 ready on")
+    if first.startswith("FAIL"):
+        return first
+    record(root, env)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    return check(name, proc, out, err, 0, fill(["ready on <commented:7>"]), "comment reviewer")
+
+
+def ready_again_after_hold(root):
+    """--until merged: a head reported ready against one base, then held against a new one, then recorded by
+    dk:comment-reviewer between two polls (the stub's record_at): ready on prints again once the hold clears, and
+    only once while it stays ready."""
+    name = "until merged: a head held after its ready line prints ready on again once its hold clears"
+    fix = fill(dict(polls=[remarks("after", base="second")] * 2 + [remarks("after")] * 4 + [pr(state="MERGED")],
+                    checks=GREEN, checkout="remarks", args=["--until", "merged"],
+                    record_at=[4, "<main>", "remarks-after"]))
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    ready, held = f"#1 ready on {SHAS['after'][:7]}", "2 comment lines no comment reviewer has read"
+    result = check(name, proc, out, err, 0, [ready, held, "#1 merged:"], None)
+    if result.startswith("ok") and not (out.count(ready) == 2 and out.index(ready) < out.index(held) < out.rindex(ready)):
+        result = f"FAIL {name}: want ready on, the hold, then ready on once more\n     stdout {out.strip()!r}"
+    return result
+
+
 OUTGROWN = [pr(threads=[thread(inline(7), resolved=True, total=101)])]
 # name: (polls before the restart or the state file in place of a first run, polls after it, exit code, lines stdout
 # must hold, text stdout must not hold)
@@ -502,9 +632,50 @@ def checkout(root, name, workflow=None):
             f.write(f"# Workflow\n\n## PRs and merge\n\n{workflow}\n- PRs target `main`.\n")
 
 
+def remarks_checkout(root):
+    """acme/ledger with commits `main`, `plain` (code alone) and `commented` (a comment line and code), each on main,
+    then `second` (a second comment line) on `commented` and `after` (code alone) on `second`; HEAD on `commented`,
+    and a worktree `remarks-after` on `after`, with an uncommitted edit and an untracked file; and gh's hosts.yml for
+    the logins `acme`, the repo's owner, and `other`."""
+    path = os.path.join(root, "remarks")
+    checkout(root, "remarks")
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(name, text):
+        os.makedirs(os.path.join(path, "app"), exist_ok=True)
+        with open(os.path.join(path, "app", "cache.py"), "w") as f:
+            f.write(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", name)
+        SHAS[name] = git("rev-parse", "HEAD")
+
+    git("commit", "-q", "--allow-empty", "-m", "main")
+    SHAS["main"] = git("rev-parse", "HEAD")
+    commit("plain", "def warm(cache):\n    cache.fill()\n")
+    git("checkout", "-q", "--detach", SHAS["main"])
+    commit("commented", WARM + "def warm(cache):\n    cache.fill()\n")
+    commit("second", WARM + SECOND + "def warm(cache):\n    cache.fill()\n")
+    commit("after", WARM + SECOND + "def warm(cache):\n    cache.fill()\n    return cache\n")
+    after = os.path.join(root, "remarks-after")
+    git("worktree", "add", "-q", "--detach", after, SHAS["after"])
+    with open(os.path.join(after, "app", "cache.py"), "a") as f:  # work the record marks and no commit holds
+        f.write("VALUE = 1\n")
+    with open(os.path.join(after, "app", "extra.py"), "w") as f:
+        f.write("VALUE = 2\n")
+    git("checkout", "-q", "--detach", SHAS["commented"])
+    for login in ("acme", "other"):
+        os.makedirs(f"{root}/gh/{login}")
+        with open(f"{root}/gh/{login}/hosts.yml", "w") as f:
+            f.write(f"github.com:\n    users:\n        {login}:\n    user: {login}\n")
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
         os.makedirs(f"{root}/bin")
+        remarks_checkout(root)
         with open(f"{root}/bin/gh", "w") as f:
             f.write(STUB)
         os.chmod(f"{root}/bin/gh", 0o755)
@@ -515,7 +686,8 @@ def main():
         checkout(root, "no-ci", "- **No CI**: `main` runs no CI, so checks never register.")
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
-            jobs += [pool.submit(second_watcher, root)]
+            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
+                     pool.submit(ready_again_after_hold, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             results = [job.result() for job in jobs]
     for line in results:

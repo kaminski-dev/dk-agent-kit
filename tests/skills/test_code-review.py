@@ -164,6 +164,9 @@ for what, pattern in (
     ("the finding line", r"`<id> \[nit\] <file>:<line> "),
     ("every finding as a nit", r"^Each finding is a `nit`"),
     ("Stale as a nit", r"^- \*\*Stale\*\*:[^\n]*`nit`"),
+    # #261: the record is what the PR check trusts, and evals load only the dk plugin, where the command is missing.
+    ("its last step, the record at the prompt's fixed point", r"^Your last step[^\n]*`dk-comment-review record <fixed-point>[ `]"),
+    ("the report kept to its format, the record's outcome left to the check", r"report stays exactly as `## Report` lays it out"),
 ):
     if not re.search(pattern, comment_reviewer, re.M):
         errors.append(f"agents/comment-reviewer: does not name {what}")
@@ -242,6 +245,22 @@ if re.search(r"behaviour code changed since the last round|round brings only nit
 if not re.search(r"the rounds run, the axes each round ran", answer):
     errors.append("skills/code-review: its Answer findings report must name the axes each round ran, "
                   "so the stop condition can be checked from the report (#172)")
+# A comment line a fix adds or rewords has no reviewer's record until one reads it (#259's per-line record), so it
+# earns one Comments call outside the rounds; a deleted comment needs no reading (#239).
+for what, pattern in (
+    ("Comments rerunning once, alone, when a fix adds or rewords a comment line",
+     r"Comments runs once more, alone, [^.]*fix[^.]* adds or rewords a comment line"),
+    ("the Comments rerun once per review, outside the budget",
+     r"Comments runs once more[^.]*once per review, outside the budget"),
+    ("the Comments rerun's prompt carrying the Comments ledger rows",
+     r"Comments runs once more[^.]*its prompt carrying the Comments ledger rows"),
+    ("a fix that only deletes a comment earning no Comments rerun", r"only deletes a comment[^.]*no Comments rerun"),
+):
+    if not re.search(pattern, next_round):
+        errors.append(f"skills/code-review: its **Next round** step does not name {what}")
+if not re.search(r"the axes each round ran[^.]*Comments rerun", answer):
+    errors.append("skills/code-review: its Answer findings report does not list the Comments rerun beside the axes "
+                  "each round ran (#239)")
 if not re.search(r"\*\*Also line\.\*\*[^\n]*without ledger rows", answer):
     errors.append("skills/code-review: its Answer findings step must apply each report's \"also\" line without ledger rows")
 
