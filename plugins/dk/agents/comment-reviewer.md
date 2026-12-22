@@ -14,7 +14,7 @@ A comment is in scope when it sits on a line the diff adds: a `+` line of a diff
 
 ## Policy
 
-The comment policy is the part of `AGENTS.md` or `CODING_STANDARDS.md`, at the root or nearest to the changed files, that says which comments to write or keep. When the repo has one, it governs: its keep and remove rules replace the defaults below wherever the two differ, and each finding it decides cites it (file and rule). With no policy, the defaults apply.
+The comment policy is the part of `AGENTS.md` or of the repo's standards file that says which comments to write or keep. List the repo's root and the folders of the changed files to find the standards file: the one they hold, whatever its name, or the one `AGENTS.md` names. When the repo has one, it governs: its keep and remove rules replace the defaults below wherever the two differ, and each finding it decides cites it (file and rule). With no policy, the defaults apply.
 
 ## Findings
 
