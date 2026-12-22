@@ -2859,10 +2859,129 @@ def heredoc_backtick_words(segs):
     return next((heredoc_backtick_findings(span) for seg in segs for span in seg.heredoc_backticks), [])
 
 
+OUTGOING_TEXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outgoing-text.py")
+# The gh commands whose body is linted, each with what a denial calls it. Those without a past hit have no rule:
+# .out-of-scope/unhit-guard-shapes.md.
+TEXT_COMMANDS = {("pr", "create"): "PR body", ("pr", "new"): "PR body", ("pr", "edit"): "PR body",
+                 ("issue", "create"): "issue body", ("issue", "new"): "issue body", ("issue", "edit"): "issue body"}
+HEREDOC_ESCAPE = LazyPattern(r"\\([`$\\\n])")
+# Commands that leave the files they name as they are, sed without -i among them.
+FILE_READERS = FILE_CHECKS | set(PATTERN_TOOLS) | {"cat", "head", "tail", "wc", "diff", "echo", "printf", "cd", "git",
+                                                  "gh", "dk-comment-edit", "dk-unslop"}
+IN_PLACE = LazyPattern(r"-[A-Za-z]*i.*|--in-place.*", re.S)
+
+
+def sent_as(words):
+    """What a command's words send to other people, as a denial names it, or None."""
+    return TEXT_COMMANDS.get(tuple((gh_args(words) or [])[:2]))
+
+
+def unescape_heredocs(segs):
+    """Turn each here-doc the shell expands into the text it hands on: without the backslash before a backtick, `$` or
+    `\\`, and without an escaped line break."""
+    for seg in segs:
+        if seg.heredoc_fills:
+            seg.heredoc_bodies = [HEREDOC_ESCAPE.sub(lambda m: m[1].strip("\n"), body) for body in seg.heredoc_bodies]
+
+
+class CallFiles:
+    """The files a call names, as they are when one of its commands runs: what the call's here-docs wrote, else what is
+    on disk. A file that an earlier command may have changed in another way is unknown."""
+
+    def __init__(self, cwd):
+        self.walk, self.written, self.said, self.fresh = Walk(cwd), {}, [], {}
+
+    def filled(self, seg):
+        """The segment's words with the call's variables and each `$(cat <<EOF)` filled in; another substitution stays
+        `$()`."""
+        subs, words = iter(seg.subs), []
+        for word in seg.words:
+            first, *rest = word.split("$()")
+            text = self.walk.resolve(first, seg)[0]
+            for part in rest:
+                sub = next(subs, None)
+                printed = printed_heredoc(sub[0]) if sub and len(sub) == 1 else None
+                text += ("$()" if printed is None else printed) + self.walk.resolve(part, seg)[0]
+            words.append(text)
+        return words
+
+    def follow(self, seg):
+        """Take in what a command does to files and variables; returns its words from the program on, filled in."""
+        filled = self.filled(seg)
+        words = self.walk.follow(seg)
+        for name, op, value in assignments(filled):
+            if op == "=":  # an unknown part keeps the variable's name, so two files from `mktemp` stay apart
+                self.walk.values[name] = value.replace("$()", "${%s}" % name), self.walk.values[name][1]
+        program = os.path.basename(words[0]) if words else ""
+        if words and (program not in FILE_READERS or program in ("sed", "gsed") and any(map(IN_PLACE.fullmatch, words))):
+            self.said.append("\n".join([*(self.walk.resolve(w, seg)[0] for w in seg.words), *seg.heredoc_bodies]))
+        note_writes(self.written, self.walk, seg)
+        for op, target in seg.redirects:
+            if op in TRUNCATES:
+                self.fresh[os.path.basename(self.walk.guess(target, seg))] = len(self.said)
+        return command_words(filled)[1]
+
+    def changed(self, file):
+        name = os.path.basename(file)
+        return any(name in said for said in self.said[self.fresh.get(name, 0):])
+
+    def read(self, name, seg):
+        """(the text of the file `name`, or None; whether some of it is on disk before the call; the file's name)."""
+        file = self.walk.guess(name, seg)
+        writes = self.written.get(file, [])
+        parts = [printed_heredoc(writer) for _, writer, _ in writes]
+        on_disk = not any(op in TRUNCATES for op, _, _ in writes)
+        if on_disk and (os.path.exists(file) or not writes):
+            parts.insert(0, read_body_file(file).removesuffix("\n") or None)
+        text = None if None in parts or self.changed(file) else "\n".join(parts)
+        return text, on_disk, os.path.basename(file)
+
+
+def body_texts(words, seg, files):
+    """The body a gh command's words give, the last one as gh takes it, as (text, on_disk, file name or None)."""
+    bodies, named = body_options(gh_args(words)[2:])
+    if not named:
+        return [(body, False, None) for body in bodies[-1:]]
+    name, attached = named[-1]
+    if name == "-":
+        return [(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None, False, None)]
+    return [files.read("./" + name if attached and name.startswith("~") else name, seg)]
+
+
+def outgoing_texts(segs, cwd):
+    """(what it is, text or None, whether it is on disk before the call, the directory of the command) for each text the
+    call sends to other people."""
+    files = CallFiles(cwd)
+    for seg in segs:
+        words = files.follow(seg)
+        if what := sent_as(words):
+            for text, on_disk, name in body_texts(words, seg, files):
+                yield f"{what} ({name})" if name else what, text, on_disk, files.walk.path(seg)
+
+
+def text_findings(cmd, cwd):
+    """outgoing-text.py's finding on the texts a call sends to other people. A bug here never blocks a call: a text it
+    cannot read, a command the splitter cannot read and any error pass."""
+    try:
+        segs = split(cmd) or []
+        if not any(sent_as(command(seg)[1]) for seg in segs):
+            return []
+        unescape_heredocs(segs)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("outgoing_text", OUTGOING_TEXT)
+        outgoing = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(outgoing)
+        finding = outgoing.check([outgoing.Text(what, text, on_disk) for what, text, on_disk, _ in outgoing_texts(segs, cwd)])
+        return [finding] if finding else []
+    except Exception:
+        return []
+
+
 def decide(cmd, cwd, background=False, agent_type=None):
     import time
-    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
     segs = split(cmd)
+    outgoing = text_findings(cmd, cwd) if segs else []
+    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
     if segs is None:  # a command the splitter cannot read gets the raw-string checks, so the guard never fails open
         raw = strip_heredocs(cmd)
         findings = check_docker(raw) + check_git(raw, cwd) + check_credentials(raw) + check_gh(raw) \
@@ -2878,6 +2997,7 @@ def decide(cmd, cwd, background=False, agent_type=None):
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
             + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
             + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd)
+    findings = outgoing + findings
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
         findings = [f for f in findings if f is not FOREGROUND_WAIT]
