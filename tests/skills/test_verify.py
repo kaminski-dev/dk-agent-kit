@@ -27,7 +27,8 @@ if not perf:
 # Its proof is a file of its own, since few changes make a claim and the skill is at its word cap (#279).
 if perf and not re.search(r"\[performance\.md\]\(performance\.md\)[^|]*read before the first run", perf):
     errors.append("skills/verify: step 1's Performance claim row does not send its reader to performance.md before the first run")
-claim = (skills["verify"].parent / "performance.md").read_text()
+claim = skills["verify"].parent / "performance.md"
+claim = claim.read_text() if claim.is_file() else ""
 for what, pattern in (
     ("the limiter", r"\blimiter\b"),
     ("the decision rule written before the first run", r"decision rule\*\*, written before the first run"),
