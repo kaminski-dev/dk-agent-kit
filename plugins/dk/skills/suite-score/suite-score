@@ -433,11 +433,16 @@ def judge(green, run, touched=()):
     return (NOT_CAUGHT if run.code == 0 or run.failing else NO_RESULT), []
 
 
+def change_since(ref, root):
+    """The merge base with the ref, and the paths changed since, uncommitted and untracked ones included."""
+    if resolve(ref) is None:
+        stop(f"{ref} does not resolve to a commit")
+    base = git("merge-base", ref, "HEAD").stdout.decode().strip()
+    return base, sorted(tier.changes(root, base))
+
+
 def branch(args, scorer, root):
-    if resolve(args.base) is None:
-        stop(f"{args.base} does not resolve to a commit")
-    base = git("merge-base", args.base, "HEAD").stdout.decode().strip()
-    changed = sorted(tier.changes(root, base))
+    base, changed = change_since(args.base, root)
     tests = [p for p in changed if tier.is_test_file(p)]
     if tests == changed:
         stop(f"nothing to undo: the change since {base[:9]} touches no path but tests")
@@ -487,6 +492,25 @@ def each_part(scorer, base, change, changed, parts, green, whole_run):
         print("; ".join([f"{outcome}: {part.name}", *noticed, str(scorer.out / f"{name}.log")]), flush=True)
     print("parts: " + ", ".join(f"{counts[outcome]} {outcome}" for outcome in OUTCOMES if counts[outcome]))
     return 1 if counts[NOT_CAUGHT] else 2 if counts[NO_RESULT] else 0
+
+
+def steady(args, scorer, root):
+    """Runs the tests many times on the change as it is and names each test that was red in one of the runs."""
+    base, changed = change_since(args.base, root)
+    change, red = scorer.snapshot(root, changed), collections.Counter()
+    print(f"{args.runs} runs with the change since {base[:9]}: {args.test}", flush=True)
+    with scorer.worktree(base):
+        scorer.overlay(change, changed)
+        for number in range(1, args.runs + 1):
+            run = scorer.run(f"run-{number}", setup=number == 1)
+            tests = sorted({failure.test for failure in run.failing})
+            red.update(tests)
+            print(f"run {number}: " + (f"red, {', '.join(tests)}" if tests else "green") + f"; {run.seconds} s", flush=True)
+    for test, count in sorted(red.items(), key=lambda item: item[1]):
+        print(f"not steady: {test} red in {count} of {args.runs} runs")
+    if not red:
+        print(f"steady: {args.runs} of {args.runs} runs green")
+    return 1 if red else 0
 
 
 def propose(revisions):
@@ -584,6 +608,9 @@ def parse(argv):
     mode.add_argument("base")
     mode.add_argument("--no-parts", action="store_true")
     mode.add_argument("--max-hunks", type=whole_number, default=20)
+    mode = modes.add_parser("steady", parents=[runs])
+    mode.add_argument("base")
+    mode.add_argument("--runs", type=whole_number, default=20)
     mode = modes.add_parser("propose")
     mode.add_argument("range")
     mode = modes.add_parser("corpus", parents=[runs])
@@ -611,7 +638,9 @@ def main(argv):
     temp = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score.")).resolve()
     try:
         scorer = Scorer(args, out, temp)
-        return branch(args, scorer, root) if args.mode == "branch" else corpus(args, scorer)
+        if args.mode == "corpus":
+            return corpus(args, scorer)
+        return {"branch": branch, "steady": steady}[args.mode](args, scorer, root)
     finally:
         shutil.rmtree(temp, ignore_errors=True)
 

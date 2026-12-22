@@ -510,6 +510,31 @@ branch("--test", f"sleep 60 & echo $! > {marker}")
 alive = subprocess.run(["ps", "-o", "stat=", "-p", marker.read_text().strip()], capture_output=True, text=True).stdout
 check("a server the tests leave running ends with its run", not alive.strip() or alive.startswith("Z"), alive)
 
+# steady: the tests run many times on the change as it is (#280). The fixture's test is red in every third run.
+def steady(d, *args):
+    return score(d, "steady", "main", "--test", UNITTEST, *args)
+
+
+def last(out):
+    return (out.stdout.splitlines() or [""])[-1]
+
+
+third = TMP / "third-run"
+waits = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": CART,
+              "shop/tax.py": TAX, "tests/test_cart.py": suite("Cart", case("adds", "self.assertTrue(cart)"))})
+sh(waits, "git", "checkout", "-q", "-b", "work")
+commit(waits, "Tax a German order at 19", {"shop/tax.py": "def rate(country):\n    return 19\n"})
+write(waits, {"tests/test_wait.py": f"import pathlib\n{suite('Wait', '')}    def test_third(self):\n"
+                                    f"        runs = pathlib.Path({str(third)!r})\n"
+                                    "        runs.write_text(runs.read_text() + 'x' if runs.exists() else 'x')\n"
+                                    "        self.assertEqual(tax.rate('de'), 19)\n"
+                                    "        self.assertTrue(len(runs.read_text()) % 3)\n"})
+out = steady(waits)
+check("a test red in every third run is not steady, named with its count, and exits 1",
+      out.returncode == 1 and last(out) == "not steady: test_third (tests.test_wait.Wait.test_third) red in 6 of 20 runs",
+      out.stdout + out.stderr)
+check("it ran 20 times, on the uncommitted test and the committed change", third.read_text() == "x" * 20, out.stdout)
+
 # What each runner prints when a test fails, and when one does not compile or load.
 RUNNERS = (
     ("Vitest", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > the list > sorts by name\nAssertionError: no\n",
