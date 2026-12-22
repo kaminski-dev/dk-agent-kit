@@ -31,6 +31,7 @@ COMMENT_REVIEW = os.path.join(REVIEW_BIN, "..", "scripts", "comment-review.py")
 OTHER_PATH = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
                              if not os.path.exists(os.path.join(d, "dk-comment-review")))
 WARM = "# Warm the cache before the first request, so a cold start stays under a second.\n"
+SECOND = "# Fill it again after a deploy, since the cache lives in the process.\n"
 OLD, HEAD, NEW = "0" * 40, "1" * 40, "2" * 40
 BASE, MOVED = "a" * 40, "b" * 40
 ME = {"login": "kaminski-dev", "__typename": "User"}
@@ -179,10 +180,10 @@ PEER = {"login": "reviewer", "__typename": "User"}
 STRANGER = {"login": "drive-by", "__typename": "User"}
 
 
-def remarks(head, **kw):
-    """A PR on `remarks` whose head is that checkout's commit `head`, the bot's review on it, and every other ready
-    condition met."""
-    return pr(head=f"<{head}>", base="<main>", reviews=[review(7, "x", commit=f"<{head}>")], **kw)
+def remarks(head, base="main", **kw):
+    """A PR on `remarks` whose head is that checkout's commit `head` and whose base is its commit `base`, the bot's
+    review on it, and every other ready condition met."""
+    return pr(head=f"<{head}>", base=f"<{base}>", reviews=[review(7, "x", commit=f"<{head}>")], **kw)
 
 
 UNREVIEWED = ["1 comment line no comment reviewer has read, so ready is not reported on <commented:7>: app/cache.py:1",
@@ -412,6 +413,16 @@ CASES = {
     "until merged: a head whose comment lines a reviewer has read prints ready on": (dict(
         polls=[remarks("commented")] * 3 + [pr(state="MERGED")], checks=GREEN, checkout="remarks", record=True,
         args=["--until", "merged"]), 0, ["#1 ready on <commented:7>", "#1 merged:"], "comment reviewer"),
+    "until merged: a head that passed against one base is checked again against its new base": (dict(
+        polls=[remarks("after", base="second")] * 2 + [remarks("after")] * 2 + [pr(state="MERGED")], checks=GREEN,
+        checkout="remarks", args=["--until", "merged"]),
+        0, ["#1 ready on <after:7>", "2 comment lines no comment reviewer has read, so ready is not reported on "
+            "<after:7>", "Fixed point: <main>.", "#1 merged:"], None),
+    "until merged: a hold prints again when its base moves the fixed point": (dict(
+        polls=[remarks("after", base="commented")] * 2 + [remarks("after")] * 2 + [pr(state="MERGED")], checks=GREEN,
+        checkout="remarks", args=["--until", "merged"]),
+        0, ["1 comment line no comment reviewer has read", "Fixed point: <commented>.",
+            "2 comment lines no comment reviewer has read", "Fixed point: <main>.", "#1 merged:"], "#1 ready on"),
     "a head the checkout does not hold is ready as today": (dict(
         polls=[pr(base="<main>", reviews=[review(7, "x")])], checks=GREEN, checkout="remarks"),
         0, ["ready on 1111111"], "comment reviewer"),
@@ -591,7 +602,8 @@ def checkout(root, name, workflow=None):
 
 def remarks_checkout(root):
     """acme/ledger with commits `main`, `plain` (code alone) and `commented` (a comment line and code), each on main,
-    HEAD on `commented`; and gh's hosts.yml for the logins `acme`, the repo's owner, and `other`."""
+    then `second` (a second comment line) on `commented` and `after` (code alone) on `second`; HEAD on `commented`,
+    and a worktree `remarks-after` on `after`; and gh's hosts.yml for the logins `acme`, the repo's owner, and `other`."""
     path = os.path.join(root, "remarks")
     checkout(root, "remarks")
 
@@ -612,6 +624,10 @@ def remarks_checkout(root):
     commit("plain", "def warm(cache):\n    cache.fill()\n")
     git("checkout", "-q", "--detach", SHAS["main"])
     commit("commented", WARM + "def warm(cache):\n    cache.fill()\n")
+    commit("second", WARM + SECOND + "def warm(cache):\n    cache.fill()\n")
+    commit("after", WARM + SECOND + "def warm(cache):\n    cache.fill()\n    return cache\n")
+    git("worktree", "add", "-q", "--detach", os.path.join(root, "remarks-after"), SHAS["after"])
+    git("checkout", "-q", "--detach", SHAS["commented"])
     for login in ("acme", "other"):
         os.makedirs(f"{root}/gh/{login}")
         with open(f"{root}/gh/{login}/hosts.yml", "w") as f:
