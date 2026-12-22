@@ -25,18 +25,22 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, origin_more=()):
+def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, origin_more=(),
+        gh=True):
     """repo-owner in a checkout with these {name: owner/repo} remotes, origin first, as the gh user viewer.
     instead_of maps a URL prefix to the one git fetches from instead (`url.<to>.insteadOf <from>`); origin_url
-    replaces origin's configured URL; origin_more adds URLs to origin after its first (`git remote set-url --add`)."""
+    replaces origin's configured URL; origin_more adds URLs to origin after its first (`git remote set-url --add`); without gh the machine has none."""
     root = pathlib.Path(tempfile.mkdtemp(prefix="dk-repo-owner-"))
     try:
         (root / ".bin").mkdir()
         (root / ".tracker").mkdir()
-        shutil.copy(GH, root / ".bin" / "gh")
+        (root / ".bin" / "git").symlink_to(shutil.which("git"))
+        if gh:
+            shutil.copy(GH, root / ".bin" / "gh")
         (root / ".tracker" / "state.json").write_text(json.dumps(
             {"repo": remotes["origin"], "viewer": viewer, "labels": [], "issues": {}, "prs": [], "repos": repos or {}}))
-        env = {"PATH": os.pathsep.join([str(root / ".bin"), os.environ["PATH"]]), "HOME": str(root), "TERM": "dumb",
+        path = [str(root / ".bin"), *([os.environ["PATH"]] if gh else [])]
+        env = {"PATH": os.pathsep.join(path), "HOME": str(root), "TERM": "dumb",
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
         repo = root / "repo"
         subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
@@ -94,6 +98,10 @@ check("a repo named on the command line, which a comment with --repo goes to: th
 r = run("kaminski-dev", {"origin": "kaminski-dev/gone"}, args=["kaminski-dev/gone-too"])
 check("a repo gh cannot read: fails, never a guess",
       r.returncode == 2 and "kaminski-dev/gone-too" in r.stderr and not r.stdout, (r.returncode, r.stdout, r.stderr))
+
+r = run("kaminski-dev", {"origin": "kaminski-dev/app"}, gh=False)
+check("no gh on the machine: exit 2 with one line, no traceback",
+      r.returncode == 2 and r.stderr.count("\n") == 1 and not r.stdout, (r.returncode, r.stdout, r.stderr))
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
