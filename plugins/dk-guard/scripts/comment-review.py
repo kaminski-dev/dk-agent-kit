@@ -53,8 +53,6 @@ class Error(Exception):
     """What check and record exit 2 on."""
 
 
-
-
 def git(cwd, *args):
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True)
     if r.returncode != 0:
@@ -165,8 +163,6 @@ def blobs(cwd, rev, paths):
         if header[1] == b"blob" and b"\0" not in data:
             found[p] = data.decode("utf-8", "replace")
     return found
-
-
 
 
 class Lang:
@@ -408,8 +404,6 @@ def comment_lines(path, text):
     return out
 
 
-
-
 def now():
     return float(os.environ.get("DK_COMMENT_REVIEW_NOW") or time.time())
 
@@ -471,8 +465,6 @@ def write_store(path, fingerprints):
             os.replace(tmp, path)
     except OSError as e:
         raise Error(f"cannot write the store {path}: {e.strerror}")
-
-
 
 
 def record(cwd, fixed_point):

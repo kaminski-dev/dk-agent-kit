@@ -538,7 +538,7 @@ class Watcher:
     def unreviewed(self, pr: Json, base_oid: str | None, base: str, head: str) -> str | None:
         """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
         `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
-        added. None as well, as today, for a batch PR from pre-main and a repo the gh user does not own (the check
+        added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
         at PR open exempts both), on a machine without the command, for a head or base this checkout does not hold,
         and on any failure of the check: an error of its own never holds a PR."""
         if head in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):

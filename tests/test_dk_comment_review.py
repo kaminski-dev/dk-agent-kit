@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(other)
     check("repos: another repo's record does not cover the same line", code == 1, (code, out, err))
 
-    # Which added lines are comments, by file type; a YAML block scalar and a here-doc body are text, not code. Every reported line ends in "why" or is part of a doc comment.
+    # Which added lines are comments, by file type; a YAML block scalar and a here-doc body are text, not code. Every reported line holds a "why" or is part of a doc comment.
     kinds = make_repo(tmp, "kinds")
     files = {
         "README.md": "# Title\n<!-- a comment -->\n// not code\n",
