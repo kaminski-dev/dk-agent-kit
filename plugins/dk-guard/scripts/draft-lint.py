@@ -3,10 +3,11 @@
 
 A mail, a chat message or a comment the maintainer posts passes no tool, so no
 hook on a command sees it. dk:issue-flow writes such a draft to a file under
-the drafts folder, ~/workspace/drafts unless DK_DRAFTS_DIR names another, and this hook lints it there: a Write's content, or the text
-an Edit puts in, that breaks a deny rule is denied with the answer the other
-channels give (outgoing-text.py), and the hints are handed on. Every other file is left alone, and so is every
-write when the hook itself fails: it fails open.
+the drafts folder, ~/workspace/drafts unless DK_DRAFTS_DIR names another, and
+this hook lints it there: a Write's content, or the text an Edit puts in, that
+breaks a deny rule is denied with the answer the other channels give
+(outgoing-text.py), and the hints are handed on. Every other file is left
+alone, and so is every write when the hook itself fails: it fails open.
 """
 import json
 import os
