@@ -122,6 +122,23 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(edited)
     check("record: the working tree's line is covered once committed", (code, out) == (0, ""), (code, out, err))
 
+    # check --worktree judges what a commit of the working tree would add: tracked edits and untracked files, read
+    # from disk, since the merge base.
+    tree = make_repo(tmp, "tree")
+    write(tree, "src/a.py", "x = 1  # committed\n")
+    commit(tree)
+    run(tree, "record", "origin/main")
+    write(tree, "src/a.py", "x = 1  # committed\ny = 2  # edited\n")
+    write(tree, "src/b.py", "# untracked\n")
+    code, out, err = run(tree, "check", "origin/main", "--worktree")
+    check("check --worktree: an uncommitted comment line with no record fails, named by file and line",
+          (code, out) == (1, "src/a.py:2: y = 2  # edited\nsrc/b.py:1: # untracked\n"), (code, out, err))
+    code, out, err = gate(tree)
+    check("check without --worktree: the commits alone pass", (code, out) == (0, ""), (code, out, err))
+    run(tree, "record", "origin/main")
+    code, out, err = run(tree, "check", "origin/main", "--worktree")
+    check("check --worktree: passes once recorded", (code, out) == (0, ""), (code, out, err))
+
     # One repo's worktrees share its store: a record made in one covers the same lines in another.
     wt = os.path.join(tmp, "web-wt")
     git(web, "worktree", "add", "-q", "-b", "feat/other", wt, "origin/main")

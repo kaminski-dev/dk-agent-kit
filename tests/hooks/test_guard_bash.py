@@ -124,7 +124,8 @@ FILL = "    cache.fill()  # fill is idempotent: a second worker's call costs one
 def make_comment_checkouts(root, home):
     """A repo of the gh user `acme` (the HOME's gh hosts.yml) at `~/workspace/remarks` on `main`, its origin holding
     `main` and `pre-main`, with a worktree per kind of change: comment lines no reviewer read, comments read and then
-    deleted or reworded, code alone, and the batch branch; and two checkouts of repos of another owner."""
+    deleted or reworded, code alone, the batch branch, and code committed under an uncommitted comment line, read or
+    not; and two checkouts of repos of another owner."""
     workspace = os.path.join(home, "workspace")
     os.makedirs(os.path.join(home, ".config", "gh"))
     with open(os.path.join(home, ".config", "gh", "hosts.yml"), "w") as f:
@@ -184,6 +185,12 @@ def make_comment_checkouts(root, home):
     commit(reviewed(worktree(main, "remarks-reworded", "feat/reworded", {"app/reworded.py": WARM + cache})),
            {"app/reworded.py": WARM + cache.replace("one lookup", "a lookup")})
     worktree(main, "remarks-batch", "pre-main", {"app/cache.py": WARM + cache})
+    for name, review in (("remarks-dirty", False), ("remarks-dirty-reviewed", True)):
+        path = worktree(main, name, f"feat/{name[8:]}", {f"app/{name[8:]}.py": cache.replace(FILL, "    cache.fill()\n")})
+        with open(os.path.join(path, "app", f"{name[8:]}.py"), "w") as f:
+            f.write(WARM + cache)
+        if review:
+            reviewed(path)
     for name, url, upstream in (("theirs", "https://github.com/someone/theirs.git", None),
                                 ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
         git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
