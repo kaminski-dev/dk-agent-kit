@@ -456,6 +456,37 @@ def case_missing_alias_list_is_named(root):
     assert out.startswith("no-aliases · main") and setup_line(out) is None, out
 
 
+def without(*path):
+    """The fragment without one key, or without one entry of an array."""
+    settings = json.loads(json.dumps(FRAGMENT))
+    node = settings
+    for key in path[:-1]:
+        node = node[key]
+    if isinstance(node, list):
+        node.remove(path[-1])
+    else:
+        del node[path[-1]]
+    return settings
+
+
+def case_settings_behind_the_fragment_are_named(root):
+    repo = make_repo(root, "behind")
+    keys = list(FRAGMENT)
+    everything = f"{', '.join(keys[:3])} and {len(keys) - 3} more"
+    for n, (settings, named) in enumerate((
+            (without("permissions", "allow", "Bash(dk-comment-review *)"), "permissions.allow Bash(dk-comment-review *)"),
+            (without("attribution"), "attribution"),
+            (without("attribution", "pr"), "attribution.pr"),
+            # bootstrap.sh lets a scalar of the fragment win over the settings' own
+            ({**FRAGMENT, "attribution": {"pr": "By hand"}}, "attribution.pr"),
+            ({}, everything),
+            (None, everything))):
+        home = make_home(root, f"behind-{n}", settings)
+        code, out, err = run(repo, make_stubs(root, f"behind-{n}"), env={"HOME": home})
+        assert code == 0 and err == "", (code, err)
+        assert setup_line(out) == f"dk-agent-kit setup behind, run its ./bootstrap.sh: {named}", (named, out)
+
+
 def case_unexpected_payload_is_silent(root):
     repo = make_repo(root, "payload")
     stubs = make_stubs(root, "payload")

@@ -46,6 +46,7 @@ MAX_OVERDUE = 8
 REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 MONTHLY_DAYS = 35
 DAY = timedelta(days=1)
+MAX_MISSING = 3
 # The kit checkout when the plugin runs from one: scripts/, dk-guard/, plugins/, checkout.
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
@@ -271,21 +272,62 @@ def monthly_runs(top, primary):
     return [f"monthly runs due: {', '.join(due)}; dk-runs lists the last runs"] if due else []
 
 
+def merged(have, layer):
+    """bootstrap.sh's jq merge: objects key by key, arrays gain what they lack, the layer's scalars win."""
+    if isinstance(have, dict) and isinstance(layer, dict):
+        return {**have, **{key: merged(have.get(key), value) for key, value in layer.items()}}
+    if isinstance(have, list) and isinstance(layer, list):
+        return have + [entry for entry in layer if entry not in have]
+    return have if layer is None else layer
+
+
+def behind(have, target, layer, path=""):
+    """The keys and array entries of layer that have must change to match target, each as one item."""
+    if layer is None or have == target:
+        return []
+    if all(isinstance(node, dict) for node in (have, target, layer)):
+        return [item for key, value in layer.items()
+                for item in behind(have.get(key), target.get(key), value, f"{path}.{key}" if path else key)]
+    if all(isinstance(node, list) for node in (have, target, layer)):
+        return [f"{path} {entry}" for entry in layer if entry not in have]
+    return [path]
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def setup_drift():
-    """What `bootstrap.sh --apply` would add to this machine; nothing outside a kit checkout; fails open."""
+    """What `bootstrap.sh --apply` would still write for the kit: the zsh alias list and the settings fragment, at
+    the paths and by the merge bootstrap.sh uses. Nothing outside a kit checkout; fails open, on a settings file
+    that is not JSON too, which stops bootstrap.sh as well."""
     try:
-        if not os.path.isfile(os.path.join(KIT, "bootstrap.sh")):
+        fragment_file = os.path.join(KIT, "settings", "user.fragment.json")
+        if not (os.path.isfile(os.path.join(KIT, "bootstrap.sh")) and os.path.isfile(fragment_file)):
             return []
-        home = os.path.expanduser("~")
+        config = os.path.join(os.path.expanduser("~"), ".config", "dk-agent-kit")
+        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude",
+                                                                          "settings.json")
+        private_file = os.environ.get("DK_PRIVATE_SETTINGS") or os.path.join(config, "private.json")
+        settings = read_json(settings_file) if os.path.isfile(settings_file) else {}
+        fragment = read_json(fragment_file)
+        target = merged(settings, fragment)
+        if os.path.isfile(private_file):  # merged last, so its scalars win over the fragment's
+            target = merged(target, read_json(private_file))
         shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
         missing = []
         # bootstrap.sh writes no alias list without a zsh on PATH.
         if (os.path.basename(shell) == "zsh" and shutil.which("zsh")
-                and not os.path.exists(os.path.join(home, ".config", "dk-agent-kit", "zsh-aliases"))):
+                and not os.path.exists(os.path.join(config, "zsh-aliases"))):
             missing.append("zsh alias list")
+        missing += behind(settings, target, fragment)
     except Exception:
         return []
-    return ["dk-agent-kit setup behind, run its ./bootstrap.sh: " + ", ".join(missing)] if missing else []
+    if not missing:
+        return []
+    more = f" and {len(missing) - MAX_MISSING} more" if len(missing) > MAX_MISSING else ""
+    return ["dk-agent-kit setup behind, run its ./bootstrap.sh: " + ", ".join(missing[:MAX_MISSING]) + more]
 
 
 def main():
