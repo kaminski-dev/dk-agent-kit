@@ -10,6 +10,7 @@ the answer the other channels give (outgoing-text.py), and the hints are handed
 on. Every other file is left alone, and so is every write when the hook itself
 fails: it fails open.
 """
+import collections
 import json
 import os
 import sys
@@ -58,17 +59,13 @@ def decide(data):
     after = before.replace(old, new, -1 if tool_input.get("replace_all") else 1)
 
     def not_the_edits():
-        """The template's lines, and those with a hit that the edit neither puts in nor lays bare."""
+        """The template's lines, and those whose hits the draft had as often before the edit. A hit is known by its rule
+        and its phrase, so one whose phrase the edit rewords is the edit's."""
         lint = load("unslop.py").lint
-
-        def hit_lines(text):
-            lines = text.split("\n")
-            return {lines[hit.line - 1] for hit in lint(text)}
-
-        had, stood = hit_lines(before), before.split("\n")
-        put_in = hit_lines(new).union(*map(hit_lines, new.split("\n")))  # by line too, where a fence hides the rest
-        return template() + [line for line in hit_lines(after) if (
-            line in had if line in stood else not any(part in line for part in put_in))]
+        had, has = (collections.Counter((hit.rule, hit.phrase) for hit in lint(text)) for text in (before, after))
+        lines, added = after.split("\n"), has - had
+        of_edit = {lines[hit.line - 1] for hit in lint(after) if (hit.rule, hit.phrase) in added}
+        return template() + [lines[hit.line - 1] for hit in lint(after) if lines[hit.line - 1] not in of_edit]
 
     return outgoing.check([outgoing.Text(draft, after, False, not_the_edits)])
 

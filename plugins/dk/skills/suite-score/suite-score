@@ -520,11 +520,12 @@ CACHED = re.compile(r"^ok  \t(\S+)\t\(cached\)"
                     r"|^> Task (:(?:[^:\s]+:)*" + TEST_TASK + ") (?:UP-TO-DATE|FROM-CACHE)$", re.M)
 
 
-# A green run in which no test ran, as with a name that matches none, in the output of go test, Gradle, Maven Surefire,
-# Python's unittest and Vitest; bun test goes red then.
+# A green run in which no test ran, as with a name that matches none or with every test skipped, in the output of go
+# test, Gradle, Maven Surefire, Python's unittest, Vitest and bun test.
 NO_TEST = re.compile(r"^(?:ok  \t.*\[no tests to run\]|\?   \t.*\[no test files\]|> Task :(?:[^:\s]+:)*" + TEST_TASK
                      + r" NO-SOURCE|(?:\[INFO\] )?No tests to run\.|Ran 0 tests in .*"
-                     r"| *Tests  (?:\d+ (?:skipped|todo)(?: \| )?)+ \(\d+\))$", re.M)
+                     r"| *Tests  (?:\d+ (?:skipped|todo)(?: \| )?)+ \(\d+\)"
+                     r"|No test files found, exiting with code 0| *0 pass)$", re.M)
 SOME_TEST = re.compile(r"^(?:ok  \t(?!.*\[no tests to run\]$)|> Task :(?:[^:\s]+:)*" + TEST_TASK
                        + r"$|(?:\[\w+\] )?Tests run: [1-9]|Ran [1-9]\d* tests? in | *Tests  .*\d+ passed| *[1-9]\d* pass$)",
                        re.M)
