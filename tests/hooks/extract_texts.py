@@ -42,6 +42,7 @@ HOST = [(re.compile(r"^mcp__.+__(?:" + names + r")$"), name) for names, name in 
     ("comment_on_issue|add_issue_comment", "host: comment on an issue"),
     ("pull_request_respond|add_reply_to_pull_request_comment", "host: answer a PR review"),
     ("pull_request_review|pull_request_review_write|add_comment_to_pending_review", "host: review a PR")]]
+CHANNELS = [COMMIT, *dict.fromkeys(GH.values()), COMMENT_EDIT, API, *(name for _, name in HOST)]
 SENDERS = r"(?:[^\s;&|()<>'\"]*/)?(?:git|gh|dk-comment-edit)"
 API_FIELD = re.compile(r"(?:-[fF]|--(?:raw-)?field=)(.+)", re.S)
 BODY_ENDPOINT = re.compile(r"/(?:comments|replies|reviews|issues|pulls)(?:/\d+)?/?$")  # its JSON input holds a body
@@ -361,7 +362,8 @@ def main():
                     "tool_input": block["input"],
                     "texts": [{"channel": c, "text": t} for c, t in texts]}, ensure_ascii=False) + "\n")
     print(f"{sum(map(len, sessions.values()))} transcripts, {written} calls that send text")
-    for name, count in sorted(counts.items()):
+    for name in CHANNELS:
+        count = counts[name]
         print(f"  {name}: {count['read']} read, {count['not readable']} not readable, {count['none given']} none given")
 
 

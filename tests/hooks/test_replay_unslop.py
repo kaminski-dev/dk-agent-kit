@@ -38,7 +38,7 @@ class Projects:
 
     def call(self, name, file="-work/s1.jsonl", day="2026-12-10", id=None, error=False, cwd=str(WORK), **tool_input):
         self.n += 1
-        id, ts = id or f"toolu_{self.n}", f"{day}T10:{self.n:02}:00.000Z"
+        id, ts = id or f"toolu_{self.n}", f"{day}T{10 + self.n // 60}:{self.n % 60:02}:00.000Z"
         self.add({"type": "assistant", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {
             "role": "assistant", "content": [{"type": "tool_use", "id": id, "name": name, "input": tool_input}]}}, file)
         if error:
@@ -218,6 +218,62 @@ row = p.rows[0]
 check("a row is what --pr-open reads, and names its call", (row["tool_name"], row["tool_input"], row["cwd"],
       row["agent_type"], row["session"], row["id"]) == ("Bash", {"command": "git commit -m One"}, str(WORK),
                                                         "general-purpose", "s1", "toolu_1"), row)
+
+got = Projects().bash("git commit -m One").extract(out=HERE / "extract.jsonl")
+check("an extract inside a git checkout is refused", got.returncode == 2 and "customer text" in got.stderr
+      and not (HERE / "extract.jsonl").exists(), got)
+
+# The replay.
+DASH = "One \u2014 two."
+
+
+def replay(project, samples=None):
+    """(stdout's table rows as {first cell: the other cells}, the samples file's text, the whole stdout)."""
+    made = project.extract()
+    if made.returncode:
+        return {}, "", made.stderr
+    samples = samples or project.root.with_suffix(".md")
+    run = subprocess.run([sys.executable, "-I", str(HERE / "replay_history.py"), "--unslop", str(project.out), str(samples)],
+                         capture_output=True, text=True, timeout=60)
+    if run.returncode:
+        return {}, "", run.stderr
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in run.stdout.splitlines() if line[:1] == "|"]
+    return {first: rest for first, *rest in rows}, samples.read_text(), run.stdout
+
+
+p = Projects().bash(f"git commit -m '{DASH}'").bash(f"git commit -m '{DASH}'").bash("git commit -m 'The harness \u2014 yes.'")
+p.bash("git commit --amend --no-edit").bash("make-message | git commit -F -").bash("gh pr comment 5 -b 'The harness.'")
+p.bash("gh issue comment 5 -b 'It is fine.'")
+rows, samples, out = replay(p)
+check("per channel: calls, read, repeats, not readable, none given, with a denying hit",
+      (rows.get("git commit"), rows.get("gh pr comment"), rows.get("gh issue comment")) ==
+      (["5", "2", "1", "1", "1", "2"], ["1", "1", "0", "0", "0", "0"], ["1", "1", "0", "0", "0", "0"]), out)
+check("a channel with no call has its row of zeros", rows.get("host: update a PR") == ["0"] * 6, out)
+check("per rule: level, hits, texts, how many to read, two cells to fill in",
+      (rows.get("13"), rows.get("26"), rows.get("7")) == (["deny", "2", "2", "2", "", ""], ["hint", "2", "2", "2", "", ""],
+                                                          ["deny", "0", "0", "0", "", ""]), out)
+check("stdout quotes no text", "harness" not in out and "One" not in out, out)
+check("the samples file quotes each hit in its line, with its call", all(x in samples for x in
+      ("## Rule 13", "One \u2014 two.", "The harness \u2014 yes.", "toolu_1", "git commit")) and "toolu_2" not in samples, samples)
+past = samples.partition("# One past command")[2]
+check("one past command per channel with a denying hit, with the guard's verdict on it today",
+      "## git commit" in past and "allow" in past and "gh pr comment" not in past and DASH in past, samples)
+
+p = Projects()
+for n in range(60):
+    p.call("Bash", id=f"id{n}", command=f"git commit -m 'Text {n} \u2014 two.'")
+rows, samples, out = replay(p)
+check("60 hits: 50 to read", rows.get("13") == ["deny", "60", "60", "50", "", ""] and "## Rule 13: 50 of 60 hits" in samples
+      and "\n50. " in samples and "\n51. " not in samples, out)
+check("a second run draws the same sample", replay(p)[1] == samples)
+
+GERMAN = "Der Fehler ist behoben, und die Seite zeigt wieder \u201eAlles gut\u201c an."
+rows, samples, out = replay(Projects().bash(f"gh issue comment 5 -b '{GERMAN}'").bash("git commit -m 'It says \u201cno\u201d.'"))
+check("rule 19 on German texts has its own row, and denies none of them",
+      (rows.get("19"), rows.get("19 (German)"), rows.get("gh issue comment")) ==
+      (["deny", "1", "1", "1", "", ""], ["not applied", "1", "1", "1", "", ""], ["1", "1", "0", "0", "0", "0"]), out)
+err = replay(Projects().bash("git commit -m One"), HERE / "samples.md")[2]
+check("samples inside a git checkout are refused", "customer text" in err and not (HERE / "samples.md").exists(), err)
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

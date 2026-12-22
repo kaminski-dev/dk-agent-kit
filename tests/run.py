@@ -56,6 +56,9 @@ CHECKS = [
     Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py"], fast=True),
     Check("tests/hooks/test_hook_start.py", [HOOKS_JSON, HOOKS + "find-python.sh", HOOKS + "guard-bash-cached.py"]),
     # It loads the guard, and runs dk-gate.
+    # It runs the extract and the replay of past texts on synthetic transcripts (#272).
+    Check("tests/hooks/test_replay_unslop.py", ["tests/hooks/extract_texts.py", "tests/hooks/replay_history.py",
+                                                HOOKS + "guard-bash.py", HOOKS + "pr-attribution.py", HOOKS + "unslop.py"]),
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
     Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py"], fast=True),
@@ -133,7 +136,7 @@ CHECKS = [
 ]
 
 # Paths no check reads; they still run the always-on set.
-UNCHECKED = ["tests/hooks/replay_history.py", "CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md",
+UNCHECKED = ["CLAUDE.md", "LICENSE", ".out-of-scope/*", "docs/agents/triage-labels.md",
              "docs/agents/workflow.md"]
 
 
