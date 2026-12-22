@@ -187,9 +187,9 @@ text and `AGENTS.md` the last.
 rather than the call: a PR whose commits add a comment line no
 `dk:comment-reviewer` has read is denied, and the denial names the lines and
 the reviewer call to make. The agent runs the reviewer, answers its findings
-and opens the PR again; nobody is asked. It covers every route that opens a
-PR: `gh pr create`, `gh pr new` and the `gh api` REST fallback in the Bash
-guard, and the MCP create tools (T3 Code's `pull_request_create`, the GitHub
+and opens the PR again; nobody is asked. It covers `gh pr create`,
+`gh pr new` and the `gh api` REST fallback (`repos/…/pulls`) in the Bash
+guard, though not a `gh api graphql` `createPullRequest` mutation, and the MCP create tools (T3 Code's `pull_request_create`, the GitHub
 server's `create_pull_request`) in the PR hook under **Session hooks**, which
 read the head from local refs since T3 Code's tool pushes it itself. The
 batch branch `pre-main`, repos the gh user does not own (origin, `upstream`
