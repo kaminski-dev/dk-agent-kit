@@ -283,6 +283,97 @@ code, out, err = tier(d, "base")
 check("two stored-row paths, untracked: the flag names the first", out.endswith("; old rows: api/query/guests_list.go"),
       out + err)
 
+# A test line the change adds that waits or uses threads owes dk:verify's steady run (#280).
+SLEEPS = {
+    "src/test/java/shop/PayTest.java": "        Thread.sleep(50);\n",
+    "pay/pay_test.go": "\ttime.Sleep(50 * time.Millisecond)\n",
+    "web/pay.test.ts": "  await new Promise((done) => setTimeout(done, 50));\n",
+    "tests/test_pay.py": "        time.sleep(0.05)\n",
+}
+PRODUCTION = {"src/main/java/shop/Pay.java": SLEEPS["src/test/java/shop/PayTest.java"], "pay/pay.go": SLEEPS["pay/pay_test.go"],
+              "web/pay.ts": SLEEPS["web/pay.test.ts"], "shop/pay.py": SLEEPS["tests/test_pay.py"]}
+
+
+def put(d, path, text):
+    write(d, path, 0)
+    (d / path).write_text(text)
+
+
+def timing(d):
+    code, out, err = tier(d, "base")
+    return out.partition("; timing: ")[2] if code == 0 else err
+
+
+for path, line in SLEEPS.items():
+    d = repo(files={path: 3})
+    put(d, path, "line 0\nline 1\n" + line + "line 2\n")
+    check(f"a sleep added to {path}, uncommitted: flagged", timing(d) == path, timing(d))
+for path, line in PRODUCTION.items():
+    d = repo()
+    put(d, path, line)
+    commit(d)
+    check(f"a sleep added to {path}, no test: not flagged", timing(d) == "", timing(d))
+
+d = repo(workflow=LIST + ROWS, files={"pay/a_test.go": 1})
+put(d, "db/migrations/2.sql", "ALTER\n")
+put(d, "pay/a_test.go", "line 0\n" + SLEEPS["pay/pay_test.go"])
+put(d, "tests/test_z.py", SLEEPS["tests/test_pay.py"])
+put(d, "tests/test_plain.py", "x = 1\n")
+code, out, err = tier(d, "base")
+check("both flags on one line, every test file that waits named, an untracked one too",
+      out.endswith("; old rows: db/migrations/2.sql; timing: pay/a_test.go, tests/test_z.py") and "\n" not in out, out + err)
+d = repo()
+sh(d, "git", "checkout", "-q", "base")
+put(d, "tests/test_old.py", SLEEPS["tests/test_pay.py"] + "a = 1\nb = 2\nc = 3\n")
+put(d, "tests/test_cut.py", "a = 1\n" + SLEEPS["tests/test_pay.py"])
+commit(d)
+sh(d, "git", "checkout", "-q", "-B", "work")
+sh(d, "git", "mv", "tests/test_old.py", "tests/test_new name.py")
+put(d, "tests/test_cut.py", "a = 1\n")
+sh(d, "git", "config", "diff.mnemonicPrefix", "true")
+check("a sleep that was there, in a moved test file, or taken out: not flagged", timing(d) == "", timing(d))
+put(d, "tests/test_new name.py", SLEEPS["tests/test_pay.py"] * 2 + "a = 1\nb = 2\nc = 3\n")
+check("a sleep added to the moved file: flagged", timing(d) == "tests/test_new name.py", timing(d))
+
+# A file that changes type has two patches, and a patch quotes a path with a tab, a quote or a letter outside ASCII.
+SLEEP = SLEEPS["tests/test_pay.py"]
+for name, before, after in (("a link that became a file", "link", "file"), ("a file that became a link", "file", "link")):
+    d = repo()
+    sh(d, "git", "checkout", "-q", "base")
+    for state in (before, after):
+        (d / "a_config").unlink(missing_ok=True)
+        if state == "link":
+            (d / "a_config").symlink_to("src/app.py")
+        else:
+            (d / "a_config").write_text("x = 1\n")
+        if state == before:
+            commit(d)
+            sh(d, "git", "checkout", "-q", "-B", "work")
+    put(d, "src/pay.py", SLEEP)
+    put(d, "tests/test_new.py", SLEEP)
+    put(d, "tests/test_plain.py", "x = 1\n")
+    commit(d)
+    check(f"{name}, before a new test that sleeps: only that test is flagged", timing(d) == "tests/test_new.py", timing(d))
+d = repo()
+sh(d, "git", "checkout", "-q", "base")
+(d / "tests").mkdir()
+(d / "tests/test_link.py").symlink_to("../src/app.py")
+commit(d)
+sh(d, "git", "checkout", "-q", "-B", "work")
+(d / "tests/test_link.py").unlink()
+put(d, "tests/test_link.py", SLEEP)
+check("a test link that became a file that sleeps: flagged", timing(d) == "tests/test_link.py", timing(d))
+ODD = ["tests/test_a b.py", "tests/test_a\tb.py", 'tests/test_a"b.py', "tests/test_a\\b.py", "tests/test_\u00fc.py"]
+for quoted in ("true", "false"):
+    d = repo()
+    sh(d, "git", "config", "core.quotePath", quoted)
+    sh(d, "git", "config", "diff.noprefix", "true")
+    for path in ODD:
+        put(d, path, SLEEP)
+    commit(d)
+    check(f"paths git quotes, with core.quotePath {quoted}: each flagged by its own name", timing(d) == ", ".join(sorted(ODD)),
+          timing(d))
+
 # What counts as a test file: on the line, in --help, and for a script that imports the definition.
 TESTS = ("store/bookings_test.go", "test_ledger.py", "app/test_ledger.py", "web/list.test.tsx", "web/list.spec.ts",
          "tests/helpers/seed.sql", "api/tests/seed.go", "web/__tests__/list.tsx", "e2e/booking.ts", "web/e2e/book.ts",
@@ -324,6 +415,48 @@ check("each JVM test name counts, and none that only looks like one", not wrong,
 code, out, err = tier(d, "--help")
 for word in ("`src/test/`", "`Test`", "`Tests`", "`IT`"):
     check(f"--help documents the test-file definition: {word}", word in out + err, out + err)
+
+# The calls the timing flag knows, from tests that needed a fix-up for their timing, and lines that only look like one.
+WAITS = {
+    "a/FooTest.java": (
+        "Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {", "assertThat(held.await(30, SECONDS)).isTrue();",
+        "final CountDownLatch release = new CountDownLatch(1);", "Uninterruptibles.awaitUninterruptibly(release);",
+        "Mockito.verify(reader, Mockito.timeout(30_000).atLeastOnce()).closeAsync();", "verify(reader, timeout(100)).close();",
+        "worker.getTaskExecutor().executeNamed(name, () -> {", "executor.submit(task);",
+        "workerThread = thread.get(10, TimeUnit.SECONDS);", "CompletableFuture<Void> closed = new CompletableFuture<>();",
+        "CompletableFuture.supplyAsync(this::load);", "closeFuture.join();", "TimeUnit.SECONDS.sleep(1);", "lock.wait();",
+        "ExecutorService pool = Executors.newFixedThreadPool(2);", "new Thread(task).start();",
+        "TestUtils.waitForCondition(() -> done, 1000);", "executor.awaitTermination(1, SECONDS);"),
+    "a/FooTest.kt": ("delay(50)", "val job = launch { load() }", "thread { load() }"),
+    "a/FooTest.scala": ("Await.result(load(), 1.second)", "eventually { x shouldBe 1 }", "val f = Future { load() }"),
+    "a/foo_test.go": ("case <-time.After(time.Second):", "go func() {", "go srv.Serve(l)", "wg.Wait()", "<-done", "got := <-ch",
+                      "require.Eventually(t, ready, time.Second, tick)", "waitForServer(t, addr)", "timer := time.NewTimer(d)"),
+    "a/foo.test.tsx": ("await waitFor(() => expect(x).toBe(1));", "await sleep(50);", "await screen.findByText('Paid');",
+                       "await page.waitForTimeout(500);", "await expect.poll(() => count()).toBe(1);", "setInterval(tick, 10);",
+                       "const sleep = promisify(setTimeout);", "await delay(5)", "await vi.waitUntil(() => ready);"),
+    "a/test_foo.py": ("await asyncio.sleep(0)", "sleep(1)", "threading.Thread(target=load).start()", "worker = Thread(target=load)",
+                      "with ThreadPoolExecutor() as pool:", "ready.wait(1)", "worker_thread.join()", "future.result(timeout=1)",
+                      "await asyncio.wait_for(load(), 1)", "asyncio.create_task(load())", "wait_until(ready)"),
+}
+NO_WAITS = {
+    "a/FooTest.java": (
+        "import java.util.concurrent.CountDownLatch;", "// Thread.sleep(50) made this flaky", "* waits: Thread.sleep(50)",
+        'log("Thread.sleep(50)");', "@Test(timeOut = 90_000)", "@Timeout(5)", "release.countDown();", "private Thread worker;",
+        "when(store.load()).thenReturn(CompletableFuture.completedFuture(1));", "map.get(key, fallback);", "form.submit();",
+        "assertThat(policy.timeout(30)).isTrue();"),
+    "a/foo_test.go": ("done := make(chan struct{})", "func feed(in <-chan int) {", "ch <- 1", "t.Parallel()", "start := time.Now()",
+                      "// go func() leaked", 't.Log("time.Sleep(1)")', "ctx, cancel := context.WithTimeout(ctx, time.Second)"),
+    "a/foo.test.tsx": ("await load();", "vi.advanceTimersByTime(50);", "test.setTimeout(60_000);", "jest.setTimeout(30000);",
+                       "const user = await repo.findById(1);", "it('waits: sleep(5)', () => {", "// setTimeout(done, 5)",
+                       'const url = "http://x"; load(url);'),
+    "a/test_foo.py": ('names = ",".join(parts)', "import time", "# time.sleep(1)", '"""Calls time.sleep(1)."""', "assert result(1) == 2",
+                      "def test_sleep_is_logged(self):", "cursor.execute(query)"),
+    "tests/seed.sql": ("SELECT sleep(1);",), "tests/readme.md": ("Thread.sleep(50)",),
+}
+missed = [(path, line) for path, lines in WAITS.items() for line in lines if not imported.waits(path, line)]
+wrong = [(path, line) for path, lines in NO_WAITS.items() for line in lines if imported.waits(path, line)]
+check("each wait and thread call is one", not missed, missed)
+check("no line that only looks like one is", not wrong, wrong)
 
 # dk-guard installs without dk, so it holds copies of the section's reading and of the default base: each gives what
 # tier gives (#251).

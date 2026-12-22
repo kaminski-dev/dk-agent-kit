@@ -83,8 +83,8 @@ for what, pattern in (
 if not re.search(r"^- \*\*Old rows:\*\* ", template.group(0) if template else "", re.M):
     errors.append("skills/pr: the template's Evidence does not carry the **Old rows:** line")
 for what, pattern in (
-    ("an **Old rows:** line whenever tier's line ends with the flag",
-     r"tier line ends with `old rows: <path>`[^\n]*`\*\*Old rows:\*\*` line"),
+    ("an **Old rows:** line whenever tier's line carries the flag",
+     r"tier line carries `old rows: <path>`[^\n]*`\*\*Old rows:\*\*` line"),
     ("what the line says in a repo with no history data", r"no history data and what that leaves unproven"),
     ("the batch PR, which needs none", r"batch PR[^.\n]*needs none"),
 ):
