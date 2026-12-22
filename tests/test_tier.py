@@ -335,6 +335,45 @@ check("a sleep that was there, in a moved test file, or taken out: not flagged",
 put(d, "tests/test_new name.py", SLEEPS["tests/test_pay.py"] * 2 + "a = 1\nb = 2\nc = 3\n")
 check("a sleep added to the moved file: flagged", timing(d) == "tests/test_new name.py", timing(d))
 
+# A file that changes type has two patches, and a patch quotes a path with a tab, a quote or a letter outside ASCII.
+SLEEP = SLEEPS["tests/test_pay.py"]
+for name, before, after in (("a link that became a file", "link", "file"), ("a file that became a link", "file", "link")):
+    d = repo()
+    sh(d, "git", "checkout", "-q", "base")
+    for state in (before, after):
+        (d / "a_config").unlink(missing_ok=True)
+        if state == "link":
+            (d / "a_config").symlink_to("src/app.py")
+        else:
+            (d / "a_config").write_text("x = 1\n")
+        if state == before:
+            commit(d)
+            sh(d, "git", "checkout", "-q", "-B", "work")
+    put(d, "src/pay.py", SLEEP)
+    put(d, "tests/test_new.py", SLEEP)
+    put(d, "tests/test_plain.py", "x = 1\n")
+    commit(d)
+    check(f"{name}, before a new test that sleeps: only that test is flagged", timing(d) == "tests/test_new.py", timing(d))
+d = repo()
+sh(d, "git", "checkout", "-q", "base")
+(d / "tests").mkdir()
+(d / "tests/test_link.py").symlink_to("../src/app.py")
+commit(d)
+sh(d, "git", "checkout", "-q", "-B", "work")
+(d / "tests/test_link.py").unlink()
+put(d, "tests/test_link.py", SLEEP)
+check("a test link that became a file that sleeps: flagged", timing(d) == "tests/test_link.py", timing(d))
+ODD = ["tests/test_a b.py", "tests/test_a\tb.py", 'tests/test_a"b.py', "tests/test_a\\b.py", "tests/test_\u00fc.py"]
+for quoted in ("true", "false"):
+    d = repo()
+    sh(d, "git", "config", "core.quotePath", quoted)
+    sh(d, "git", "config", "diff.noprefix", "true")
+    for path in ODD:
+        put(d, path, SLEEP)
+    commit(d)
+    check(f"paths git quotes, with core.quotePath {quoted}: each flagged by its own name", timing(d) == ", ".join(sorted(ODD)),
+          timing(d))
+
 # What counts as a test file: on the line, in --help, and for a script that imports the definition.
 TESTS = ("store/bookings_test.go", "test_ledger.py", "app/test_ledger.py", "web/list.test.tsx", "web/list.spec.ts",
          "tests/helpers/seed.sql", "api/tests/seed.go", "web/__tests__/list.tsx", "e2e/booking.ts", "web/e2e/book.ts",
