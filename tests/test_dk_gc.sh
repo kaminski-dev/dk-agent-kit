@@ -7,6 +7,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 dkgc="$root/plugins/dk-guard/bin/dk-gc"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+command -v lsof >/dev/null || fail "this test needs lsof, which dk-gc asks for the processes in a worktree"
 
 tmp=$(mktemp -d)  # alone, so a failed mktemp stops the run: `cd ""` stays put, and the trap would remove the repo
 tmp=$(cd "$tmp" && pwd -P)
