@@ -40,6 +40,8 @@ def expect(name, text, want, *args, code=None):
 
 # rule: (level, a text that breaks it, the hit's line, its phrase, a text that looks close and passes)
 CASES = {
+    3: ("hint", "Fine.\nIt takes the lock first, ensuring a safe write.\n", 2, "ensuring a safe",
+        "By ensuring the order, it stays fast. Six files change, including two tests. Ensuring that is your job.\n"),
     7: ("deny", "Fine.\nThis is a crucial fix.\n", 2, "crucial",
         "The page prints in landscape mode. The name has an underscore. See docs/pivotal.md and foster-care.\n"),
     8: ("hint", "Fine.\nThe table serves as\na cache.\n", 2, "serves as",
@@ -48,11 +50,17 @@ CASES = {
         "It is not just a cache. But it is fast.\n\n- not just this\n- but that\n"),
     13: ("deny", "Fix the reader\n\nIt reads the file \u2014 then stops.\n", 3, "file \u2014 then",
          "- a well-known item\n- pages 4-7, 9 - 3 = 6\n\n---\n\n| a | b |\n|---|---|\n| - | run --all |\n\n- - nested\n"),
+    16: ("hint", "Fine.\n\n- **Performance:** Performance improved.\n", 3, "**Performance:** Performance",
+         "- **Before:** the guard allows it.\n- **Speed.** Speed drops at 80 files.\n"),
+    17: ("hint", "Fine.\n\n## Key Features of the Guard\n", 3, "## Key Features of the Guard",
+         "# Set up the guard\n\n## Step 2: Build it\n\n## GitHub API\n\n### 3. Read the Postgres log\n\nKey Features\n"),
     18: ("deny", "Fine.\n\n## \U0001f680 Release\n", 3, "\U0001f680", "\u2713 done, \u2717 failed, \u00a9 2026, 5 \u2265 4\n"),
     19: ("deny", "It prints \u201cno such file\u201d here.\n", 1, "\u201cno such file\u201d",
          "It prints \"no such file\" and 5\u2032 here. It's fine.\n"),
     20: ("deny", "Done.\n\nLet me know if it fails.\n", 3, "Let me know if",
          "The log lets me know. Let the caller know if it fails.\n"),
+    22: ("hint", "> Is it slow?\n\nGreat question! It is.\n", 3, "Great question",
+         "Good point releases ship weekly.\n\nIt was a good catch.\n\nYou are right-aligned here.\n"),
     23: ("deny", "It is important to note that it\nstops. Sort in order\nto merge.\n", 1, "It is important to note that",
          "It is important to note the port. The rows come in order, to the end.\n"),
     26: ("hint", "Fine.\nThis is the harness.\n", 2, "harness", "It is vectorized, wedged and resurfaced.\n"),
@@ -79,6 +87,11 @@ for text, phrase in {
     expect(f"rule 13: {text!r}", text, [f"t.md:1: rule 13: {phrase}"])
 
 for rule, text, phrases in [
+    (3, "It retries, thereby highlighting\nthe gap.", ["thereby highlighting the gap"]),
+    (16, "**Error handling**: It handles errors.", ["**Error handling**: It handles"]),
+    (17, "# Merge Danger", ["# Merge Danger"]),
+    (22, "You're absolutely right, it stops.", ["You're absolutely right"]),
+    (22, "Absolutely! It stops.", ["Absolutely"]),
     (7, "Additionally, we delve into a vibrant landscape.", ["Additionally", "delve", "vibrant", "landscape"]),
     (7, "It enhances, fosters and showcases the testament.", ["enhances", "fosters", "showcases", "testament"]),
     (7, "This underscores the need for a pivotal step.", ["underscores the", "pivotal"]),
@@ -116,6 +129,11 @@ expect("a German text around English code, quotes and links",
        "> the words of the other person are not for us\n", [])
 expect("an English text that names a German word", "The label \"und\" is crucial for the page.\n",
        ["t.md:1: rule 7: crucial"])
+
+# A hook waits for the lint: a pattern that backtracks without end runs into run()'s timeout.
+for name, unit in {"words": "the reader stops here and ", "lines": "the reader stops here\n", "trailers": "Key-Id: value\n",
+                   "backticks": "a ` b `` c ", "list items": "- a ** b\n"}.items():
+    expect(f"64 KiB of {name} end in time", unit * (65536 // len(unit)), [])
 
 # What is skipped, each beside a line that is not.
 D = "one \u2014 two"

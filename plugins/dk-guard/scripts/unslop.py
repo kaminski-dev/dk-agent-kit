@@ -51,7 +51,13 @@ EMOJI = (r"(?:[\U0001F1E6-\U0001F1FF\U0001F300-\U0001F64F\U0001F680-\U0001F6FF\U
          r"\u2753-\u2755\u2757\u2764\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]|[^\s\uFE0F]\uFE0F)"
          r"[\uFE0F\u20E3\u200D\U0001F3FB-\U0001F3FF]*")
 
+SMALL_WORD = r"(?:an?|the|and|or|of|in|to|for|with|on|at|by|from|as|vs|but|nor|via|per|into|is)\b"
+
 RULES = [
+    Rule(3, "hint", "en", "a trailing `-ing` phrase that adds no fact (rough)", words(
+        r"(?<=,\s)(?:(?:thus|thereby|further) )?(?:highlight|ensur|emphasi[sz]|underscor|showcas|reflect|demonstrat"
+        r"|symboli[sz]|foster|enhanc|reinforc|illustrat|enabl|allow|improv|provid)ing(?: \w+){0,2}"
+        r"(?=[^.!?,;\n]*(?:\n[^.!?,;\n]+)*(?:[.!?]|\n|\Z))"), ""),
     Rule(7, "deny", "en", "AI vocabulary", words(
         r"additionally|crucial(?:ly)?|delv(?:e|es|ed|ing)|enhanc(?:e|es|ed|ing)|foster(?:s|ed|ing)?"
         r"|landscapes?(?! (?:mode|orientation|format|layout|page))|pivotal|showcas(?:e|es|ed|ing)"
@@ -69,6 +75,12 @@ RULES = [
          # Between two digits a hyphen is a minus, after or before `|` it is an empty table cell.
          r"[\u2013\u2014\u2015]+|(?<=[^\s|\d-][ \t])-{1,3}(?=[ \t]+[^\s|]|[ \t]*$)"
          r"|(?<=\d[ \t])-{1,3}(?=[ \t]+[^\s|\d]|[ \t]*$)|(?<=[^\W\d_])--(?=[^\W\d_])", "words"),
+    Rule(16, "hint", "en", "a bold label and colon whose line repeats the label (rough)",
+         # The label's last word, up to its ending, is among the line's first four.
+         r"\*\*[^*:\n]{0,40}?\b(\w{4,}?)\w{0,3}[^\w*:\n]*(?::\*\*|\*\*:)(?:[^\w\n]+\w+){0,3}?[^\w\n]+\1\w*", ""),
+    Rule(17, "hint", "en", "a heading in title case (rough)",
+         r"(?-i:^#{1,6}[^\S\n]+(?=[^\n]*\w[^\S\n]+[A-Z][a-z]+\b)(?![^\n]*\s(?!" + SMALL_WORD + r")[a-z])[^\n]*\S)",
+         ""),
     Rule(18, "deny", "all", "emojis", "(?:" + EMOJI + ")+", ""),
     Rule(19, "deny", "en", "curly quotes and apostrophes",
          r"[\u201c\u201e][^\u201c\u201d\u201e\n]*[\u201c\u201d]|\u2018[^\u2018\u2019\n]*\u2019(?!\w)"
@@ -76,6 +88,12 @@ RULES = [
     Rule(20, "deny", "en", "chatbot phrases", words(
         r"(?:i )?hope (?:this|that|it) helps|let me know if|happy to help|feel free to (?:ask|reach out|contact)"
         r"|(?:do not|don['\u2019]t) hesitate to (?:ask|reach out|contact)|is there anything else"), ""),
+    Rule(22, "hint", "en", "a paragraph that opens with praise or agreement (rough)",
+         r"(?<!\S\n)^[^\S\n]*" + words(
+             r"(?:(?:that is|that['\u2019]s|this is|what) an? )?(?:great|good|excellent|nice|fantastic|fair|amazing|awesome)"
+             r" (?:question|catch|point|idea|call|find|work|job|spot|suggestion)(?=\s*(?:[!.,:]|\Z))"
+             r"|you(?: are|['\u2019]re) (?:(?:absolutely|completely|totally|quite|so) )?right"
+             r"|(?:absolutely|certainly|definitely|sure|of course|agreed|perfect)(?=[!,.])|i (?:\w+ )?agree"), ""),
     Rule(23, "deny", "en", "filler", words(
         r"in order to|(?:it is|it['\u2019]s) (?:important|worth|crucial|useful) (?:to note|noting) that"
         r"|it should be noted that|due to the fact that|at this point in time"), ""),
