@@ -16,8 +16,9 @@ has merged since adds nothing over its base, so it passes. The fourth lints the 
 unless set), and per channel the texts read, those not readable and those with a hit of a deny-level rule. A text sent
 again on the same channel counts as a repeat and is linted once. Rule 19 has a second row for the German texts, where
 the lint does not apply it. <samples.md> gets the hits to read, a random sample that is the same in every run over the
-same hits, and per channel with a denying hit its shortest such call, with the guard's verdict on it today. It holds
-customer text, so it is refused inside a git checkout.
+same hits, and per channel with a denying hit one such call, with the guard's verdict on it today: the shortest that
+sends one text and that the guard lets through, where there is one. It holds customer text, so it is refused inside a
+git checkout.
 Extract the file from ~/.claude/projects transcripts; it stays out of this repo.
 Implicit pushes resolve against each checkout's branch today, not at the time.
 """
@@ -175,8 +176,10 @@ def replay_unslop(path, samples_path):
             print(file=out)
         print("# One past command per channel with a denying hit\n", file=out)
         for channel, calls in denied.items():
-            row, text, denying = min(calls, key=lambda call: len(json.dumps(call[0]["tool_input"])))
-            level, reason = verdict(guard, hook, row)
+            calls.sort(key=lambda call: (len(call[0]["texts"]), len(json.dumps(call[0]["tool_input"]))))
+            judged = ((call, verdict(guard, hook, call[0])) for call in calls)
+            (row, text, denying), (level, reason) = next(
+                (x for x in judged if x[1][0] != "deny"), None) or (calls[0], verdict(guard, hook, calls[0][0]))
             print(f"## {channel}\n\nCall {row['id']} of session {row['session']}, {row['ts']}, in {row['cwd']}\n"
                   f"The guard today: {level} {reason}\nDenying hits: "
                   + ", ".join(f"rule {hit.rule} `{hit.phrase}`" for hit in denying)
