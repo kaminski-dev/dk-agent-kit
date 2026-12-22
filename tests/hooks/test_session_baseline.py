@@ -487,6 +487,48 @@ def case_settings_behind_the_fragment_are_named(root):
         assert setup_line(out) == f"dk-agent-kit setup behind, run its ./bootstrap.sh: {named}", (named, out)
 
 
+def case_setup_line_fits_and_keeps_its_count(root):
+    """Long rules are cut one by one, so the count behind the third survives the baseline's line limit."""
+    repo = make_repo(root, "long-rules")
+    settings = without("autoMode", "hard_deny", FRAGMENT["autoMode"]["hard_deny"][1])
+    settings["autoMode"]["allow"] = []
+    settings["permissions"]["ask"] = []
+    lost = 1 + len(FRAGMENT["autoMode"]["allow"]) + len(FRAGMENT["permissions"]["ask"])
+    home = make_home(root, "long-rules", settings, aliases=False)
+    _, out, _ = run(repo, make_stubs(root, "long-rules"), env={"HOME": home})
+    line = setup_line(out)
+    assert line and "zsh alias list, permissions.ask Bash(git clean *)" in line, out
+    assert len(line) <= 200 and line.endswith(f" and {lost + 1 - 3} more"), (lost, line)
+    settings = without("autoMode", "hard_deny", FRAGMENT["autoMode"]["hard_deny"][1])
+    settings["autoMode"].pop("allow")
+    settings["autoMode"]["hard_deny"] = []
+    home = make_home(root, "long-prose", settings)
+    _, out, _ = run(repo, make_stubs(root, "long-prose"), env={"HOME": home})
+    line = setup_line(out)
+    assert line and len(line) <= 200 and "autoMode.hard_deny Never run docker" in line, out
+    assert line.endswith(f" and {1 + len(FRAGMENT['autoMode']['hard_deny']) - 3} more"), out
+
+
+def case_setup_line_survives_a_full_baseline(root):
+    repo = make_repo(root, "packed", "feat/9-packed")
+    add_worktrees(repo, 6)
+    os.makedirs(os.path.join(repo, "docs", "agents"))
+    with open(os.path.join(repo, "docs", "agents", "verify.md"), "w") as f:
+        f.write("x\n")
+    for i in range(40):
+        with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
+            f.write("x\n")
+    stubs = make_stubs(root, "packed", {
+        "gh pr-list": json.dumps([{"number": 3, "title": "Full", "url": "https://x/pull/3"}]),
+        "gh issue-view": json.dumps({"number": 9, "title": "Full", "state": "OPEN", "labels": []}),
+        "gh issue-list": awaiting(),
+        "docker ps": "".join(f"dk-pg-packed-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
+    })
+    _, out, _ = run(repo, stubs, env={"HOME": make_home(root, "packed", {}, aliases=False)})
+    assert len(out.splitlines()) == 15 and setup_line(out), out
+    assert OVERDUE in out and "monthly runs due" in out and "dk-pg #9: … 17 more" in out, out
+
+
 def case_unexpected_payload_is_silent(root):
     repo = make_repo(root, "payload")
     stubs = make_stubs(root, "payload")

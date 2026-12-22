@@ -326,8 +326,11 @@ def setup_drift():
         return []
     if not missing:
         return []
+    lead = "dk-agent-kit setup behind, run its ./bootstrap.sh: "
     more = f" and {len(missing) - MAX_MISSING} more" if len(missing) > MAX_MISSING else ""
-    return ["dk-agent-kit setup behind, run its ./bootstrap.sh: " + ", ".join(missing[:MAX_MISSING]) + more]
+    shown = missing[:MAX_MISSING]
+    room = (MAX_CHARS - len(lead) - len(more)) // len(shown) - len(", ")  # so baseline() never cuts the count
+    return [lead + ", ".join(item if len(item) <= room else item[:room - 1] + "…" for item in shown) + more]
 
 
 def main():
