@@ -10,8 +10,8 @@ Usage: replay_history.py <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "
 The first replays Bash commands through guard-bash's decide(); the second replays Agent calls through
 fork-guard and lists each denial's description with what the fork was handed; the third replays calls that open
 a PR, Bash ones through guard-bash and MCP ones through pr-attribution, and lists each one the PR-open comment check
-denies with the lines it names; the fourth lints the texts past calls sent (#272). That check reads each checkout's refs and record store today: a PR whose head
-has merged since adds nothing over its base, so it passes.
+denies with the lines it names. That check reads each checkout's refs and record store today: a PR whose head
+has merged since adds nothing over its base, so it passes. The fourth lints the texts past calls sent with dk-unslop.
 --unslop prints two tables, which quote no text: per rule the hits and how many of them to read by hand (SAMPLES, 50
 unless set), and per channel the texts read, those not readable and those with a hit of a deny-level rule. A text sent
 again on the same channel counts as a repeat and is linted once. Rule 19 has a second row for the German texts, where
@@ -29,8 +29,6 @@ import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-
 SCRIPTS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts")
 
 
@@ -131,7 +129,8 @@ def replay_unslop(path, samples_path):
         for channel, text in ((t["channel"], t["text"]) for t in row["texts"]):
             count = channels[channel]
             count["calls"] += 1
-            kind = "unreadable" if text is None else "none" if not text else "repeat" if (channel, text) in seen else "read"
+            kind = "unreadable" if text is None else "none" if not text \
+                else "repeat" if (channel, text) in seen else "read"
             count[kind] += 1
             if kind != "read":
                 continue
@@ -140,7 +139,8 @@ def replay_unslop(path, samples_path):
             for hit in found:
                 hits[str(hit.rule)].append((row, channel, text, hit))
             if lint.language(lint.readable(text)) == "de":
-                hits[GERMAN_QUOTES] += [(row, channel, text, hit) for hit in lint.lint(text, lang="en") if hit.rule == 19]
+                hits[GERMAN_QUOTES] += [(row, channel, text, hit) for hit in lint.lint(text, lang="en")
+                                        if hit.rule == 19]
             if denying := [hit for hit in found if hit.level == "deny"]:
                 count["denied"] += 1
                 denied.setdefault(channel, []).append((row, text, denying))
@@ -151,7 +151,8 @@ def replay_unslop(path, samples_path):
     levels[GERMAN_QUOTES] = levels["19"] if applied else "not applied"
     for rule in sorted(hits, key=lambda r: (int(r.split()[0]), r)):
         sample = random.Random(rule).sample(hits[rule], min(size, len(hits[rule])))
-        rules.append((rule, levels[rule], len(hits[rule]), len({(c, t) for _, c, t, _ in hits[rule]}), len(sample), "", ""))
+        texts = {(channel, text) for _, channel, text, _ in hits[rule]}
+        rules.append((rule, levels[rule], len(hits[rule]), len(texts), len(sample), "", ""))
         drawn.append((rule, sample))
     print(table(("Rule", "Level", "Hits", "Texts", "Read by hand", "Wrong", "Level that follows"), rules), end="\n\n")
     print(table(("Channel", "Texts sent", "Read", "Repeats", "Not readable", "None given", "With a denying hit"), [
@@ -163,7 +164,8 @@ def replay_unslop(path, samples_path):
         for rule, sample in drawn:
             print(f"## Rule {rule}: {len(sample)} of {len(hits[rule])} hits\n", file=out)
             for n, (row, channel, text, hit) in enumerate(sample, 1):
-                print(f"{n}. `{hit.phrase}` ({channel}, {row['id']}, line {hit.line})\n   {line_around(text, hit)}", file=out)
+                print(f"{n}. `{hit.phrase}` ({channel}, {row['id']}, line {hit.line})\n"
+                      f"   {line_around(text, hit)}", file=out)
             print(file=out)
         print("# One past command per channel with a denying hit\n", file=out)
         for channel, calls in denied.items():

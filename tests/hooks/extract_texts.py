@@ -9,8 +9,8 @@ DIR (default ~/.claude/projects), subagents' included, and counts a call once by
   {"id", "ts", "session", "cwd", "agent_type", "tool_name", "tool_input", "texts": [{"channel", "text"}, ...]}
 
 A body file is read as it was at the call: from the session's own Write, Edit and here-docs, or from disk when the file
-has not changed since. A text is null when it cannot be read, and "" when the call gives none (`git commit --amend --no-edit`, a label edit).
-A `$NAME` or `$()` the call does not tell stays in a text as it is; a text that is nothing else cannot be read.
+has not changed since. A text is null when it cannot be read, and "" when the call gives none (`git commit --amend
+--no-edit`, a label edit). A `$NAME` or `$()` the call does not tell stays in a text as it is; a text that is nothing else cannot be read.
 
 OUT holds customer text: it is refused inside a git checkout. Prints the texts per channel.
 """
@@ -160,7 +160,9 @@ class BashCall:
         """What a `cat` of one here-doc or one file prints, or `$(<file)`; None for any other command."""
         if seg.words == ["cat"] and len(seg.heredoc_bodies) == 1:
             return seg.heredoc_bodies[0]
-        names = seg.words[1:] if seg.words[:1] == ["cat"] else [t for op, t in seg.redirects if op == "<" and not seg.words]
+        names = seg.words[1:] if seg.words else [target for op, target in seg.redirects if op == "<"]
+        if seg.words and seg.words[0] != "cat":
+            return None
         return self.read(names[0], seg) if len(names) == 1 else None
 
     def filled(self, seg):

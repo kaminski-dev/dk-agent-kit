@@ -124,6 +124,8 @@ file_case("an Edit is applied", Projects().call("Write", file_path=F, content="a
           .call("Edit", file_path=F, old_string="b", new_string="d"), "c d c")
 file_case("a subagent's Write", Projects().call("Write", file_path=F, content="A text", file="-work/s1/subagents/a.jsonl"),
           "A text")
+file_case("a subagent's Write over the session's", Projects().call("Write", file_path=F, content="Old")
+          .call("Write", file_path=F, content="New", file="-work/s1/subagents/a.jsonl"), "New")
 got = Projects().call("Write", file_path=F, content="Old").bash(SEND) \
     .call("Write", file_path=F, content="New", file="-work/s1/subagents/a.jsonl").texts()
 check("a subagent's Write after the call is not read", got == [("gh issue comment", "Old")], got)
