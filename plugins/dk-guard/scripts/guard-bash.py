@@ -1804,25 +1804,17 @@ def commit_message_options(args):
     return messages, files
 
 
-def heredoc_text(seg):
-    """The text of the segment's one here-doc, its leading tabs dropped for `<<-`; None when it has none or several."""
-    if len(seg.heredoc_bodies) != 1:
-        return None
-    tabs = any(op == "<<-" for op, _ in seg.redirects)
-    return re.sub(r"(?m)^\t+", "", seg.heredoc_bodies[0]) if tabs else seg.heredoc_bodies[0]
-
-
 def printed_heredoc(seg):
-    """heredoc_text of a `cat` that prints it as it is; None for any other command."""
-    return heredoc_text(seg) if seg.words == ["cat"] and not seg.piped_out else None
+    """The text of the one here-doc a `cat` prints as it is; None for any other command."""
+    return seg.heredoc_bodies[0] if seg.words == ["cat"] and len(seg.heredoc_bodies) == 1 and not seg.piped_out else None
 
 
 def commit_messages(segs, cwd):
     """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, and
     whether that came from a file on disk. The message is what the call gives in -m, in -F <file> (as an earlier
     here-doc of the call writes it, else as it is on disk) or in the here-doc of `-F -`. In -m, a variable the call
-    set is filled in, and so is a `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and an unquoted
-    here-doc's text is as written. It is None when the guard cannot read it: a reused message (`--amend --no-edit`,
+    set is filled in, and so is a `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a
+    here-doc's text is as written, unexpanded and with the tabs `<<-` drops. It is None when the guard cannot read it: a reused message (`--amend --no-edit`,
     -C), one typed in the editor, a pipe, or a file that is missing or written by another command."""
     walk, written = Walk(cwd), {}
     for seg in segs:
@@ -1837,7 +1829,7 @@ def commit_messages(segs, cwd):
         on_disk = False
         for name, attached in files[-1:]:
             if name == "-":
-                texts.append(None if seg.piped_in else heredoc_text(seg))
+                texts.append(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None)
                 continue
             name = walk.resolve("./" + name if attached and name.startswith("~") else name, seg)[0]
             file = os.path.normpath(cd_into(path, name) or name)
