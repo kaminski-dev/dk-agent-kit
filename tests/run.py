@@ -103,6 +103,9 @@ CHECKS = [
     Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait", HOOKS + "comment-review.py",
                                     BIN + "dk-comment-review"]),
     Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
+    # review-notes reads the remotes and a fork's parent through repo-owner.
+    Check("tests/test_review_notes.py", [SKILLS + "code-review/review-notes", SKILLS + "issue-flow/repo-owner",
+                                         "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
     Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"], fast=True),
