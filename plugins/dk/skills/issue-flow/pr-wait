@@ -24,7 +24,8 @@ the run go to stderr.
   merged      keep watching past ready until the PR merges or closes: every
               event above prints and the watch goes on, a failed check and a
               DIRTY merge state included, and `ready on <sha>` prints once per
-              head, on the conditions of ready. Its deadline (--minutes, 480 by default) counts from the
+              head, on the conditions of ready, and again once a comment
+              line hold on that head clears. Its deadline (--minutes, 480 by default) counts from the
               first run of this watch, kept in the state file, so a watcher
               restarted after its monitor expired keeps it; a push does not
               move it. It polls every 60 seconds by default.
@@ -82,7 +83,8 @@ Events
     included, did not report that page with the same count and total
   - comment lines of the head no comment reviewer has read (`<file>:<line>`,
     the first ten), with the dk:comment-reviewer prompt that records them
-    (ready, and once per head --until merged)
+    (ready, and --until merged again whenever its text changes: a new head,
+    fixed point or set of lines, or new uncommitted work in the worktree)
   - the PR merged or closed
   - ready on the head (--until merged)
   - the deadline passed
@@ -246,6 +248,17 @@ def git_out(*args: str) -> str | None:
     """git's stdout in the current checkout, stripped; None when it fails."""
     proc = subprocess.run(["git", *args], capture_output=True, text=True)
     return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def uncommitted(root: str) -> bool:
+    """Whether the worktree at `root` holds a staged or unstaged edit to a tracked file."""
+    return bool(git_out("-C", root, "diff", "HEAD", "--name-only", "--ignore-submodules=all"))
+
+
+def untracked(root: str) -> list[str]:
+    """The untracked files of the worktree at `root` that are not ignored."""
+    listed = git_out("-C", root, "ls-files", "--others", "--exclude-standard", "-z") or ""
+    return sorted(filter(None, listed.split("\0")))
 
 
 def checked_out(head: str, root: str) -> str | None:
@@ -553,7 +566,8 @@ class Watcher:
         added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
         at PR open exempts both), on a machine without the command, for a base this checkout does not hold or a head
         no worktree of its repo has checked out, and on any failure of the check: an error of its own never holds a
-        PR. The prompt's `cd` is that worktree, since the reviewer's diff and its record both read HEAD."""
+        PR. The prompt's `cd` is that worktree, since the reviewer's diff and its record both read HEAD; it shows all
+        the record marks, that worktree's uncommitted edits and untracked files included."""
         compared = f"{head}:{base_oid or base}"
         if compared in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
             return None
@@ -566,7 +580,10 @@ class Watcher:
         return (f"{len(rows)} comment line{'s' * (len(rows) > 1)} {COMMENT_DENIAL}, so ready is not reported on "
                 f"{head[:7]}: {shown}{more}. Start a dk:comment-reviewer subagent with this prompt as written: "
                 f"\"Axis: Comments, ids CM. Fixed point: {fixed}. "
-                f"Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`.\"")
+                f"Diff: `cd {shlex.quote(root)} && git diff {fixed}...HEAD`."
+                + (f" Uncommitted: `cd {shlex.quote(root)} && git diff HEAD`." if uncommitted(root) else "")
+                + (f" Untracked files: {', '.join(map(shlex.quote, files))}." if (files := untracked(root)) else "")
+                + "\"")
 
     def comment_rows(self, base_oid: str | None, base: str, head: str) -> tuple[list[re.Match[str]], str, str]:
         """The rows `dk-comment-review check` holds ready on, the merge base it ran from and the root of the worktree
@@ -817,6 +834,9 @@ class Watcher:
                     # keyed by its text, which names the fixed point and not the base's tip: a base that moves
                     # past the branch prints nothing new, and a retarget does
                     self.emit(f"comments:{held}", held)
+                    # the hold ends this head's ready episode, so ready on prints again once a record clears it
+                    self.reported.discard(ready_key)
+                    self.printed.discard(ready_line)
                 else:
                     self.reported.add(checks_key)
                     self.emit(ready_key, ready_line)

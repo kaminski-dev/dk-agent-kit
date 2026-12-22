@@ -98,6 +98,11 @@ elif name == "graphql":
         poll = [p for at, p in fix["timeline"] if at <= elapsed][-1]
     else:
         poll = fix["polls"][min(n, len(fix["polls"]) - 1)]
+    if n == fix.get("record_at", [None])[0]:  # dk:comment-reviewer's record, between the poll before and this one
+        import subprocess
+        _, fixed, where = fix["record_at"]
+        subprocess.run(["dk-comment-review", "record", fixed], cwd=os.path.join(os.path.dirname(state), where),
+                       check=True, capture_output=True)
     print(json.dumps({"data": {"viewer": {"login": "kaminski-dev"}, "repository": {"pullRequest": poll}}}))
 elif name == "rules":
     print("\n".join(fix.get("required", [])))
@@ -427,6 +432,9 @@ CASES = {
         polls=[remarks("after")], checks=GREEN, checkout="remarks"),
         1, ["2 comment lines no comment reviewer has read, so ready is not reported on <after:7>",
             "remarks-after && git diff <main>...HEAD"], "#1 ready on"),
+    "a hold's prompt shows the worktree's uncommitted edits and untracked files, which the record marks": (dict(
+        polls=[remarks("after")], checks=GREEN, checkout="remarks"),
+        1, ["remarks-after && git diff HEAD`.", "Untracked files: app/extra.py."], "#1 ready on"),
     "a head no worktree has checked out is ready as today": (dict(
         polls=[remarks("second")], checks=GREEN, checkout="remarks"), 0, ["ready on <second:7>"], "comment reviewer"),
     "a head the checkout does not hold is ready as today": (dict(
@@ -569,6 +577,24 @@ def reviewed_then_ready(root):
     return check(name, proc, out, err, 0, fill(["ready on <commented:7>"]), "comment reviewer")
 
 
+def ready_again_after_hold(root):
+    """--until merged: a head reported ready against one base, then held against a new one, then recorded by
+    dk:comment-reviewer between two polls (the stub's record_at): ready on prints again once the hold clears, and
+    only once while it stays ready."""
+    name = "until merged: a head held after its ready line prints ready on again once its hold clears"
+    fix = fill(dict(polls=[remarks("after", base="second")] * 2 + [remarks("after")] * 4 + [pr(state="MERGED")],
+                    checks=GREEN, checkout="remarks", args=["--until", "merged"],
+                    record_at=[4, "<main>", "remarks-after"]))
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=60)
+    ready, held = f"#1 ready on {SHAS['after'][:7]}", "2 comment lines no comment reviewer has read"
+    result = check(name, proc, out, err, 0, [ready, held, "#1 merged:"], None)
+    if result.startswith("ok") and not (out.count(ready) == 2 and out.index(ready) < out.index(held) < out.rindex(ready)):
+        result = f"FAIL {name}: want ready on, the hold, then ready on once more\n     stdout {out.strip()!r}"
+    return result
+
+
 OUTGROWN = [pr(threads=[thread(inline(7), resolved=True, total=101)])]
 # name: (polls before the restart or the state file in place of a first run, polls after it, exit code, lines stdout
 # must hold, text stdout must not hold)
@@ -609,7 +635,8 @@ def checkout(root, name, workflow=None):
 def remarks_checkout(root):
     """acme/ledger with commits `main`, `plain` (code alone) and `commented` (a comment line and code), each on main,
     then `second` (a second comment line) on `commented` and `after` (code alone) on `second`; HEAD on `commented`,
-    and a worktree `remarks-after` on `after`; and gh's hosts.yml for the logins `acme`, the repo's owner, and `other`."""
+    and a worktree `remarks-after` on `after`, with an uncommitted edit and an untracked file; and gh's hosts.yml for
+    the logins `acme`, the repo's owner, and `other`."""
     path = os.path.join(root, "remarks")
     checkout(root, "remarks")
 
@@ -632,7 +659,12 @@ def remarks_checkout(root):
     commit("commented", WARM + "def warm(cache):\n    cache.fill()\n")
     commit("second", WARM + SECOND + "def warm(cache):\n    cache.fill()\n")
     commit("after", WARM + SECOND + "def warm(cache):\n    cache.fill()\n    return cache\n")
-    git("worktree", "add", "-q", "--detach", os.path.join(root, "remarks-after"), SHAS["after"])
+    after = os.path.join(root, "remarks-after")
+    git("worktree", "add", "-q", "--detach", after, SHAS["after"])
+    with open(os.path.join(after, "app", "cache.py"), "a") as f:  # work the record marks and no commit holds
+        f.write("VALUE = 1\n")
+    with open(os.path.join(after, "app", "extra.py"), "w") as f:
+        f.write("VALUE = 2\n")
     git("checkout", "-q", "--detach", SHAS["commented"])
     for login in ("acme", "other"):
         os.makedirs(f"{root}/gh/{login}")
@@ -654,7 +686,8 @@ def main():
         checkout(root, "no-ci", "- **No CI**: `main` runs no CI, so checks never register.")
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
-            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root)]
+            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
+                     pool.submit(ready_again_after_hold, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             results = [job.result() for job in jobs]
     for line in results:

@@ -10,7 +10,7 @@ You review the comments a change adds, with a fresh context. Your output is a re
 
 ## Scope
 
-A comment is in scope when it sits on a line the diff adds: a `+` line of the diff command you were handed, or any line of an untracked file it names. That covers line and block comments, docstrings, and commented-out code, in every language. Context lines and the rest of each file are evidence for judging; a comment there stays out of the report, however wrong it is.
+A comment is in scope when it sits on a line the diff adds: a `+` line of a diff command the prompt hands you (`Diff:`, and `Uncommitted:` when it has one), or any line of an untracked file it names. That covers line and block comments, docstrings, and commented-out code, in every language. Context lines and the rest of each file are evidence for judging; a comment there stays out of the report, however wrong it is.
 
 ## Policy
 

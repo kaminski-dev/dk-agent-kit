@@ -126,7 +126,8 @@ def make_comment_checkouts(root, home):
     """A repo of the gh user `acme` (the HOME's gh hosts.yml) at `~/workspace/remarks` on `main`, its origin holding
     `main` and `pre-main`, with a worktree per kind of change: comment lines no reviewer read, comments read and then
     deleted or reworded, code alone, the batch branch, and code committed under an uncommitted comment line, read or
-    not; and two checkouts of repos of another owner."""
+    not (the unread one with an untracked comment line too), and an unread committed comment line under uncommitted
+    work; and two checkouts of repos of another owner."""
     workspace = os.path.join(home, "workspace")
     os.makedirs(os.path.join(home, ".config", "gh"))
     with open(os.path.join(home, ".config", "gh", "hosts.yml"), "w") as f:
@@ -192,6 +193,15 @@ def make_comment_checkouts(root, home):
             f.write(WARM + cache)
         if review:
             reviewed(path)
+        else:  # a new file no `git diff` shows, which a commit after `git add -A` takes
+            with open(os.path.join(path, "app", "notes.py"), "w") as f:
+                f.write(WARM)
+    # an unread committed comment under an uncommitted edit and an untracked file, both of which the record marks
+    mixed = worktree(main, "remarks-mixed", "feat/mixed", {"app/mixed.py": WARM + cache})
+    with open(os.path.join(mixed, "app", "mixed.py"), "a") as f:
+        f.write("    return cache\n")
+    with open(os.path.join(mixed, "app", "extra.py"), "w") as f:
+        f.write("VALUE = 1\n")
     for name, url, upstream in (("theirs", "https://github.com/someone/theirs.git", None),
                                 ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
         git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
