@@ -28,7 +28,7 @@ List what the diff changes and take the matching rows; each row touched is owed 
 
 A change no row covers (docs, CI, tooling) owes what the Evidence section of the repo's `workflow.md` asks. Done when every changed area has its proof named.
 
-**Tier.** Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base directory>` the one this skill's header names and `<base>` the branch's base, both written out literally; its line starts with the tier. In the `small` tier the proof is a regression test seen red, then green, placed as the Bug fix row says, or for a visible change one screenshot at 390 × 844 (step 5) that shows it, served by the frontend alone: no rest of the stack (steps 2 and 3) and no control run (step 4) outside the Bug fix row's no-seam case, and the red run is the before. In the `small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, and one caught mutation: no stack and no control run. The `standard` and `risky` tiers owe the rows above in full. When the line ends with `old rows: <path>`, the change owes the Migration row or the Read rule over stored rows row, or both.
+**Tier.** Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base directory>` the one this skill's header names and `<base>` the branch's base, both written out literally; its line starts with the tier. In the `small` tier the proof is a regression test seen red, then green, placed as the Bug fix row says, or for a visible change one screenshot at 390 × 844 (step 5) that shows it, served by the frontend alone: no rest of the stack (steps 2 and 3) and no control run (step 4) outside the Bug fix row's no-seam case, and the red run is the before. In the `small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, and one caught mutation: no stack and no control run. The `standard` and `risky` tiers owe the rows above in full. When the line carries `old rows: <path>`, the change owes the Migration row or the Read rule over stored rows row, or both. When it carries `timing: <test files>`, in any tier, those tests owe a **steady run**: `python3 -I <base directory>/../suite-score/suite-score steady <base> --test '<command>' --setup '<install>'`, with `<command>` the narrowest that runs them. They count as green once its last line is `steady: 20 of 20 runs green`; after `not steady: <test> …`, fix the cause and run it again. Its first and last lines go into `$RUN/evidence.md`.
 
 ## 2. Start the stack
 
@@ -36,7 +36,7 @@ A change no row covers (docs, CI, tooling) owes what the Evidence section of the
 - **Ports**: before starting a process, `lsof -iTCP:<port> -sTCP:LISTEN` shows the port free; a stale process from an earlier run answers with old code. Use the repo doc's way of moving to a free port.
 - **External services**: stub them or leave them absent, as the repo doc says per service. The stack never talks to a production service.
 - **Files**: logs, cookie jars, stub output and builds go in `$RUN`.
-- **Long runs**: a stack's first start, a drive of both sides, a stress or performance series and a mutation run name their `timeout` (`dk:issue-flow` step 4).
+- **Long runs**: a stack's first start, a drive of both sides, a stress or performance series, a steady run and a mutation run name their `timeout` (`dk:issue-flow` step 4).
 
 Note every process and port you start; step 7 removes them.
 

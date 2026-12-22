@@ -141,8 +141,16 @@ for what, pattern in (
      r"and one caught mutation"),
     ("the Bug fix row as the place that says where the test goes",
      r"regression test seen red, then green, placed as the Bug fix row says"),
-    ("the rows a line that ends with tier's old-rows flag owes (#251)",
-     r"line ends with `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
+    ("the rows a line with tier's old-rows flag owes (#251)",
+     r"line carries `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
+    # Three fix-ups steadied tests after review, and one test failed in 4 of 66 runs: one green run hides that (#280).
+    ("the steady run a line with tier's timing flag owes, in every tier",
+     r"carries `timing: <test files>`, in any tier[^\n]*`python3 -I <base directory>/\.\./suite-score/suite-score steady <base> "
+     r"--test '<command>' --setup '<install>'`"),
+    ("the narrowest command that runs the flagged tests", r"`<command>` the narrowest that runs them"),
+    ("the steady run's last line, before the tests count as green",
+     r"count as green once its last line is `steady: 20 of 20 runs green`"),
+    ("the steady run's lines in the evidence file", r"first and last lines go into `\$RUN/evidence\.md`"),
     ("the other tiers owing the table in full", r"`standard` and `risky` tiers owe[^\n]*in full"),
 ):
     if not re.search(pattern, tier):
