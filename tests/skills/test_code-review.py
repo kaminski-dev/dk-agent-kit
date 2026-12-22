@@ -74,7 +74,7 @@ if not re.search(r"new test file in an area whose suite `docs/agents/verify\.md`
 if not re.search(r"Comment wording is the Comments axis's", standards_brief):
     errors.append("agents/reviewer: the Standards brief must leave comment wording to the Comments axis (#172)")
 # The reviewer reads the standards sources and the comment policy itself, so the prompt stays short.
-# A repo names its standards file as it likes: a fixed name was a failed first read in 9 sessions (#281).
+# A repo names its standards file as it likes, so the agents look it up (#281).
 LOOKUP = (r"[Ll]ist the repo's root and the folders of the changed files[^\n]*standards file[^\n]*whatever its name"
           r"[^\n]*or the one `AGENTS\.md` names")
 if not re.search(LOOKUP + r"[^\n]*every doc it links or names", standards_brief):

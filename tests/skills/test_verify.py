@@ -64,7 +64,7 @@ for what, pattern in (
     # Every worktree starts bare, so tests that need an install end the command before anything is undone (#252).
     ("where that run's install comes from", r"`<install>` the fresh-worktree setup from `workflow\.md`"),
     ("the test named in the red run's output", r"seen red once the `caught` list names it"),
-    # Reviewers removed one check of a fix and its tests stayed green; the whole fix undone at once hides that (#279).
+    # Undoing the whole fix at once hides a part no test notices (#279).
     ("each part no test notices, which owes a test or the evidence's reason",
      r"undoes each part of a caught fix on its own: each `not caught: <file>:<lines>` \(exit 1\) owes a test[^|]*"
      r"or a line in the evidence that says why the part needs none"),
@@ -143,7 +143,7 @@ for what, pattern in (
      r"regression test seen red, then green, placed as the Bug fix row says"),
     ("the rows a line with tier's old-rows flag owes (#251)",
      r"line carries `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
-    # Three fix-ups steadied tests after review, and one test failed in 4 of 66 runs: one green run hides that (#280).
+    # One green run hides a test that fails now and then (#280).
     ("the steady run a line with tier's timing flag owes, in every tier",
      r"carries `timing: <test files>`, in any tier[^\n]*`python3 -I <base directory>/\.\./suite-score/suite-score steady <base> "
      r"--test '<command>' --setup '<install>'`"),
