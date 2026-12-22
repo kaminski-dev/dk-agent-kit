@@ -3,12 +3,14 @@
 
 `gh` and `docker` are stub scripts first on PATH: each answers from a canned
 file in the stub directory, or fails when there is none, so no case reaches
-GitHub or a Docker daemon. The checks read the hook's stdout, which Claude
+GitHub or a Docker daemon. HOME is a temporary one that holds what bootstrap.sh
+writes, so this machine's own setup reaches no case. The checks read the hook's stdout, which Claude
 Code adds to the session's context.
 """
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -454,6 +456,11 @@ def case_missing_alias_list_is_named(root):
     assert setup_line(out) == "dk-agent-kit setup behind, run its ./bootstrap.sh: zsh alias list", out
     _, out, _ = run(repo, stubs, env={"HOME": home, "SHELL": "/bin/bash"})
     assert out.startswith("no-aliases · main") and setup_line(out) is None, out
+    # with no zsh on PATH bootstrap.sh writes no list, so the line would never go away
+    os.unlink(os.path.join(stubs, "zsh"))
+    os.symlink(shutil.which("git"), os.path.join(stubs, "git"))
+    _, out, _ = run(repo, stubs, env={"HOME": home, "PATH": stubs})
+    assert out.startswith("no-aliases · main") and setup_line(out) is None, out
 
 
 def without(*path):
@@ -527,6 +534,68 @@ def case_setup_line_survives_a_full_baseline(root):
     _, out, _ = run(repo, stubs, env={"HOME": make_home(root, "packed", {}, aliases=False)})
     assert len(out.splitlines()) == 15 and setup_line(out), out
     assert OVERDUE in out and "monthly runs due" in out and "dk-pg #9: … 17 more" in out, out
+
+
+def case_plugin_outside_a_kit_checkout_skips_the_setup_line(root):
+    """A copy where Claude Code caches an installed plugin: no settings/ or bootstrap.sh three levels up."""
+    repo = make_repo(root, "cached")
+    scripts = os.path.join(root, "cache", "dk-agent-kit", "dk-guard", "004ec708e037", "scripts")
+    os.makedirs(scripts)
+    hook = shutil.copy(HOOK, scripts)
+    code, out, err = run(repo, make_stubs(root, "cached"), hook=hook,
+                         env={"HOME": make_home(root, "cached", {}, aliases=False)})
+    assert (code, out, err) == (0, "cached · main · primary checkout\nuncommitted: none\n", ""), (code, out, err)
+
+
+def case_settings_that_are_not_json_skip_the_setup_line(root):
+    repo = make_repo(root, "broken")
+    for n, settings in enumerate(('{"env": ', "")):
+        home = make_home(root, f"broken-{n}", settings, aliases=False)
+        code, out, err = run(repo, make_stubs(root, f"broken-{n}"), env={"HOME": home})
+        assert (code, out, err) == (0, "broken · main · primary checkout\nuncommitted: none\n", ""), (code, out, err)
+
+
+def case_setup_line_agrees_with_bootstrap(root):
+    """The line shows before a real `bootstrap.sh --apply` and is gone after it, private overlay included."""
+    repo = make_repo(root, "agreed")
+    overlay = {"env": {"BASH_MAX_TIMEOUT_MS": "3600000"}, "autoMode": {"environment": ["a client's line"]}}
+    for n, (settings, private) in enumerate((
+            (None, None),
+            ({"model": "opus", "permissions": {"allow": ["Bash(npm test)", "Bash(git push)"]}}, None),
+            ({**FRAGMENT, "attribution": None, "env": {"BASH_MAX_TIMEOUT_MS": "1"}}, overlay))):
+        home = make_home(root, f"agreed-{n}", settings, aliases=False)
+        if private:
+            with open(os.path.join(home, ".config", "dk-agent-kit", "private.json"), "w") as f:
+                json.dump(private, f)
+        stubs = make_stubs(root, f"agreed-{n}")
+        with open(os.path.join(stubs, "claude"), "w") as f:
+            f.write("#!/bin/sh\n[ \"$1\" = mcp ] && echo 'No MCP server named \"playwright\"' && exit 1\nexit 0\n")
+        os.chmod(os.path.join(stubs, "claude"), 0o755)
+        env = {"HOME": home}
+        _, out, _ = run(repo, stubs, env=env)
+        assert "zsh alias list" in (setup_line(out) or ""), (n, out)
+        done = subprocess.run([BOOTSTRAP, "--apply"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              env={"PATH": stubs + os.pathsep + os.environ["PATH"], **env})
+        assert done.returncode == 0, done
+        _, out, _ = run(repo, stubs, env=env)
+        assert out == "agreed · main · primary checkout\nuncommitted: none\n", (n, out)
+
+
+def case_setup_line_reads_the_paths_bootstrap_writes(root):
+    """CLAUDE_SETTINGS and DK_PRIVATE_SETTINGS move the files for bootstrap.sh, CLAUDE_CONFIG_DIR does not."""
+    repo = make_repo(root, "moved")
+    stubs = make_stubs(root, "moved")
+    behind, current = make_home(root, "moved-behind", without("attribution")), make_home(root, "moved-current")
+    moved = {"CLAUDE_SETTINGS": os.path.join(current, ".claude", "settings.json")}
+    _, out, _ = run(repo, stubs, env={"HOME": behind, **moved})
+    assert out.startswith("moved · main") and setup_line(out) is None, out
+    _, out, _ = run(repo, stubs, env={"HOME": behind, "CLAUDE_CONFIG_DIR": os.path.join(current, ".claude")})
+    assert (setup_line(out) or "").endswith(": attribution"), out
+    private = os.path.join(root, "moved-private.json")
+    with open(private, "w") as f:
+        json.dump({"attribution": {"pr": "Mine"}}, f)
+    _, out, _ = run(repo, stubs, env={"HOME": current, "DK_PRIVATE_SETTINGS": private})
+    assert (setup_line(out) or "").endswith(": attribution.pr"), out
 
 
 def case_unexpected_payload_is_silent(root):

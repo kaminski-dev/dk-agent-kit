@@ -14,7 +14,9 @@ reads with its `due` script), and the monthly runs more than 35 days old, or
 never recorded, in a repo that has what they read: dk:retro with dk set up
 (`docs/agents/workflow.md`) and sessions under the Claude config's `projects/`,
 dk:verify-doc-check with a `docs/agents/verify.md` (from the run record that
-`dk-runs` writes and prints). The list of changed files shrinks to keep the
+`dk-runs` writes and prints), and what `bootstrap.sh --apply` would still write on
+this machine: a zsh alias list that does not exist, or a key or entry of the
+settings fragment. The list of changed files shrinks to keep the
 whole baseline inside its 15 lines. Claude Code
 adds the output to the session's context. Outside a git repo it prints
 nothing. gh and docker are asked with a short timeout and left out when they
@@ -304,7 +306,7 @@ def setup_drift():
     that is not JSON too, which stops bootstrap.sh as well."""
     try:
         fragment_file = os.path.join(KIT, "settings", "user.fragment.json")
-        if not (os.path.isfile(os.path.join(KIT, "bootstrap.sh")) and os.path.isfile(fragment_file)):
+        if not os.path.isfile(fragment_file):
             return []
         config = os.path.join(os.path.expanduser("~"), ".config", "dk-agent-kit")
         settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude",
