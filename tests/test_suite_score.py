@@ -579,6 +579,8 @@ for what, command, args, why in (
      "run 2 of 20 ran no test: [INFO] No tests to run."),
     ("runs no unittest test, before Python 3.12", "[ $n != 2 ] || printf 'Ran 0 tests in 0.000s\\n\\nOK\\n'", (),
      "run 2 of 20 ran no test: Ran 0 tests in 0.000s"),
+    ("runs no Vitest test", "[ $n != 2 ] || printf '\\033[2m      Tests \\033[22m \\033[33m1 skipped\\033[39m (1)\\n'", (),
+     "run 2 of 20 ran no test: Tests  1 skipped (1)"),
 ):
     out, ran = counting(command, *args)
     check(f"a run that {what} is no result, ends the runs and exits 2", (out.returncode, ran) == (2, 2)
@@ -591,6 +593,8 @@ for what, empty, ran_one in (
     ("Gradle task", "> Task :a:test NO-SOURCE", "> Task :b:test"),
     ("Maven module", "[INFO] No tests to run.", "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0"),
     ("unittest call", "Ran 0 tests in 0.000s", "Ran 1 test in 0.000s"),
+    ("Vitest project", "      Tests  2 skipped (2)", "      Tests  \\033[32m1 passed\\033[39m | 1 skipped (2)"),
+    ("go package", "?   \\ta/b\\t[no test files]", " 3 pass"),
 ):
     out, ran = counting(f"printf '{empty}\\n{ran_one}\\n'", "--runs", "2")
     check(f"a {what} without a test beside one with tests is a run", out.returncode == 0, out.stdout + out.stderr)
