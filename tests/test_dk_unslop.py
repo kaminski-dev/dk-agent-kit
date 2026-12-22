@@ -156,6 +156,14 @@ expect("--lang de on an English text", "This is crucial.\n", [], "--lang", "de")
 expect("a German text around English code, quotes and links",
        "Der Import ist jetzt crucial.\n\n```\nthe code is for the test and it is not in the tree\n```\n"
        "> the words of the other person are not for us\n", [])
+# A text in two languages: a line in English, then one in Polish.
+POLISH = "**PL** Po zapisaniu przycisk \u201eAnuluj\u201d nie jest ju\u017c widoczny, a lista si\u0119 od\u015bwie\u017ca.\n"
+expect("an English text with Polish lines: the English rules leave those out",
+       "The button \u201cCancel\u201d is gone after you save.\n\n" + POLISH, ["t.md:1: rule 19: \u201cCancel\u201d"])
+expect("a Polish text: the English rules leave it out, the others read it",
+       POLISH + "Lista \u2014 bez zmian.\n", ["t.md:2: rule 13: Lista \u2014 bez"])
+expect("an English line that quotes Polish", "The page says \u201eNie ma jeszcze zdj\u0119\u0107\u201d when there is no image.\n",
+       ["t.md:1: rule 19: \u201eNie ma jeszcze zdj\u0119\u0107\u201d"])
 expect("an English text that names a German word", "The label \"und\" is crucial for the page.\n",
        ["t.md:1: rule 7: crucial"])
 

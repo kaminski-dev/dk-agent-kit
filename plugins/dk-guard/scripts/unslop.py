@@ -15,7 +15,8 @@ file, such as a PR template, whose lines are skipped where the text holds them a
 counts as the template's line.
 
 A rule marked `en` is applied to an English text only. A text is taken for German when it holds more of German's common
-words than of English's, what is skipped left out; --lang overrides that for every file of the call.
+words than of English's, what is skipped left out. In an English text those rules leave out each line that holds more of
+Polish's common words than of English's. --lang overrides both for every file of the call.
 
 Exit 0 with no hit of a deny-level rule, 1 with one, 2 on a usage error or a file that cannot be read as UTF-8 (the
 other files are still reported).
@@ -145,6 +146,11 @@ ENGLISH = frozenset("""a and are as at be been but by can did does for from has 
     our should so than that the their then there these they this to was we were when which will with would you
     your""".split())
 
+# `do`, `to` and `a` are English words too.
+POLISH = frozenset("""ale aby ani bez by\u0142 by\u0142a by\u0142o b\u0119dzie co czy dla gdy go ich ju\u017c jak jako jest jej jego jeszcze kt\u00f3ra kt\u00f3re
+    kt\u00f3ry lub ma mo\u017cna na nad nie od oraz po pod przed przez przy si\u0119 s\u0105 tak te\u017c tego tej ten tylko tym w we z za ze
+    \u017ce""".split())
+
 # What is skipped, tried from left to right, so the one that opens first wins: a fence inside a comment opens nothing.
 SKIPPED = (
     r"^(?P<block>[ \t]*(?:" + MARKER + r")*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[\s\S]*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)"
@@ -202,8 +208,13 @@ def readable(text, skip_lines=()):
 
 def language(text):
     """de when a text holds more of German's common words than of English's, else en."""
+    return "de" if holds_more(text, GERMAN) else "en"
+
+
+def holds_more(text, common):
+    """Whether a text holds more of these common words than of English's."""
     found = re.findall(r"[^\W\d_]+", text.lower())
-    return "de" if sum(w in GERMAN for w in found) > sum(w in ENGLISH for w in found) else "en"
+    return sum(w in common for w in found) > sum(w in ENGLISH for w in found)
 
 
 def lint(text, skip_lines=(), lang=None):
@@ -211,13 +222,15 @@ def lint(text, skip_lines=(), lang=None):
     LANGUAGES; without it the text's common words decide."""
     text = text.replace("\r\n", "\n")
     shown, text = text, readable(text, skip_lines)
+    english = text if lang else "\n".join(blank(x) if holds_more(x, POLISH) else x for x in text.split("\n"))
     lang = lang or language(text)
     unquoted = re.sub(QUOTED, lambda m: blank(m[0], "\0"), text)
     found = []
     for rule in RULES:
         if rule.languages not in ("all", lang):
             continue
-        for m in re.finditer(rule.find, text if rule.in_quotes else unquoted, re.M | re.I):
+        source = english if rule.languages == "en" else text if rule.in_quotes else unquoted
+        for m in re.finditer(rule.find, source, re.M | re.I):
             start, end = m.span(m.lastgroup or 0)
             hit = Hit(text.count("\n", 0, start) + 1, rule.number, rule.level,
                       phrase_at(shown, start, end, rule.context))
