@@ -66,7 +66,7 @@ def passes_in_place(outgoing, path, edit, template):
         return False
     after = before.replace(edit["old_string"], edit["new_string"], -1 if edit.get("replace_all") else 1)
     found = outgoing.check([outgoing.Text("", after, False, lambda: before.splitlines() + template())])
-    return after != before and not (found and found[0] == "deny")
+    return not (found and found[0] == "deny")
 
 
 def main():

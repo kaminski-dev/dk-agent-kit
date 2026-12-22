@@ -68,6 +68,9 @@ def case_an_edit_is_judged_on_the_text_it_puts_in(home):
                   "text put into the draft (reply.md), line 3: rule 33 ")
     assert_passes(run(home, "Edit", {**edit, "new_string": "The table holds."}))
     assert_passes(run(home, "Edit", {**edit, "old_string": "stopped", "new_string": "ended"}))
+    whole = {"file_path": path, "old_string": "It ran — then stopped.\n\nThe chart holds."}
+    assert_passes(run(home, "Edit", {**whole, "new_string": "It ran — then stopped.\n\nThe table holds."}))
+    assert_denied(run(home, "Edit", {"file_path": draft(home, "new.md"), "old_string": "", "new_string": SLOP}))
 
 
 def case_an_edit_inside_a_fenced_block_of_the_draft_passes(home):
@@ -118,6 +121,7 @@ def case_the_variable_moves_the_root(home):
         assert_passes(write(home, draft(home), env=env))
         assert_passes(write(home, moved + "-old/reply.md", env=env))
     assert_denied(write(home, draft(home), env={"DK_DRAFTS_DIR": ""}))
+    assert_passes(write(home, os.path.join(home, "notes.md"), env={"DK_DRAFTS_DIR": ""}))
     assert_denied(write(home, draft(home), env={"DK_DRAFTS_DIR": "/"}))
 
 
@@ -140,6 +144,12 @@ def case_the_template_lines_of_another_owners_checkout_pass(home):
     assert_denied(write(home, draft(home), "## Before → after\n\nTwo calls → one.\n", **at), "line 3: rule 33 ")
     path = put(draft(home), "Body.\n")
     edit = {"file_path": path, "old_string": "Body.", "new_string": "## Before → after"}
+    assert_passes(run(home, "Edit", edit, **at))
+    both = run(home, "Edit", {**edit, "new_string": "## Before → after\n\nTwo calls → one."}, **at)
+    assert_denied(both, "line 3: rule 33 ")
+    assert "line 1" not in both[1]["hookSpecificOutput"]["permissionDecisionReason"], both
+    put(path, "```\nstep two\n```\nBody.\n")
+    edit = {"file_path": path, "old_string": "step two\n```\nBody.", "new_string": "a → b\n```\n## Before → after"}
     assert_passes(run(home, "Edit", edit, **at))
     subprocess.run([*git, "remote", "set-url", "origin", "https://github.com/acme/shelf.git"], check=True)
     assert_denied(write(home, draft(home), "## Before → after\n", **at), "rule 33 ")
