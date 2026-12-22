@@ -452,7 +452,7 @@ class Watcher:
         self.required: set[str] | None = None
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
-        self.comments_read: set[str] = set()  # heads the comment check passed, or cannot judge
+        self.comments_read: set[str] = set()  # `head:base` pairs the comment check passed, or cannot judge
 
     def load(self) -> Json | None:
         try:
@@ -541,11 +541,12 @@ class Watcher:
         added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
         at PR open exempts both), on a machine without the command, for a head or base this checkout does not hold,
         and on any failure of the check: an error of its own never holds a PR."""
-        if head in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
+        compared = f"{head}:{base_oid or base}"
+        if compared in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
             return None
         rows, fixed, root = self.comment_rows(base_oid, base, head)
         if not rows:
-            self.comments_read.add(head)
+            self.comments_read.add(compared)
             return None
         shown = "; ".join(f"{m.group(1)}:{m.group(2)} `{m.group(3)[:80]}`" for m in rows[:SHOWN_LINES])
         more = f"; and {len(rows) - SHOWN_LINES} more" if len(rows) > SHOWN_LINES else ""
@@ -797,7 +798,9 @@ class Watcher:
                 self.emit(f"blocked:{head}:{' '.join(unresolved)}", blocked_line)
             elif not unread_lines and merge_state not in (None, "UNKNOWN", "BEHIND", "DIRTY"):
                 if held := self.unreviewed(pr, base_oid, base, head):  # checked each poll, so a record ends it
-                    self.emit(f"comments:{head}", held)
+                    # keyed by its text, which names the fixed point and not the base's tip: a base that moves
+                    # past the branch prints nothing new, and a retarget does
+                    self.emit(f"comments:{held}", held)
                 else:
                     self.reported.add(checks_key)
                     self.emit(ready_key, ready_line)
