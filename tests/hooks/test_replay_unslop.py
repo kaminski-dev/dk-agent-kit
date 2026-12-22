@@ -282,8 +282,10 @@ p.bash(f"git commit -m '{DASH}'; git commit -m 'Two.'").bash("git commit -m 'A l
 past = replay(p)[1].partition("# One past command")[2]
 check("the past command is one the guard lets through and that sends one text, where there is one",
       "longer than" in past and "Generated" not in past and "of its own" in past and "Two." not in past, past)
-past = replay(Projects().call("mcp__t3-code__pull_request_create", title="T", body=SIGNED))[1].partition("# One past command")[2]
-check("a channel whose every call is denied today still has its past command", "The guard today: deny" in past, past)
+p = Projects().call("mcp__t3-code__pull_request_create", title="T", body=SIGNED)
+p.call("mcp__t3-code__pull_request_create", title="T", body=f"A longer body.\n\n{SIGNED}")
+past = replay(p)[1].partition("# One past command")[2]
+check("a channel whose every call is denied today has the shortest one", "The guard today: deny" in past and "longer" not in past, past)
 
 rows = replay(Projects().bash("git commit -m 'It stops - then it waits.'"))[0]
 check("a rule with patterns of two levels has a row for each, and its hint denies nothing",

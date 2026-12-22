@@ -162,6 +162,7 @@ expect("an English text with Polish lines: the English rules leave those out",
        "The button \u201cCancel\u201d is gone after you save.\n\n" + POLISH, ["t.md:1: rule 19: \u201cCancel\u201d"])
 expect("a Polish text: the English rules leave it out, the others read it",
        POLISH + "Lista \u2014 bez zmian.\n", ["t.md:2: rule 13: Lista \u2014 bez"])
+expect("--lang en on the same Polish line: read like any other", POLISH, ["t.md:1: rule 19: \u201eAnuluj\u201d"], "--lang", "en")
 expect("an English line that quotes Polish", "The page says \u201eNie ma jeszcze zdj\u0119\u0107\u201d when there is no image.\n",
        ["t.md:1: rule 19: \u201eNie ma jeszcze zdj\u0119\u0107\u201d"])
 expect("an English text that names a German word", "The label \"und\" is crucial for the page.\n",
