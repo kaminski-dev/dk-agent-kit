@@ -225,6 +225,9 @@ for what, pattern in (
     ("no human review requesting changes", r"[Nn]o human review requests changes"),
     ("a branch up to date and mergeable", r"up to date[^.;]*mergeable"),
     ("pr-wait --until ready for the mechanical part", r"`[^`]*pr-wait[^`]*--until ready`[^.]*mechanical"),
+    # #263: comments pushed during review get the comment review the check at PR open asks of the first commits.
+    ("a comment review of every comment line the head adds", r"every comment line the head adds[^.;]*`dk:comment-reviewer`"),
+    ("the comment review as part of pr-wait's mechanical part", r"mechanical part, the comment review included"),
     ("exactly one verdict ending the handoff", r"handoff[^.]*ends with exactly one"),
     ("the Ready to merge verdict", r"\*\*Ready to merge\*\*"),
     ("the Waiting for required approval verdict", r"\*\*Waiting for required approval\*\*"),

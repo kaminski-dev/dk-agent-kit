@@ -462,7 +462,8 @@ URL = "https://github.com/acme/ledger/pull/1"
 check("pr-wait's query: a PR with nothing said on it", got == {"data": {
     "viewer": {"login": "agent"},
     "repository": {"pullRequest": {
-        "url": URL, "state": "OPEN", "headRefOid": TIP, "baseRefName": "pre-main", "mergeStateStatus": "UNKNOWN",
+        "url": URL, "state": "OPEN", "headRefOid": TIP, "headRefName": "fix/353-history-order", "baseRefName": "pre-main",
+        "mergeStateStatus": "UNKNOWN",
         "author": {"login": "agent"}, "baseRef": {"target": {"oid": BASE_OID}},
         "comments": EMPTY, "reviews": EMPTY, "reviewThreads": EMPTY}}}}, got)
 store_pr(1, mergeStateStatus="BLOCKED", comments=[{"author": "owner", "body": "Please rename it."}],

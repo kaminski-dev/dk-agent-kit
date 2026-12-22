@@ -99,7 +99,9 @@ CHECKS = [
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
     Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
-    Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait"]),
+    # It runs dk-comment-review for the comment lines that hold ready (#263).
+    Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait", HOOKS + "comment-review.py",
+                                    BIN + "dk-comment-review"]),
     Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
