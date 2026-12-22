@@ -34,7 +34,19 @@ COMMIT = "git commit"
 GH = {("pr", "create"): "gh pr create", ("pr", "new"): "gh pr create", ("pr", "edit"): "gh pr edit",
       ("issue", "create"): "gh issue create", ("issue", "new"): "gh issue create", ("issue", "edit"): "gh issue edit",
       ("issue", "comment"): "gh issue comment", ("pr", "comment"): "gh pr comment", ("pr", "review"): "gh pr review"}
-SENDERS = r"(?:[^\s;&|()<>'\"]*/)?(?:git|gh)"
+COMMENT_EDIT, API = "dk-comment-edit", "gh api"
+HOST = [(re.compile(r"^mcp__.+__(?:" + names + r")$"), name) for names, name in [
+    ("pull_request_create|create_pull_request", "host: create a PR"),
+    ("pull_request_update|update_pull_request", "host: update a PR"),
+    ("create_issue|issue_write", "host: create an issue"),
+    ("comment_on_issue|add_issue_comment", "host: comment on an issue"),
+    ("pull_request_respond|add_reply_to_pull_request_comment", "host: answer a PR review"),
+    ("pull_request_review|pull_request_review_write|add_comment_to_pending_review", "host: review a PR")]]
+SENDERS = r"(?:[^\s;&|()<>'\"]*/)?(?:git|gh|dk-comment-edit)"
+API_FIELD = re.compile(r"(?:-[fF]|--(?:raw-)?field=)(.+)", re.S)
+BODY_ENDPOINT = re.compile(r"/(?:comments|replies|reviews|issues|pulls)(?:/\d+)?/?$")  # its JSON input holds a body
+BODY_VARIABLE = re.compile(r"\bbody:\s*\$(\w+)")  # in a GraphQL mutation, and one given in the document itself
+BODY_INLINE = re.compile(r'\bbody:\s*("(?:\\.|[^"\\])*")', re.S)
 EXPANSION = re.compile(r"\$(?:\(\)|\w+|\{\w+\})")
 ERROR = re.compile(r'"is_error":\s*true')
 HOME = re.compile(r"/(?:home|Users)/[^/]+|/root(?=/|$)")
@@ -93,13 +105,43 @@ def channel(words):
     """The channel a command's words send text on, or None."""
     if os.path.basename(words[0]) == "git":
         return COMMIT if guard.git_subcommand(words, None)[0][:1] == ["commit"] else None
+    if {"-h", "--help"} & set(words):
+        return None
+    if os.path.basename(words[0]) == COMMENT_EDIT:
+        return COMMENT_EDIT if len(words) > 2 else None
     args = guard.gh_args(words) or []
-    return None if {"-h", "--help"} & set(args) else GH.get(tuple(args[:2]))
+    if args[:1] == ["api"]:
+        return None if guard.api_reads(args[1:]) else API
+    return GH.get(tuple(args[:2]))
+
+
+def given_bodies(data):
+    """The `body` of a host tool's input or a REST call's JSON, and that of each line comment in it."""
+    comments = data.get("comments")
+    return [part["body"] for part in (data, *(comments if isinstance(comments, list) else []))
+            if isinstance(part, dict) and isinstance(part.get("body"), str)]
 
 
 def readable(text):
     text = text and text.rstrip("\n")
     return text if not text or EXPANSION.sub("", text).strip() else None
+
+
+def api_options(args):
+    """(the endpoint, [(key, value, whether gh reads a value of `@<file>`)], the --input file or None) of a `gh api`."""
+    endpoint, fields, given, it = None, [], None, iter(args)
+    for w in it:
+        attached = API_FIELD.fullmatch(w)
+        if attached or w in guard.API_SHORT_FIELDS or w in ("--field", "--raw-field"):
+            key, _, value = (attached[1] if attached else next(it, "")).partition("=")
+            fields.append((key, value, w.startswith(("-F", "--field"))))
+        elif w == "--input" or w.startswith("--input="):
+            given = w.partition("=")[2] or next(it, "")
+        elif w in ("-X", "--method") or w in guard.API_VALUE_OPTIONS:
+            next(it, "")
+        elif endpoint is None and not w.startswith("-"):
+            endpoint = w
+    return endpoint or "", fields, given
 
 
 class BashCall:
@@ -145,8 +187,47 @@ class BashCall:
         """The body a gh command's words after its subcommand give: "" for none, None for one that cannot be read."""
         bodies, files = guard.body_options(args)
         if files:
-            return self.stdin(seg) if files[-1][0] == "-" else self.read(files[-1][0], seg)
+            return self.file_or_stdin(files[-1][0], seg)
         return bodies[-1] if bodies else ""
+
+    def file_or_stdin(self, name, seg):
+        return self.stdin(seg) if name == "-" else self.read(name, seg)
+
+    def api_bodies(self, args, seg):
+        """The bodies a `gh api` write gives: in a field, in its JSON input, or in a GraphQL mutation."""
+        endpoint, fields, given = api_options(args)
+        fields = [(key, self.file_or_stdin(value[1:], seg) if typed and value.startswith("@") else value)
+                  for key, value, typed in fields]
+        query = "\n".join(value or "" for key, value in fields if key == "query")
+        names = {"body", *BODY_VARIABLE.findall(query)}
+        bodies = [value for key, value in fields if key in names or key.endswith("[body]")]
+        for inline in BODY_INLINE.findall(query):
+            try:
+                bodies.append(json.loads(inline, strict=False))
+            except ValueError:
+                bodies.append(None)
+        if given is not None:
+            try:
+                data = json.loads(self.file_or_stdin(given, seg) or "")
+            except ValueError:
+                return bodies + [None] * bool(BODY_ENDPOINT.search(endpoint))
+            data = data if isinstance(data, dict) else {}
+            bodies += given_bodies(data)
+            if isinstance(data.get("variables"), dict):
+                names = {"body", *BODY_VARIABLE.findall(str(data.get("query")))}
+                bodies += [v for k, v in data["variables"].items() if k in names and isinstance(v, str)]
+        return bodies
+
+    def sent(self, name, args, seg):
+        """The texts a command other than `git commit` sends, from its words after the program."""
+        if name == COMMENT_EDIT:
+            return [self.read(args[1], seg)]
+        if name == API:
+            return self.api_bodies(guard.gh_args(["gh", *args])[1:], seg)
+        args = guard.gh_args(["gh", *args])[2:]
+        if name == "gh pr review":  # -a and -r, --approve and --request-changes, take no value there
+            args = [w for w in args if w not in ("-a", "-r")]
+        return [self.body(args, seg)]
 
     def texts(self, segs, commits):
         for seg in segs:
@@ -163,10 +244,8 @@ class BashCall:
                 given = any(guard.commit_message_options(guard.git_subcommand(words, None)[0][1:]))
                 yield name, readable(commit.message) if given else ""
             elif name:
-                args = guard.gh_args(guard.command_words(filled)[1])[2:]
-                if name == "gh pr review":  # -a and -r, --approve and --request-changes, take no value there
-                    args = [w for w in args if w not in ("-a", "-r")]
-                yield name, readable(self.body(args, seg))
+                for text in self.sent(name, guard.command_words(filled)[1][1:], seg):
+                    yield name, readable(text)
             self.files.follow(seg, words, self.walk, self.when)
 
 
@@ -175,8 +254,9 @@ def bash_texts(cmd, cwd, files, when):
     segs = guard.split(cmd)
     if segs is None:
         for _, words in guard.segments(guard.strip_heredocs(cmd), SENDERS):
-            if words and channel(words):
-                yield channel(words), None
+            name = channel(words) if words else None
+            if name and (name != API or "body" in " ".join(words)):
+                yield name, None
         return
     guard.read_body_file = lambda path: files.read(path, when) or ""  # commit_messages reads a -F file with it
     yield from BashCall(cwd, files, when).texts(segs, guard.commit_messages(segs, cwd))
@@ -225,6 +305,8 @@ def session_texts(paths):
         texts = []
         if name == "Bash" and isinstance(given.get("command"), str):
             texts = list(bash_texts(given["command"], cwd, files, when))
+        elif sends := next((c for pattern, c in HOST if pattern.match(name)), None):
+            texts = [(sends, text.rstrip("\n")) for text in given_bodies(given) or [""]]
         elif name in ("Write", "Edit") and not failed and isinstance(given.get("file_path"), str):
             if name == "Edit":
                 files.edit(given["file_path"], given, when)

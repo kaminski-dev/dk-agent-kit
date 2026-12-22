@@ -153,6 +153,51 @@ os.utime(F, (4000000000, 4000000000))
 file_case("a file on disk changed after the call is not what it sent", Projects(), None)
 os.remove(F)
 
+# dk-comment-edit, and the gh api calls that write a body.
+EDIT, API = "dk-comment-edit", "gh api"
+got = Projects().bash(f"cat > {F} <<'EOF'\nA text\nEOF").bash(f"dk-comment-edit 123 {F}").texts()
+check("dk-comment-edit reads its file", got == [(EDIT, "A text")], got)
+bash_case("dk-comment-edit with a file no one wrote", f"~/kit/bin/dk-comment-edit 123 {F}", [(EDIT, None)])
+bash_case("dk-comment-edit the splitter cannot read", f"dk-comment-edit 123 {F}; echo 'x", [(EDIT, None)])
+bash_case("dk-comment-edit --help sends nothing", "dk-comment-edit --help", [])
+MUTATION = "mutation($s: ID!, $text: String!) { addComment(input: {subjectId: $s, body: $text}) { clientMutationId } }"
+for command, want in [
+    ("gh api repos/a/b/issues/5/comments -f body='A text' --jq .html_url", ["A text"]),
+    ("gh api -X PATCH repos/a/b/pulls/5 -F title=T --raw-field=body='A text'", ["A text"]),
+    (f"cat > {F} <<'EOF'\nA text\nEOF\ngh api repos/a/b/pulls -F title=T -F body=@{F}", ["A text"]),
+    ("gh api repos/a/b/pulls -F 'body=@-' <<'EOF'\nA text\nEOF", ["A text"]),
+    ("gh api repos/a/b/issues/5/comments -f body=@me", ["@me"]),
+    (f"gh api repos/a/b/pulls -F body=@{F}.none", [None]),
+    ("gh api repos/a/b/pulls/5/reviews --input - <<'EOF'\n"
+     '{"event": "COMMENT", "body": "One", "comments": [{"path": "a", "line": 1, "body": "Two"}]}\nEOF', ["One", "Two"]),
+    ("gh api repos/a/b/pulls/5/reviews --input none.json", [None]),
+    (f"gh api graphql -f query='{MUTATION}' -f s=1 -f text='A text'", ["A text"]),
+    ("gh api graphql -f query='mutation { addComment(input: {subjectId: \"1\", body: \"A \\\"text\\\"\"}) { x } }'",
+     ['A "text"']),
+]:
+    bash_case(command, command, [(API, text) for text in want])
+for command in ("gh api repos/a/b/issues/5/comments", "gh api -X PATCH repos/a/b/issues/5 -f state=closed",
+                "gh api -X POST repos/a/b/labels --input label.json", "gh api graphql -f query='{ viewer { login } }'",
+                "gh api -X GET search/issues -f q=x -f body=y"):
+    bash_case(f"writes no body: {command}", command, [])
+
+# The host's tools.
+for tool, given, want in [
+    ("mcp__t3-code__pull_request_create", {"title": "T", "body": "A text"}, ("host: create a PR", "A text")),
+    ("mcp__github__create_pull_request", {"title": "T", "body": "A text"}, ("host: create a PR", "A text")),
+    ("mcp__t3-code__pull_request_update", {"number": 5, "ready": True}, ("host: update a PR", "")),
+    ("mcp__t3-code__create_issue", {"title": "T", "body": "A text"}, ("host: create an issue", "A text")),
+    ("mcp__t3-code__comment_on_issue", {"body": "A text"}, ("host: comment on an issue", "A text")),
+    ("mcp__t3-code__pull_request_respond", {"body": "A text", "resolved": True}, ("host: answer a PR review", "A text")),
+]:
+    got = Projects().call(tool, **given).texts()
+    check(f"{tool} {given}", got == [want], got)
+got = Projects().call("mcp__t3-code__pull_request_review", verdict="comment", body="One",
+                      comments=[{"path": "a", "line": 1, "body": "Two"}]).texts()
+check("a review's body and its line comments", got == [("host: review a PR", "One"), ("host: review a PR", "Two")], got)
+got = Projects().call("mcp__t3-code__read_issue", key="5").call("mcp__t3-code__send_to_user", message="x").texts()
+check("a tool that sends nothing to others", got == [], got)
+
 # The transcripts.
 p = Projects().bash("git commit -m Before", day="2026-11-30").bash("git commit -m First", day="2026-12-01")
 p.bash("git commit -m Last", day="2026-12-02").bash("git commit -m After", day="2026-12-03")
