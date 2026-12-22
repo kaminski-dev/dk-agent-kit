@@ -120,9 +120,9 @@ Search: on 2026-12-22, every Bash call in the transcripts of 2026-11-21 to 2026-
 
 A hit is one of the six that puts a new trailer into a commit on such a repo.
 
-### An unslop check on `gh pr review` and on four kinds of host tool (#272)
+### An unslop check on `gh pr review`, on four kinds of host tool and on two shapes of `gh api` (#272)
 
-#274 lints the texts a call sends to other people and denies one that breaks a `deny` rule of `dk-unslop`. It covers the channels where a past text was hit. These five had none:
+#274 lints the texts a call sends to other people and denies one that breaks a `deny` rule of `dk-unslop`. It covers the channels where a past text was hit. These five had none, and neither had two shapes of a channel it covers:
 
 | Channel | Example | Calls | Texts read | With a denying hit |
 |---|---|---|---|---|
@@ -131,6 +131,8 @@ A hit is one of the six that puts a new trailer into a commit on such a repo.
 | A host tool that files an issue | `mcp__t3-code__create_issue` | 5 | 5 | 0 |
 | A host tool that answers a review thread | `mcp__t3-code__pull_request_respond` | 28 | 28 | 0 |
 | A host tool that reviews a PR | `mcp__t3-code__pull_request_review` | 0 | 0 | 0 |
+| `gh api` with the body in a file | `gh api repos/o/r/issues/5/comments --input body.json` | 1 | 0 | 0 |
+| `gh api graphql` with the body in a variable of another name | `-f text='…'` for `body: $text` | 43 | 23 | 0 |
 
 The GitHub MCP server's tools for the same work were not called at all. Three of the five filed issues hold a hit of rule 26 (`surface`), which is a hint and denies nothing.
 

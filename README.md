@@ -214,22 +214,22 @@ with a past text that a `deny` rule hits.
 |---|---|
 | The body of `gh pr create`, `gh pr edit`, `gh issue create`, `gh issue edit`, `gh issue comment` and `gh pr comment`, and of `gh pr new` and `gh issue new` | `gh pr review` |
 | The message of `git commit`, also one in the todo of a rebase | |
-| The file `dk-comment-edit` posts, and a `body` field of a `gh api` write | |
+| The file `dk-comment-edit` posts, and a `body` field of a `gh api` write | A `gh api --input` file, and a GraphQL variable not named `body` |
 | The MCP tools that create a PR (`pull_request_create`, `create_pull_request`) or comment on an issue (`comment_on_issue`, `add_issue_comment`) | The MCP tools that update a PR, file an issue, answer a review thread or review a PR |
 
 [The record of unhit shapes](.out-of-scope/unhit-guard-shapes.md) has the
 search behind the parked ones. Titles are not linted. The guard reads a body
 from `--body`, a here-doc or a file, and a text it cannot read passes: a missing
 file, a substitution other than `cat` of a here-doc, a pipe, a reused commit
-message, or a file that an earlier command of the call may have changed. On a
-repo of another owner, the lines of its PR template and issue forms pass as they
-are. The check fails open, unlike most of the guard: a crash, a file that is
+message, a commit message in a variable set from a here-doc, or a file that an
+earlier command of the call may have changed. On a repo of another owner,
+the lines of its PR template and issue forms pass as they are. The check fails open, unlike most of the guard: a crash, a file that is
 no UTF-8 or 5 seconds without an answer let the call through. The code is in
 `scripts/outgoing-text.py`, whose `check()` the hook on drafts calls too.
 
 **A draft you send by hand** passes no tool on its way out, so it is linted when
 it is written (#276). For a repo of another owner, `dk:issue-flow` writes each
-comment, PR body and issue to `~/workspace/drafts/<owner>-<repo>/`, named for the
+comment, PR body, issue, mail and chat message to `~/workspace/drafts/<owner>-<repo>/`, named for the
 repo the draft is meant for. The folder is outside every checkout, so
 `git status` there stays clean. `DK_DRAFTS_DIR`, set in the environment (`env` in
 `settings.json`), names another root than `~/workspace/drafts`; the skill and the
