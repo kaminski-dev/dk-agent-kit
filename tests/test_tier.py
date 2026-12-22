@@ -307,6 +307,24 @@ loader.exec_module(imported)
 wrong = [p for p in TESTS if not imported.is_test_file(p)] + [p for p in CODE if imported.is_test_file(p)]
 check("another script imports the same definition", not wrong, wrong)
 
+# The Maven and Gradle layout, and the test names of the JVM languages (#277).
+JAVA_TESTS = ("src/test/java/shop/FooTest.java", "core/src/test/java/shop/Fakes.java", "src/test/resources/orders.json",
+              "it/shop/FooTest.java", "it/shop/FooTests.java", "it/shop/FooIT.java", "app/FooTest.kt", "app/FooSuiteTests.scala")
+JAVA_CODE = ("src/main/java/shop/Foo.java", "src/main/java/shop/Contest.java", "src/main/java/shop/Audit.java",
+             "src/main/java/shop/TestClock.java", "src/main/java/test/Foo.java", "test/java/shop/Foo.java",
+             "mysrc/test/Foo.java", "src/testing/Foo.java", "web/FooTest.ts", "src/main/resources/FooTest.xml")
+d = repo()
+write(d, "src/main/java/shop/Foo.java", 2)
+write(d, "src/test/java/shop/FooTest.java", 3)
+commit(d)
+code, out, err = tier(d, "base")
+check("a Maven change: src/test/ is tests, src/main/ is code", out.endswith("; tests +3 in 1 new files, code +2"), out + err)
+wrong = ([p for p in JAVA_TESTS if not imported.is_test_file(p)] + [p for p in JAVA_CODE if imported.is_test_file(p)])
+check("each JVM test name counts, and none that only looks like one", not wrong, wrong)
+code, out, err = tier(d, "--help")
+for word in ("`src/test/`", "`Test`", "`Tests`", "`IT`"):
+    check(f"--help documents the test-file definition: {word}", word in out + err, out + err)
+
 # dk-guard installs without dk, so it holds copies of the section's reading and of the default base: each gives what
 # tier gives (#251).
 guard_spec = importlib.util.spec_from_file_location("guard_bash", GUARD)

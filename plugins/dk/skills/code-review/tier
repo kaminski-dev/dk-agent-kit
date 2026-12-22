@@ -22,6 +22,8 @@ split only informs: the tier comes from all changed lines. A change that touches
 
 A test file is one whose name ends in `_test` before its extension, starts with `test_`, has `.test.` or `.spec.`
 before the extension, or ends in `.snap`, or one in a `tests`, `__tests__`, `e2e` or `testdata` directory at any depth.
+So is one in a `test` directory directly under a `src` directory (`src/test/`, as Maven and Gradle lay it out), and a
+`.java`, `.kt` or `.scala` file whose name ends in `Test`, `Tests` or `IT`.
 Another script imports this definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names
 the loader:
 
@@ -41,7 +43,7 @@ import sys
 SMALL_LINES, SMALL_FILES, STANDARD_LINES = 60, 3, 500
 WORKFLOW = "docs/agents/workflow.md"
 TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$"
-                       r"|\.(test|spec)\.[^/.]+$|\.snap$")
+                       r"|\.(test|spec)\.[^/.]+$|\.snap$|(^|/)src/test/|(Tests?|IT)\.(java|kt|scala)$")
 
 
 def is_test_file(path):
