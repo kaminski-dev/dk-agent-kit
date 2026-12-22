@@ -380,6 +380,9 @@ for what, pattern in (
     ("no agent marker on comments", r"no agent marker"),
     ("no attribution lines in commits", r"commit[^.;]*no `Co-Authored-By`"),
     ("each draft shown to the maintainer before it is posted", r"draft[^.]*maintainer[^.]*their word"),
+    ("a draft that offers only what the maintainer said they will do", r"draft offers only what the maintainer said"),
+    ("a draft that states only what the session ran or read", r"draft[^.]*states only what this session ran or read"),
+    ("anything else going beside the draft as a question", r"anything else[^.]*beside the draft as a question to the maintainer"),
     ("an exit 2 read as not own", r"exit 2[^.]*`not own`"),
 ):
     if not re.search(pattern, owner, re.S):
