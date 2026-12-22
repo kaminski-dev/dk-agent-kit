@@ -114,6 +114,7 @@ CHECKS = [
     Check("tests/test_dk_comment_review.py", [HOOKS + "comment-review.py", BIN + "dk-comment-review"]),
     # It compares the command's test-file definition with tier's.
     Check("tests/test_dk_testlint.py", [BIN + "dk-testlint", SKILLS + "code-review/tier", "README.md"]),
+    Check("tests/test_dk_unslop.py", [HOOKS + "unslop.py", BIN + "dk-unslop"]),
     Check("tests/test_tla_toolchain.sh", [SKILLS + "ordering-check/tla-toolchain"]),
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
                                             SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
