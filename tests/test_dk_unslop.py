@@ -43,18 +43,20 @@ CASES = {
     3: ("hint", "Fine.\nIt takes the lock first, ensuring a safe write.\n", 2, "ensuring a safe",
         "By ensuring the order, it stays fast. Six files change, including two tests. Ensuring that is your job.\n"),
     7: ("deny", "Fine.\nThis is a crucial fix.\n", 2, "crucial",
-        "The page prints in landscape mode. The name has an underscore. See docs/pivotal.md and foster-care.\n"),
+        "The page prints in landscape mode. The poster hangs in landscape (A3). Landscape photos fill two columns. The name has an underscore. See docs/pivotal.md and foster-care.\n"),
     8: ("hint", "Fine.\nThe table serves as\na cache.\n", 2, "serves as",
-        "The proxy serves assets. The new features a user sees are listed.\n"),
+        "The proxy serves assets. The soup is served as a starter. The new features a user sees are listed.\n"),
     9: ("deny", "It is not just a cache,\nbut a queue.\n", 1, "not just a cache, but",
         "It is not just a cache. But it is fast.\n\n- not just this\n- but that\n"),
     13: ("deny", "Fix the reader\n\nIt reads the file \u2014 then stops.\n", 3, "file \u2014 then",
-         "- a well-known item\n- pages 4-7, 9 - 3 = 6\n\n---\n\n| a | b |\n|---|---|\n| - | run --all |\n\n- - nested\n"),
+         "- a well-known item\n- pages 4-7, 9 - 3 = 6, 2\u20133.5 kg, [11\u201319], Q2\u2013Q4, Tue\u2013Thu, `v1`\u2013`v6`\n"
+         "- 07:15 \u2013 09:45, May 1987 \u2013 Jul 1994\n| \u2014 | a | \u2013 |\n|\u2014|\u2014|\n\n\n---\n\n| a | b |\n|---|---|\n| - | run --all |\n\n- - nested\n"),
     16: ("hint", "Fine.\n\n- **Performance:** Performance improved.\n", 3, "**Performance:** Performance",
-         "- **Before:** the guard allows it.\n- **Speed.** Speed drops at 80 files.\n"),
+         "- **Before:** the guard allows it.\n- **Cover:** ![cover, front](a.png)\n- **Speed.** Speed drops at 80 files.\n"),
     17: ("hint", "Fine.\n\n## Key Features of the Guard\n", 3, "## Key Features of the Guard",
-         "# Set up the guard\n\n## Step 2: Build it\n\n## GitHub API\n\n### 3. Read the Postgres log\n\nKey Features\n"),
-    18: ("deny", "Fine.\n\n## \U0001f680 Release\n", 3, "\U0001f680", "\u2713 done, \u2717 failed, \u00a9 2026, 5 \u2265 4\n"),
+         "## Merge Danger\n\n## Agent Brief\n\n## User Stories\n\n# Set up the guard\n\n## Step 2: Build it\n\n## GitHub API\n\n### 3. Read the Postgres log\n\nKey Features\n"),
+    18: ("deny", "Fine.\n\n## \U0001f680 Release\n", 3, "\U0001f680", "\u2713 done, \u2717 failed, \u00a9 2026, 5 \u2265 4\n"
+         "Mia waves \U0001f44b at the crowd, \U0001f335 is a cactus, and the door has \u274c on it.\n| 4 \u00d7 \U0001f335 | 12 |\n"),
     19: ("deny", "It prints \u201cno such file\u201d here.\n", 1, "\u201cno such file\u201d",
          "It prints \"no such file\" and 5\u2032 here. It's fine.\n"),
     20: ("deny", "Done.\n\nLet me know if it fails.\n", 3, "Let me know if",
@@ -62,10 +64,11 @@ CASES = {
     22: ("hint", "> Is it slow?\n\nGreat question! It is.\n", 3, "Great question",
          "Good point releases ship weekly.\n\nIt was a good catch.\n\nYou are right-aligned here.\n"),
     23: ("deny", "It is important to note that it\nstops. Sort in order\nto merge.\n", 1, "It is important to note that",
-         "It is important to note the port. The rows come in order, to the end.\n"),
+         "It is important to note the port. The rows come in order, to the end.\n\nThe cards go from a heap in order to each player.\n"),
     26: ("hint", "Fine.\nThis is the harness.\n", 2, "harness", "It is vectorized, wedged and resurfaced.\n"),
     31: ("deny", "It will leverage the cache.\n", 1, "will leverage",
-         "CPU utilization is 80%. The module gives more leverage.\n"),
+         "CPU utilization is 80%. The module gives more leverage. Leverage is low.\n\nLeverage: none.\n\n"
+         "# Leverage of the cache\n\nLeverage comes from the seam.\n"),
     33: ("deny", "Fine.\nThe issue \u2192 worktree step.\n", 2, "issue \u2192 worktree",
          "It holds when a >= b and b <= c. Call ptr->next.\n"),
 }
@@ -78,32 +81,53 @@ for rule, (level, broken, line, phrase, close) in CASES.items():
     expect(f"rule {rule}: a text that looks close", close, [])
 
 for text, phrase in {
-    "Pages 4\u20137.": "4\u20137.",
-    "It stops - then it waits.": "stops - then",
+    "It stops \u2013 then it waits.": "stops \u2013 then",
+    "It stops\u2013then it waits.": "stops\u2013then",
+    "It ran 3 times \u2013 Then it stopped.": "times \u2013 Then",
+    "| a | done \u2014 | b |": "done \u2014 |",
     "It stops -- then it waits.": "stops -- then",
     "It stops--then it waits.": "stops--then",
-    "It stops -\nthen it waits.": "stops -",
 }.items():
     expect(f"rule 13: {text!r}", text, [f"t.md:1: rule 13: {phrase}"])
+for text, phrase in {"It stops - then it waits.": "stops - then", "It stops -\nthen it waits.": "stops -"}.items():
+    expect(f"rule 13: a spaced hyphen is a hint: {text!r}", text, [f"hint t.md:1: rule 13: {phrase}"])
+expect("rule 13: a minus before a number", "The score is (base - 12 points, base + 3 points).\n", [])
+QUOTED = "The sign says {0}Closed \u2014 back at noon{1} and {0}\u2705 Paid{1}."
+for opening, closing in ('""', "\u201e\u201c", "\u201e\u201d", "\u201c\u201d"):
+    code, lines = lint(QUOTED.format(opening, closing))
+    check(f"rules 13 and 18: text quoted in {opening}{closing} is someone's words or a program's",
+          not any("rule 13" in x or "rule 18" in x for x in lines), lines)
+expect("rule 13: inch marks and a lone quote are no quotation", "A 5\" pipe \u2014 not a 6\" one.\nSay \"no \u2014 yes.\n",
+       ["t.md:1: rule 13: pipe \u2014 not", "t.md:2: rule 13: \"no \u2014 yes."])
 
 for rule, text, phrases in [
     (3, "It retries, thereby highlighting\nthe gap.", ["thereby highlighting the gap"]),
     (16, "**Error handling**: It handles errors.", ["**Error handling**: It handles"]),
-    (17, "# Merge Danger", ["# Merge Danger"]),
+    (17, "# Release Notes", ["# Release Notes"]),
     (22, "You're absolutely right, it stops.", ["You're absolutely right"]),
     (22, "Absolutely! It stops.", ["Absolutely"]),
-    (7, "Additionally, we delve into a vibrant landscape.", ["Additionally", "delve", "vibrant", "landscape"]),
+    (7, "Additionally, we delve into a vibrant landscape.", ["Additionally", "delve", "vibrant landscape"]),
+    (7, "The evolving landscape of tools.", ["evolving landscape"]),
+    (7, "The landscape of tools.", ["landscape of"]),
     (7, "It enhances, fosters and showcases the testament.", ["enhances", "fosters", "showcases", "testament"]),
     (7, "This underscores the need for a pivotal step.", ["underscores the", "pivotal"]),
     (8, "It stands as a wall, boasts speed and features a cache.", ["stands as", "boasts", "features a"]),
     (9, "It isn't only fast but also small.", ["isn't only fast but"]),
-    (18, "Ship it \u2705 \u26a0\ufe0f \U0001f389\U0001f389", ["\u2705", "\u26a0\ufe0f", "\U0001f389\U0001f389"]),
+    (18, "Ship it \u2705 \u26a0\ufe0f \U0001f389\U0001f389", ["\u2705 \u26a0\ufe0f \U0001f389\U0001f389"]),
+    (18, "- \u2705 Done.", ["\u2705"]),
+    (18, "- [x] **\U0001f680 Fast** and light.", ["\U0001f680"]),
+    (18, "| a | \u2b50 or none | \u2b50 |", ["\u2b50", "\u2b50"]),
+    (18, "It ships today! \U0001f389", ["\U0001f389"]),
     (19, "It doesn\u2019t \u2018stop\u2019.", ["doesn\u2019t", "\u2018stop\u2019"]),
     (20, "I hope this helps! Feel free to ask.", ["I hope this helps", "Feel free to ask"]),
     (23, "In order to stop, due to the fact that it runs.", ["In order to", "due to the fact that"]),
     (23, "It's worth noting that it stops.", ["It's worth noting that"]),
     (26, "Primitives, a north star and a flywheel.", ["Primitives", "north star", "flywheel"]),
     (31, "It utilizes X by leveraging Y.", ["utilizes", "leveraging"]),
+    (31, "Leverage caching here.", ["Leverage caching"]),
+    (31, "- Leverage caching here.", ["Leverage caching"]),
+    (31, "feat(api): leverage caching", ["leverage caching"]),
+    (31, "It is slow. Leverage caching here.", ["Leverage caching"]),
     (33, "a -> b => c \u21d2 d", ["a -> b", "b => c", "c \u21d2 d"]),
 ]:
     mark = "hint " if CASES[rule][0] == "hint" else ""
@@ -113,6 +137,11 @@ expect("two hits of one text come in its order", "It is crucial \u2014 yes.\n\nW
 expect("a hint beside a denying hit: exit 1", "The harness is crucial.\n",
        ["hint t.md:1: rule 26: harness", "t.md:1: rule 7: crucial"])
 expect("the phrase the guard requires", "Found while working on #3.\n\nNot folded in: same surface: another\npackage.\n", [])
+for text in ("- Not folded in: same surface: another package.", "  2. not folded in: Same surface: another package."):
+    expect(f"the phrase in a list item: {text!r}", f"Filed:\n\n{text}\n", [])
+expect("the phrase inside a sentence, or a second surface beside it",
+       "It was not folded in: same surface.\n\n- Not folded in: same surface: another surface.\n",
+       ["hint t.md:1: rule 26: surface", "hint t.md:3: rule 26: surface"])
 
 # The language.
 GERMAN = ("Der Fehler ist behoben \u2014 die Seite l\u00e4dt wieder. \U0001f389\n\n"
@@ -127,6 +156,15 @@ expect("--lang de on an English text", "This is crucial.\n", [], "--lang", "de")
 expect("a German text around English code, quotes and links",
        "Der Import ist jetzt crucial.\n\n```\nthe code is for the test and it is not in the tree\n```\n"
        "> the words of the other person are not for us\n", [])
+# A text in two languages: a line in English, then one in Polish.
+POLISH = "**PL** Po zapisaniu przycisk \u201eAnuluj\u201d nie jest ju\u017c widoczny, a lista si\u0119 od\u015bwie\u017ca.\n"
+expect("an English text with Polish lines: the English rules leave those out",
+       "The button \u201cCancel\u201d is gone after you save.\n\n" + POLISH, ["t.md:1: rule 19: \u201cCancel\u201d"])
+expect("a Polish text: the English rules leave it out, the others read it",
+       POLISH + "Lista \u2014 bez zmian.\n", ["t.md:2: rule 13: Lista \u2014 bez"])
+expect("--lang en on the same Polish line: read like any other", POLISH, ["t.md:1: rule 19: \u201eAnuluj\u201d"], "--lang", "en")
+expect("an English line that quotes Polish", "The page says \u201eNie ma jeszcze zdj\u0119\u0107\u201d when there is no image.\n",
+       ["t.md:1: rule 19: \u201eNie ma jeszcze zdj\u0119\u0107\u201d"])
 expect("an English text that names a German word", "The label \"und\" is crucial for the page.\n",
        ["t.md:1: rule 7: crucial"])
 
@@ -195,9 +233,9 @@ expect("a CRLF text", "Fine.\r\n\r\nOne \u2014 two.\r\n", ["t.md:3: rule 13: One
 
 # --help documents each rule with its level.
 code, lines, err = run("--help")
-listed = {int(m[1]): m[2] for m in (re.match(r" +(\d+)  (deny|hint) ", line) for line in lines) if m}
-check("--help lists each rule that has a case here, at its level",
-      code == 0 and listed == {rule: case[0] for rule, case in CASES.items()}, (code, listed, err))
+listed = [(int(m[1]), m[2]) for m in (re.match(r" +(\d+)  (deny|hint) ", line) for line in lines) if m]
+check("--help lists each rule that has a case here, at its level, and rule 13's spaced hyphen as a hint", code == 0
+      and sorted(listed) == sorted([(13, "hint"), *((rule, case[0]) for rule, case in CASES.items())]), (code, listed, err))
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

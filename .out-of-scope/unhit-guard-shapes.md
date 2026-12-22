@@ -114,3 +114,19 @@ Search: on 2026-12-22, every Bash call in the transcripts of 2026-11-21 to 2026-
 - **`git cherry-pick`** takes no message, so it can only carry over the trailer of the commit it picks. The 8 runs picked commits made in the window's own sessions, where the rule reads the `git commit` that gives the trailer. After one of them, on 2026-12-10, the call's next commit strips an `Assisted-by:` line from the message.
 
 A hit is one of the four that puts a new trailer into a commit on such a repo.
+
+### An unslop check on `gh pr review` and on four kinds of host tool (#272)
+
+#274 lints the texts a call sends to other people and denies one that breaks a `deny` rule of `dk-unslop`. It covers the channels where a past text was hit. These five had none:
+
+| Channel | Example | Calls | Texts read | With a denying hit |
+|---|---|---|---|---|
+| `gh pr review` | `gh pr review 12 --comment --body "…"` | 0 | 0 | 0 |
+| A host tool that updates a PR | `mcp__t3-code__pull_request_update` with a `body` | 6 | 5 | 0 |
+| A host tool that files an issue | `mcp__t3-code__create_issue` | 5 | 5 | 0 |
+| A host tool that answers a review thread | `mcp__t3-code__pull_request_respond` | 28 | 28 | 0 |
+| A host tool that reviews a PR | `mcp__t3-code__pull_request_review` | 0 | 0 | 0 |
+
+The GitHub MCP server's tools for the same work were not called at all. Three of the five filed issues hold a hit of rule 26 (`surface`), which is a hint and denies nothing.
+
+Search: on 2026-12-22, `tests/hooks/extract_texts.py 2026-11-22 2026-12-21 <calls.jsonl>` over the 3,542 transcripts of that window, which gave 5,184 calls that send a text, then `tests/hooks/replay_history.py --unslop <calls.jsonl> <samples.md>` with the levels of #272. A hit is a call on one of these channels whose text `dk-unslop check` exits 1 on.

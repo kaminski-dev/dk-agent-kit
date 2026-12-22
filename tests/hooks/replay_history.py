@@ -6,11 +6,19 @@ Usage: replay_history.py <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "
        replay_history.py --agent <agent_calls.jsonl>   (lines of {"tool_input": {...}} from Agent tool_use blocks)
        replay_history.py --pr-open <pr_calls.jsonl>   (lines of {"tool_name": "Bash" or an MCP create tool,
                                                        "tool_input": {...}, "cwd": ..., "agent_type": ..., "pr": ...})
+       replay_history.py --unslop <calls.jsonl> <samples.md>   (the rows extract_texts.py writes)
 The first replays Bash commands through guard-bash's decide(); the second replays Agent calls through
 fork-guard and lists each denial's description with what the fork was handed; the third replays calls that open
 a PR, Bash ones through guard-bash and MCP ones through pr-attribution, and lists each one the PR-open comment check
 denies with the lines it names. That check reads each checkout's refs and record store today: a PR whose head
-has merged since adds nothing over its base, so it passes.
+has merged since adds nothing over its base, so it passes. The fourth lints the texts past calls sent with dk-unslop.
+--unslop prints two tables, which quote no text: per rule the hits and how many of them to read by hand (SAMPLES, 50
+unless set), and per channel the texts read, those not readable and those with a hit of a deny-level rule. A text sent
+again on the same channel counts as a repeat and is linted once. Rule 19 has a second row for the German texts, where
+the lint does not apply it. <samples.md> gets the hits to read, a random sample that is the same in every run over the
+same hits, and per channel with a denying hit one such call, with the guard's verdict on it today: the shortest that
+sends one text and that the guard lets through, where there is one. It holds customer text, so it is refused inside a
+git checkout.
 Extract the file from ~/.claude/projects transcripts; it stays out of this repo.
 Implicit pushes resolve against each checkout's branch today, not at the time.
 """
@@ -18,14 +26,15 @@ import collections
 import importlib.util
 import json
 import os
+import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts")
 
 
-def load(script):
-    spec = importlib.util.spec_from_file_location(
-        script.replace("-", "_"), os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", script + ".py"))
+def load(script, folder=SCRIPTS):
+    spec = importlib.util.spec_from_file_location(script.replace("-", "_"), os.path.join(folder, script + ".py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -65,17 +74,23 @@ def replay_agent(path):
         print(f"  deny  {description[:80]}  ({handed})")
 
 
+def verdict(guard, hook, row):
+    """(level, reason) for a call today: a Bash one from guard-bash, a host tool's from pr-attribution."""
+    cwd = row.get("cwd") or os.getcwd()
+    if row["tool_name"] == "Bash":
+        return guard.decide(row["tool_input"].get("command") or "", cwd,
+                            row["tool_input"].get("run_in_background") is True, row.get("agent_type"))
+    reason = hook.decide({"tool_name": row["tool_name"], "tool_input": row["tool_input"], "cwd": cwd})
+    return ("deny", reason) if reason else ("allow", "")
+
+
 def replay_pr_open(path):
     guard, hook = load("guard-bash"), load("pr-attribution")
     counts, denials = collections.Counter(), []
     for line in open(path):
         row = json.loads(line)
         cwd = row.get("cwd") or os.getcwd()
-        if row["tool_name"] == "Bash":
-            level, reason = guard.decide(row["tool_input"].get("command") or "", cwd,
-                                         row["tool_input"].get("run_in_background") is True, row.get("agent_type"))
-        else:
-            reason = hook.decide({"tool_name": row["tool_name"], "tool_input": row["tool_input"], "cwd": cwd}) or ""
+        reason = verdict(guard, hook, row)[1]
         denied = guard.COMMENT_DENIAL in reason
         counts[f"{'Bash' if row['tool_name'] == 'Bash' else 'MCP'} {'deny' if denied else 'pass'}"] += 1
         if denied:
@@ -86,10 +101,98 @@ def replay_pr_open(path):
         print(f"  deny  {pr}  {cwd}\n        {reason}")
 
 
+GERMAN_QUOTES = "19 (German)"
+
+
+def line_around(text, hit, width=300):
+    """The hit's line, cut to `width` characters around its phrase."""
+    line = text.replace("\r\n", "\n").split("\n")[hit.line - 1].strip()
+    start = max(0, line.find(hit.phrase.split()[0]) - width // 2)
+    return line[start:start + width]
+
+
+def table(head, rows):
+    return "\n".join("| " + " | ".join(map(str, row)) + " |" for row in (head, ["---"] * len(head), *rows))
+
+
+def replay_unslop(path, samples_path):
+    extract, lint = load("extract_texts", HERE), load("unslop")
+    try:
+        samples_path = extract.private_file(samples_path)
+    except extract.argparse.ArgumentTypeError as e:
+        sys.exit(f"replay_history.py: {e}")
+    channels = {name: collections.Counter() for name in extract.CHANNELS}
+    numbers = collections.Counter(rule.number for rule in lint.RULES)
+
+    def name_of(number, level):
+        """A rule's row; one with patterns of two levels has a row for each."""
+        return str(number) if numbers[number] == 1 else f"{number} ({level})"
+
+    levels = {name_of(rule.number, rule.level): rule.level for rule in lint.RULES}
+    hits = {name: [] for name in levels}  # rule: [(row, channel, text, hit)]
+    hits[GERMAN_QUOTES] = []
+    denied, seen = {}, set()  # channel: [(row, text, its denying hits)]
+    for line in open(path, encoding="utf-8"):
+        row = json.loads(line)
+        for channel, text in ((t["channel"], t["text"]) for t in row["texts"]):
+            count = channels[channel]
+            count["calls"] += 1
+            kind = "unreadable" if text is None else "none" if not text \
+                else "repeat" if (channel, text) in seen else "read"
+            count[kind] += 1
+            if kind != "read":
+                continue
+            seen.add((channel, text))
+            found = lint.lint(text)
+            for hit in found:
+                hits[name_of(hit.rule, hit.level)].append((row, channel, text, hit))
+            if lint.language(lint.readable(text)) == "de":
+                hits[GERMAN_QUOTES] += [(row, channel, text, hit) for hit in lint.lint(text, lang="en")
+                                        if hit.rule == 19]
+            if denying := [hit for hit in found if hit.level == "deny"]:
+                count["denied"] += 1
+                denied.setdefault(channel, []).append((row, text, denying))
+
+    size, rules, drawn = int(os.environ.get("SAMPLES", "50")), [], []
+    applied = any(rule.number == 19 and rule.languages == "all" for rule in lint.RULES)
+    levels[GERMAN_QUOTES] = levels["19"] if applied else "not applied"
+    for rule in sorted(hits, key=lambda r: (int(r.split()[0]), r)):
+        sample = random.Random(rule).sample(hits[rule], min(size, len(hits[rule])))
+        texts = {(channel, text) for _, channel, text, _ in hits[rule]}
+        rules.append((rule, levels[rule], len(hits[rule]), len(texts), len(sample), "", ""))
+        drawn.append((rule, sample))
+    print(table(("Rule", "Level", "Hits", "Texts", "Read by hand", "Wrong", "Level that follows"), rules), end="\n\n")
+    print(table(("Channel", "Texts sent", "Read", "Repeats", "Not readable", "None given", "With a denying hit"), [
+        (name, *(count[k] for k in ("calls", "read", "repeat", "unreadable", "none", "denied")))
+        for name, count in channels.items()]))
+
+    guard, hook = load("guard-bash"), load("pr-attribution")
+    with open(samples_path, "w", encoding="utf-8") as out:
+        for rule, sample in drawn:
+            print(f"## Rule {rule}: {len(sample)} of {len(hits[rule])} hits\n", file=out)
+            for n, (row, channel, text, hit) in enumerate(sample, 1):
+                print(f"{n}. `{hit.phrase}` ({channel}, {row['id']}, line {hit.line})\n"
+                      f"   {line_around(text, hit)}", file=out)
+            print(file=out)
+        print("# One past command per channel with a denying hit\n", file=out)
+        for channel, calls in denied.items():
+            calls.sort(key=lambda call: (len(call[0]["texts"]), len(json.dumps(call[0]["tool_input"]))))
+            judged = ((call, verdict(guard, hook, call[0])) for call in calls)
+            (row, text, denying), (level, reason) = next(
+                (x for x in judged if x[1][0] != "deny"), None) or (calls[0], verdict(guard, hook, calls[0][0]))
+            print(f"## {channel}\n\nCall {row['id']} of session {row['session']}, {row['ts']}, in {row['cwd']}\n"
+                  f"The guard today: {level} {reason}\nDenying hits: "
+                  + ", ".join(f"rule {hit.rule} `{hit.phrase}`" for hit in denying)
+                  + f"\n\n{row['tool_input'].get('command') or json.dumps(row['tool_input'], ensure_ascii=False)}\n"
+                  + f"\nIts text:\n\n{text}\n", file=out)
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--agent"]:
         replay_agent(sys.argv[2])
     elif sys.argv[1:2] == ["--pr-open"]:
         replay_pr_open(sys.argv[2])
+    elif sys.argv[1:2] == ["--unslop"] and len(sys.argv) == 4:
+        replay_unslop(sys.argv[2], sys.argv[3])
     else:
         replay_bash(sys.argv[1])
