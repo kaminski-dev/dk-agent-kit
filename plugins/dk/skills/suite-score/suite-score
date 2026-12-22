@@ -483,8 +483,8 @@ def each_part(scorer, base, change, changed, parts, green, whole_run):
                 same = version(tree, part.path) == version(change, part.path)  # another part stands in its way
                 outcome, failing, _ = (NO_MUTANT, [], 0) if same else scorer.undone(name, green)
         counts[outcome] += 1
-        print("; ".join([f"{outcome}: {part.name}", *([f"{len(failing)} failing, {failing[0].test}"] if failing else []),
-                         str(scorer.out / f"{name}.log")]), flush=True)
+        noticed = [f"{len(failing)} failing, {failing[0].test}"] if failing else []
+        print("; ".join([f"{outcome}: {part.name}", *noticed, str(scorer.out / f"{name}.log")]), flush=True)
     print("parts: " + ", ".join(f"{counts[outcome]} {outcome}" for outcome in OUTCOMES if counts[outcome]))
     return 1 if counts[NOT_CAUGHT] else 2 if counts[NO_RESULT] else 0
 
