@@ -32,7 +32,7 @@ round. Its last line is one of:
     steady: 20 of 20 runs green                         exit 0
     not steady: <test> red in <how many> of 20 runs     exit 1, a line for each such test, the one red most often last
     no result: <why>; <log>                             exit 2, and no further run: a run timed out, went red and named
-                                                        no test, did not build, or was answered from a cache
+                                                        no test, did not build, ran no test, or was answered from a cache
 
 go test and Gradle do not run an unchanged test again: give go test `-count=1`, and each Gradle test task `--rerun`. A
 cached run is found by their usual output, so leave Gradle's `--quiet` off. A test that a build's retry turns green is
@@ -510,9 +510,17 @@ def each_part(scorer, base, change, changed, parts, green, whole_run):
     return 1 if counts[NOT_CAUGHT] else 2 if counts[NO_RESULT] else 0
 
 
+TEST_TASK = r"(?:test|(?!compile|process)\w*Test)"  # Gradle's
 # A runner that answers from its cache did not run the test: go test's line for a package, Gradle's for a test task.
 CACHED = re.compile(r"^ok  \t(\S+)\t\(cached\)"
-                    r"|^> Task (:(?:[^:\s]+:)*(?:test|(?!compile|process)\w*Test)) (?:UP-TO-DATE|FROM-CACHE)$", re.M)
+                    r"|^> Task (:(?:[^:\s]+:)*" + TEST_TASK + ") (?:UP-TO-DATE|FROM-CACHE)$", re.M)
+
+
+# A green run in which no test ran, as with a name that matches none: go test, Gradle, Maven Surefire, Python's unittest.
+NO_TEST = re.compile(r"^(?:ok  \t.*\[no tests to run\]|\?   \t.*\[no test files\]|> Task :(?:[^:\s]+:)*" + TEST_TASK
+                     + r" NO-SOURCE|(?:\[INFO\] )?No tests to run\.|Ran 0 tests in .*)$", re.M)
+SOME_TEST = re.compile(r"^(?:ok  \t(?!.*\[no tests to run\]$)|> Task :(?:[^:\s]+:)*" + TEST_TASK
+                       + r"$|(?:\[\w+\] )?Tests run: [1-9]|Ran [1-9]\d* tests? in )", re.M)
 
 
 def without_result(run, log, which, timeout):
@@ -527,9 +535,12 @@ def without_result(run, log, which, timeout):
         return f"tests do not build in {which}: {', '.join(run.unbuilt)}"
     if run.code:
         return f"{which} went red and named no test"
-    if cached := CACHED.search(log.read_text(errors="replace")):
+    output = log.read_text(errors="replace")
+    if cached := CACHED.search(output):
         return (f"{which} did not run {cached.group(1) or cached.group(2)} again, its runner answered from a cache: "
                 "give go test -count=1, or each Gradle test task --rerun")
+    if (empty := NO_TEST.search(output)) and not SOME_TEST.search(output):
+        return f"{which} ran no test: {empty.group()}"
     return None
 
 
