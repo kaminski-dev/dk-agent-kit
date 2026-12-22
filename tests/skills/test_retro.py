@@ -35,4 +35,11 @@ for what, pattern in (("its prompt", r"`/dk:retro scheduled`"),
 if not re.search(r"^7\. Record the run.*`dk-runs record retro filed --ref <issue URL>`.*`dk-runs record retro reported`", text, re.M):
     errors.append("skills/retro: no last step records the run with dk-runs")
 
+# A request a repo's reviewers repeat becomes a proposed line for the maintainer's private notes on them (#281).
+if not re.search(r"^- \*\*Review notes\*\*:[^\n]*reviewers[^\n]*twice[^\n]*[Pp]ropose[^\n]*"
+                 r"`~/\.config/dk-agent-kit/review/<owner>/<repo>\.md`[^\n]*upstream", text, re.M):
+    errors.append("skills/retro: step 3 does not propose a line for the repo's review notes "
+                  "(~/.config/dk-agent-kit/review/<owner>/<repo>.md, the upstream's for a fork) when its reviewers asked "
+                  "for the same thing twice")
+
 lib.finish("dk:retro")
