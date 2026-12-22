@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Undoes the production part of a fix in a throwaway worktree and reports which tests go red.
+"""Undoes the production part of a fix in a throwaway worktree and reports which tests go red, or runs a change's tests
+many times and reports which are not steady.
 
     python3 -I suite-score branch <base> --test '<command>' [options]
+    python3 -I suite-score steady <base> --test '<command>' [--runs 20] [options]
     python3 -I suite-score propose <range>
     python3 -I suite-score corpus <fixes file> --test '<command>' [--ref <ref>] [options]
 
@@ -23,6 +25,19 @@ The lines are those of the changed file; a part that only removes lines has the 
 A part not caught makes the exit code 1; with none, a part with no result makes it 2. With more than 20 parts, each
 file is undone as one, and the output says so.
 
+steady undoes nothing: it runs the tests 20 times in one worktree that holds the current change, for a test that waits
+or uses threads. Its first line has the command, since a test can be steady alone and not in its class, or the other way
+round. Its last line is one of:
+
+    steady: 20 of 20 runs green                         exit 0
+    not steady: <test> red in <how many> of 20 runs     exit 1, a line for each such test, the one red most often last
+    no result: <why>; <log>                             exit 2, and no further run: a run timed out, went red and named
+                                                        no test, did not build, or was answered from a cache
+
+go test and Gradle do not run an unchanged test again: give go test `-count=1`, and each Gradle test task `--rerun`. A
+cached run is found by their usual output, so leave Gradle's `--quiet` off. A test that a build's retry turns green is
+red in that run.
+
 propose prints the commits of a git range, such as v1.0..origin/main, that touch both test and other files and name an
 issue (#12): a first list of fixes, newest first, merges left out.
 
@@ -42,9 +57,10 @@ gets one outcome, and the counts end the output:
 Options:
 
     --no-parts            branch only: undo the whole change and stop there
+    --runs <n>            steady only: how many times to run the tests (default 20)
     --max-hunks <n>       branch only: the most parts to undo one at a time before it goes by file (default 20)
-    --setup '<command>'   run before the tests in every worktree, e.g. the install; one that fails only with the fix
-                          undone counts as `does not build`
+    --setup '<command>'   run once before the tests in every worktree, e.g. the install; one that fails only with the
+                          fix undone counts as `does not build`
     --fail-line <regex>   for a runner this command does not know: a line it matches names a failing test, in the
                           group `test` or else the first group, and optionally its file, in the group `file`
     --timeout <seconds>   the bound of each run of the setup or the tests (default 1800)
@@ -55,11 +71,11 @@ the output of go test, Vitest, bun test, Python's unittest, Gradle (JUnit and Te
 modules, give the build `--continue` (Gradle) or `-fae` (Maven): it stops at the first red module otherwise. Turn off
 a build's own fail-fast and retry of failed tests too: the one hides tests that notice, the other runs tests twice.
 
-The tests run once at the ref, or with the whole change, before anything is undone. A test already red there notices
-nothing, so it never counts; a first run that is red and names no test, or has tests that do not build, ends the
-command with exit 2. A test can also go red by chance: a run in which a test fails is repeated in the same worktree, and
-only the tests red both times count. A test that skips when its database is missing passes with the fix undone, so
-set whatever makes it fail there.
+In branch and corpus the tests run once at the ref, or with the whole change, before anything is undone. A test already
+red there notices nothing, so it never counts; a first run that is red and names no test, or has tests that do not
+build, ends the command with exit 2. A test can also go red by chance: a run in which a test fails is repeated in the
+same worktree, and only the tests red both times count. A test that skips when its database is missing passes with the
+fix undone, so set whatever makes it fail there.
 
 Corpus undoes a fix by reverse-applying its patch, with a three-way merge, for the paths that are no tests. What a test
 file is, dk:code-review's `tier` defines. The checkout, its index and its branches are never touched: each run has a
@@ -495,8 +511,8 @@ def each_part(scorer, base, change, changed, parts, green, whole_run):
 
 
 # A runner that answers from its cache did not run the test: go test's line for a package, Gradle's for a test task.
-CACHED = re.compile(r"^ok  \t(\S+)\t\(cached\)|^> Task (:(?:[^:\s]+:)*(?:test|(?!compile|process)\w*Test)) (?:UP-TO-DATE|FROM-CACHE)$",
-                    re.M)
+CACHED = re.compile(r"^ok  \t(\S+)\t\(cached\)"
+                    r"|^> Task (:(?:[^:\s]+:)*(?:test|(?!compile|process)\w*Test)) (?:UP-TO-DATE|FROM-CACHE)$", re.M)
 
 
 def without_result(run, log, which, timeout):
@@ -513,7 +529,7 @@ def without_result(run, log, which, timeout):
         return f"{which} went red and named no test"
     if cached := CACHED.search(log.read_text(errors="replace")):
         return (f"{which} did not run {cached.group(1) or cached.group(2)} again, its runner answered from a cache: "
-                "add -count=1 (go test) or --rerun (Gradle, on each test task)")
+                "give go test -count=1, or each Gradle test task --rerun")
     return None
 
 
@@ -532,7 +548,7 @@ def steady(args, scorer, root):
                 return 2
             tests = sorted({failure.test for failure in run.failing})
             red.update(tests)
-            print(f"run {number}: " + (f"red, {', '.join(tests)}" if tests else "green") + f"; {run.seconds} s", flush=True)
+            print(f"run {number}: {'red, ' + ', '.join(tests) if tests else 'green'}; {run.seconds} s", flush=True)
     for test, count in sorted(red.items(), key=lambda item: item[1]):
         print(f"not steady: {test} red in {count} of {args.runs} runs")
     if not red:

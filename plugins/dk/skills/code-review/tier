@@ -17,8 +17,22 @@ migrations, and the code whose queries decide which stored rows a user sees.
 The one line printed starts with the tier and a colon, then says how much of the change is tests, e.g.
 `standard: 212 changed lines in 9 files, no risk path; tests +140 in 2 new files, code +51`: the lines added to test
 files, how many test files <base> does not have (a moved one included), and the lines added to every other file. The
-split only informs: the tier comes from all changed lines. A change that touches a stored-row path ends the line with
-`; old rows: <the first matching path>`: it owes dk:verify's proof on rows older than the change.
+split only informs: the tier comes from all changed lines. Up to two flags end the line, in this order:
+
+    ; old rows: <the first matching path>   the change touches a stored-row path, so it owes dk:verify's proof on rows
+                                            older than the change
+    ; timing: <test file>, <test file>      a line the change adds to these test files calls a wait or a thread
+                                            primitive, so their tests owe dk:verify's repeated run
+
+The timing calls are, per language and outside comments and strings:
+
+    all                     sleep, waitFor…, waitUntil… and eventually, by any of their spellings, and `.wait(`
+    Java, Kotlin, Scala     await…, latches, barriers, semaphores, threads, executors, futures but a completed one,
+                            Mockito's timeout(<ms>), Kotlin's delay, launch and async
+    Go                      timers and tickers, a `go` statement, a channel receive, .Wait(), errgroup's .Go(), Never
+                            and Consistently
+    JavaScript, TypeScript  timers, delay, workers, Testing Library's findBy…, Playwright's expect.poll and toPass
+    Python                  threading, multiprocessing, executors, futures, asyncio's tasks
 
 A test file is one whose name ends in `_test` before its extension, starts with `test_`, has `.test.` or `.spec.`
 before the extension, or ends in `.snap`, or one in a `tests`, `__tests__`, `e2e` or `testdata` directory at any depth.
@@ -44,6 +58,35 @@ SMALL_LINES, SMALL_FILES, STANDARD_LINES = 60, 3, 500
 WORKFLOW = "docs/agents/workflow.md"
 TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_test(\.[^/.]+)?$"
                        r"|\.(test|spec)\.[^/.]+$|\.snap$|(^|/)src/test/|(Tests?|IT)\.(java|kt|scala)$")
+
+# The calls that make a test depend on time or on another thread, by the file's extension.
+ANY_WAIT = (r"\b(?:[sS]leep|[wW]ait(?:For|Until)|wait_(?:for|until)|[eE]ventually)(?:[A-Z_0-9]\w*)?\s*\("
+            r"|\.[wW]ait\s*\(")
+JVM_WAIT = (r"\bawait\w*\s*\(|\bAwait\.(?:result|ready)\(|\beventually\s*\{|(?<![@\w])wait\s*\("
+            r"|\b(?:CountDownLatch|CyclicBarrier|Semaphore|Phaser|Exchanger)\s*\("
+            r"|\b(?:Thread|FutureTask|ThreadPoolExecutor|ForkJoinPool)\s*\("
+            r"|\bThread\.(?:ofVirtual|ofPlatform|startVirtualThread)\(|\bLockSupport\.park"
+            r"|\bnew(?:\w*ThreadPool|\w*ThreadExecutor|WorkStealingPool|\w*PerTaskExecutor)\("
+            r"|\b\w*[eE]xecutor\w*(?:\(\))?\.(?:submit|execute\w*|schedule\w*|invoke(?:All|Any))\("
+            r"|\bnew CompletableFuture\b|\.(?:supply|run)Async\(|\b\w*[fF]uture\w*\.(?:get|join)\("
+            r"|\.get\(\s*\w+\s*,\s*(?:TimeUnit\.)?(?:NANO|MICRO|MILLI)?SECONDS\s*\)"
+            r"|(?:\bMockito\.|(?<![@\w.]))timeout\(\s*\d")
+KOTLIN_SCALA = r"|\b(?:delay\s*\(|(?:launch|async|thread|Future)\s*[({])"
+GO_WAIT = (r"\btime\.(?:After|AfterFunc|NewTimer|NewTicker|Tick)\(|^\s*go\s+[\w.]+.*\(|\.Go\("
+           r"|\b(?:Never|Consistently)\w*\("
+           r"|(?:^|[=({,:;!]|\b(?:case|return|if|range))\s*<-\s*(?!chan\b)\w")
+JS_WAIT = (r"(?:(?<![\w.])|\b(?:window|global|globalThis)\.)set(?:Timeout|Interval|Immediate)\s*\(|\(\s*setTimeout\s*\)"
+           r"|(?<![\w.])delay\s*\(|\bnew Worker\(|"
+           r"\bfind(?:All)?By(?:Text|Role|LabelText|PlaceholderText|AltText|Title|TestId|DisplayValue)\("
+           r"|\bexpect\.poll\(|\.toPass\(")
+PY_WAIT = (r"\b(?:threading|multiprocessing)\.[A-Z]\w*\("
+           r"|\b(?:Thread|Barrier|ThreadPool|ThreadPoolExecutor|ProcessPoolExecutor)\s*\("
+           r"|\b\w*(?:executor|pool)\w*\.(?:submit|map)\(|\b\w*fut\w*\.result\(|\b\w*thread\w*\.join\("
+           r"|\b(?:as_completed|run_in_executor|to_thread|create_task|ensure_future|gather)\(")
+WAITS = {suffix: re.compile(f"{ANY_WAIT}|{more}") for suffixes, more in (
+    ("java", JVM_WAIT), ("kt kts scala", JVM_WAIT + KOTLIN_SCALA), ("go", GO_WAIT),
+    ("js jsx ts tsx mjs cjs mts cts", JS_WAIT), ("py", PY_WAIT)) for suffix in suffixes.split()}
+STRING = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`""")
 
 
 def is_test_file(path):
@@ -84,6 +127,10 @@ def first_match(paths, globs):
                  if fnmatch.fnmatchcase(path.lower(), glob.lower())), None)
 
 
+def untracked():
+    return [path for path in git("ls-files", "--others", "--exclude-standard", "-z").stdout.split("\0") if path]
+
+
 def changes(root, merge_base):
     """{path: (lines added, lines deleted)} for every path the change touches."""
     touched = {}
@@ -91,8 +138,7 @@ def changes(root, merge_base):
     for record in filter(None, numstat.split("\0")):
         added, deleted, path = record.split("\t", 2)
         touched[path] = (int(added) if added != "-" else 0, int(deleted) if deleted != "-" else 0)
-    untracked = git("ls-files", "--others", "--exclude-standard", "-z").stdout
-    for path in filter(None, untracked.split("\0")):
+    for path in untracked():
         data = (root / path).read_bytes() if (root / path).is_file() else b""
         lines = 0 if b"\0" in data else data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
         added, deleted = touched.get(path, (0, 0))
@@ -114,6 +160,28 @@ def tier(root, lines, paths, old_rows):
     if lines <= SMALL_LINES and len(paths) <= SMALL_FILES:
         return f"small: {size}, no risk path"
     return f"standard: {size}, no risk path"
+
+
+def waits(path, line):
+    """Whether the line of code calls a wait or a thread primitive of the file's language."""
+    calls = WAITS.get(path.rpartition(".")[2])
+    if not calls or line.lstrip().startswith("*"):  # a line of a block comment
+        return False
+    comment = r"#.*" if path.endswith(".py") else r"//.*|/\*.*"
+    return calls.search(re.sub(comment, "", STRING.sub('""', line))) is not None
+
+
+def timing_files(root, merge_base):
+    """The test files with such a call on a line the change adds. A moved file's lines are not added ones."""
+    options = ("diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "-U0")
+    names = git(*options, "--name-only", "-z", merge_base, "--").stdout.split("\0")[:-1]
+    patches = re.split(r"^diff --git .*\n", git(*options, merge_base, "--").stdout, flags=re.M)[1:]
+    added = {path: [line[1:] for line in patch.partition("\n@@ ")[2].split("\n") if line.startswith("+")]
+             for path, patch in zip(names, patches)}
+    for path in untracked():
+        if is_test_file(path) and (root / path).is_file():
+            added[path] = (root / path).read_text(errors="replace").split("\n")
+    return sorted(path for path in added if is_test_file(path) and any(waits(path, line) for line in added[path]))
 
 
 def test_split(touched, merge_base):
@@ -138,8 +206,10 @@ def main(argv):
     lines = sum(added + deleted for added, deleted in touched.values())
     paths = sorted(touched)
     old_rows = first_match(paths, section_globs(root, "Stored-row paths"))
+    timing = timing_files(root, merge_base)
     print("; ".join([tier(root, lines, paths, old_rows), test_split(touched, merge_base),
-                     *([f"old rows: {old_rows[0]}"] if old_rows else [])]))
+                     *([f"old rows: {old_rows[0]}"] if old_rows else []),
+                     *([f"timing: {', '.join(timing)}"] if timing else [])]))
     return 0
 
 

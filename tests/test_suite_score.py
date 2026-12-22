@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs dk:suite-score's `suite-score` command against fixture repos: each outcome of a corpus run, the JSON it writes,
-the corpus it proposes from history, branch mode's exit codes, the test runners it reads, and that the caller's
+the corpus it proposes from history, branch mode's exit codes, how steady tests are over many runs, the test runners it reads, and that the caller's
 checkout, index, branches and worktrees are as they were after every run, a killed one included.
 
 The fixture suites run under Python's own unittest, so no check needs a package; the Go one skips without `go`.
@@ -729,6 +729,13 @@ if shutil.which("go"):
                                   f"func TestClock(t *testing.T) {{ {call}; _ = time.Second }}\n"})
         out = score(app, "branch", "base", "--test", "go test -timeout 5s ./...")
         check(f"go test: {what}", out.returncode == 0 and f"    {failing}\n" in out.stdout, out.stdout + out.stderr)
+    # Its cache answers the second run, so 20 runs would be one (#280).
+    out = score(app, "steady", "main", "--runs", "3", "--test", "go test ./tax")
+    check("go test: a run answered from the cache is no run", out.returncode == 2
+          and "did not run example.com/app/tax again" in last(out), out.stdout + out.stderr)
+    out = score(app, "steady", "main", "--runs", "3", "--test", "go test -count=1 ./tax")
+    check("go test: -count=1 runs the tests each time",
+          (out.returncode, last(out)) == (0, "steady: 3 of 3 runs green"), out.stdout + out.stderr)
 else:
     print("SKIP go test: no go on PATH")
 
