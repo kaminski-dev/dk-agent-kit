@@ -283,6 +283,17 @@ check("a branch that changes nothing but tests exits 2", out.returncode == 2 and
       out.stdout + out.stderr)
 check("a base that does not resolve exits 2", branch(base="nowhere").returncode == 2)
 
+# The Maven and Gradle layout: the test and its resource stay, the code goes (#277).
+java = repo({"src/main/java/shop/Tax.java": "class Tax { int rate = 21; }\n"})
+commit(java, "Tax a German order at 19", {
+    "src/main/java/shop/Tax.java": "class Tax { int rate = 19; }\n",
+    "src/test/java/shop/TaxTest.java": "class TaxTest { }\n", "src/test/resources/rate.txt": "19\n"})
+out = score(java, "branch", "HEAD^", "--test",
+            "test -e src/test/java/shop/TaxTest.java || exit 0; grep -qf src/test/resources/rate.txt "
+            "src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
+check("the tests under src/test/ stay when the change under src/main/ is undone",
+      out.returncode == 0 and "\ncaught: 1 failing" in out.stdout, out.stdout + out.stderr)
+
 # A red that is no test noticing the change.
 restart()
 commit(shop, "Tax no British order", {**FREE, "tests/test_red.py": suite("Red", case("always", "self.fail()"))})

@@ -14,7 +14,9 @@ reads with its `due` script), and the monthly runs more than 35 days old, or
 never recorded, in a repo that has what they read: dk:retro with dk set up
 (`docs/agents/workflow.md`) and sessions under the Claude config's `projects/`,
 dk:verify-doc-check with a `docs/agents/verify.md` (from the run record that
-`dk-runs` writes and prints). The list of changed files shrinks to keep the
+`dk-runs` writes and prints), and what `bootstrap.sh --apply` would still write on
+this machine: a zsh alias list that does not exist, or a key or entry of the
+settings fragment. The list of changed files shrinks to keep the
 whole baseline inside its 15 lines. Claude Code
 adds the output to the session's context. Outside a git repo it prints
 nothing. gh and docker are asked with a short timeout and left out when they
@@ -22,7 +24,9 @@ fail; any other error prints nothing (fails open).
 """
 import json
 import os
+import pwd
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +48,9 @@ MAX_OVERDUE = 8
 REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 MONTHLY_DAYS = 35
 DAY = timedelta(days=1)
+MAX_MISSING = 3
+# The kit checkout when the plugin runs from one: scripts/, dk-guard/, plugins/, checkout.
+KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
 
 def timeout():
@@ -89,7 +96,7 @@ def baseline(cwd):
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
                  pool.submit(issue_labels, top, issue), pool.submit(databases, top, primary, issue),
                  pool.submit(overdue_checks, top), pool.submit(monthly_runs, top, primary)]
-        rest = [line for part in parts for line in part.result()]
+        rest = [line for part in parts for line in part.result()] + setup_drift()
     lines = changes(status, MAX_LINES - 1 - len(rest)) + rest
     # The head keeps its paths whole; titles, labels and file names are cut.
     return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines]
@@ -265,6 +272,67 @@ def monthly_runs(top, primary):
     except Exception:
         return []
     return [f"monthly runs due: {', '.join(due)}; dk-runs lists the last runs"] if due else []
+
+
+def merged(have, layer):
+    """bootstrap.sh's jq merge: objects key by key, arrays gain what they lack, the layer's scalars win."""
+    if isinstance(have, dict) and isinstance(layer, dict):
+        return {**have, **{key: merged(have.get(key), value) for key, value in layer.items()}}
+    if isinstance(have, list) and isinstance(layer, list):
+        return have + [entry for entry in layer if entry not in have]
+    return have if layer is None else layer
+
+
+def behind(have, target, layer, path=""):
+    """The keys and array entries of layer that have must change to match target, each as one item."""
+    if layer is None or have == target:
+        return []
+    if all(isinstance(node, dict) for node in (have, target, layer)):
+        return [item for key, value in layer.items()
+                for item in behind(have.get(key), target.get(key), value, f"{path}.{key}" if path else key)]
+    if all(isinstance(node, list) for node in (have, target, layer)):
+        return [f"{path} {entry}" for entry in layer if entry not in have]
+    return [path]
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def setup_drift():
+    """What `bootstrap.sh --apply` would still write for the kit: the zsh alias list and the settings fragment, at
+    the paths and by the merge bootstrap.sh uses. Nothing outside a kit checkout; fails open, on a settings file
+    that is not JSON too, which stops bootstrap.sh as well."""
+    try:
+        fragment_file = os.path.join(KIT, "settings", "user.fragment.json")
+        if not os.path.isfile(fragment_file):
+            return []
+        config = os.path.join(os.path.expanduser("~"), ".config", "dk-agent-kit")
+        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude",
+                                                                          "settings.json")
+        private_file = os.environ.get("DK_PRIVATE_SETTINGS") or os.path.join(config, "private.json")
+        settings = read_json(settings_file) if os.path.isfile(settings_file) else {}
+        fragment = read_json(fragment_file)
+        target = merged(settings, fragment)
+        if os.path.isfile(private_file):  # merged last, so its scalars win over the fragment's
+            target = merged(target, read_json(private_file))
+        shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
+        missing = []
+        # bootstrap.sh writes no alias list without a zsh on PATH.
+        if (os.path.basename(shell) == "zsh" and shutil.which("zsh")
+                and not os.path.exists(os.path.join(config, "zsh-aliases"))):
+            missing.append("zsh alias list")
+        missing += behind(settings, target, fragment)
+    except Exception:
+        return []
+    if not missing:
+        return []
+    lead = "dk-agent-kit setup behind, run its ./bootstrap.sh: "
+    more = f" and {len(missing) - MAX_MISSING} more" if len(missing) > MAX_MISSING else ""
+    shown = missing[:MAX_MISSING]
+    room = (MAX_CHARS - len(lead) - len(more)) // len(shown) - len(", ")  # so baseline() never cuts the count
+    return [lead + ", ".join(item if len(item) <= room else item[:room - 1] + "…" for item in shown) + more]
 
 
 def main():
