@@ -124,6 +124,9 @@ file_case("an Edit is applied", Projects().call("Write", file_path=F, content="a
           .call("Edit", file_path=F, old_string="b", new_string="d"), "c d c")
 file_case("a subagent's Write", Projects().call("Write", file_path=F, content="A text", file="-work/s1/subagents/a.jsonl"),
           "A text")
+got = Projects().call("Write", file_path=F, content="Old").bash(SEND) \
+    .call("Write", file_path=F, content="New", file="-work/s1/subagents/a.jsonl").texts()
+check("a subagent's Write after the call is not read", got == [("gh issue comment", "Old")], got)
 file_case("a Write before the window", Projects().call("Write", file_path=F, content="A text", day="2026-11-30"), "A text")
 file_case("another session's Write is not this one's",
           Projects().call("Write", file_path=F, content="A text", file="-work/s2.jsonl"), None)
@@ -267,7 +270,7 @@ check("60 hits: 50 to read", rows.get("13") == ["deny", "60", "60", "50", "", ""
       and "\n50. " in samples and "\n51. " not in samples, out)
 check("a second run draws the same sample", replay(p)[1] == samples)
 
-GERMAN = "Der Fehler ist behoben, und die Seite zeigt wieder \u201eAlles gut\u201c an."
+GERMAN = "Der Fehler ist behoben, und die Seite zeigt das Harness wieder \u201eAlles gut\u201c an."
 rows, samples, out = replay(Projects().bash(f"gh issue comment 5 -b '{GERMAN}'").bash("git commit -m 'It says \u201cno\u201d.'"))
 check("rule 19 on German texts has its own row, and denies none of them",
       (rows.get("19"), rows.get("19 (German)"), rows.get("gh issue comment")) ==
