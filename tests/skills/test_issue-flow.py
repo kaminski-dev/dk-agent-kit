@@ -386,6 +386,14 @@ for what, pattern in (
         errors.append(f"skills/issue-flow: step 1 needs an **Ownership.** paragraph naming {what}")
 if not re.search(r"\*\*Ownership\.\*\*", re.search(r"^## 4\..*?(?=^## 5\.)", flow, re.M | re.S).group(0)):
     errors.append("skills/issue-flow: step 4's commits point at step 1's **Ownership.** for their attribution lines")
+# One line covers every text the flow writes for other people (#270).
+unslop = re.search(r"^\*\*Unslop\.\*\*.*$", step1.group(0) if step1 else "", re.M)
+unslop = unslop.group(0) if unslop else ""
+if not re.search(lib.UNSLOP, unslop):
+    errors.append("skills/issue-flow: step 1 needs an **Unslop.** line that calls `dk:unslop` before a text is shown or sent")
+for what in ("commit messages", "comments", "issues", "customer reply", "drafts under **Ownership.**"):
+    if what not in unslop:
+        errors.append(f"skills/issue-flow: step 1's **Unslop.** line does not name {what}")
 # The regression test is written here, before dk:verify loads, so the pointer to its Bug fix row carries the path (#249).
 commits = re.search(r"^## 4\..*?(?=^## 5\.)", flow, re.M | re.S).group(0)
 if not re.search(r"the failing test lands first and the fix on top, so the history shows red then green", commits):

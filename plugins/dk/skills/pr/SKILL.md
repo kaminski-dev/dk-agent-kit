@@ -51,6 +51,8 @@ The tier (### Tier below) cuts this template down for a small change. Drop "Also
 
 On a repo that `dk:issue-flow`'s **Ownership.** finds is not the maintainer's own, the body goes to the maintainer as a draft before `gh pr create`.
 
+Call the Skill tool with `dk:unslop` on title and body before anyone sees them.
+
 ## Sections
 
 Skip all preambles and keep prose brief. Use the user's domain language from `GLOSSARY.md`. The PR is English; customer-facing wording goes in the customer reply on the issue, not here.
