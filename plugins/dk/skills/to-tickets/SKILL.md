@@ -43,6 +43,8 @@ Give each ticket its **blocking edges**: the other tickets that must complete be
 
 ### 4. Quiz the user
 
+Call the Skill tool with `dk:unslop` on every ticket's title and text before you show it here or publish it in step 5.
+
 Present the proposed breakdown as a numbered list. For each ticket, show:
 
 - **Title**: short descriptive name

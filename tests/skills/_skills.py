@@ -16,6 +16,9 @@ FRESH = "fresh context window"
 # How dk:verify's Bug fix row says where a regression case goes; the places that point at the row never say it (#249).
 CASE_HOME = re.compile(r"new test file|\bjoins?\b|row of its table|story in its harness", re.I)
 
+# A skill that writes text for other people names dk:unslop as the step before it is shown or sent (#270).
+UNSLOP = r"[Cc]all the Skill tool with `dk:unslop`[^\n]*\bbefore\b"
+
 errors = []
 
 
