@@ -15,7 +15,9 @@ opened a PR whose change touches a stored-row path of the repo's workflow.md wit
 no `Old rows:` line in the body (`gh pr create`) or opened a PR whose commits add
 a comment line no comment reviewer read, in a repo of the gh user (`gh pr create`
 or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
-cannot read, and on any error of its own) or removed a
+cannot read, and on any error of its own) or put an AI trailer into another owner's history (`git
+commit` with a Claude or Anthropic co-author line or an Assisted-by line in its message, where a remote names an owner
+other than the gh user; a message or a repo it cannot read passes) or removed a
 dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
 control checkout and its cookie jars) or ran a Markdown code span (a backtick
 span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
