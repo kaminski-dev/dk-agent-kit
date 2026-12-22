@@ -119,6 +119,7 @@ for rule, text, phrases in [
     (18, "- [x] **\U0001f680 Fast** and light.", ["\U0001f680"]),
     (18, "| a | \u2b50 or none | \u2b50 |", ["\u2b50", "\u2b50"]),
     (18, "It ships today! \U0001f389", ["\U0001f389"]),
+    (18, "Tests passed\u2705", ["\u2705"]),
     (19, "It doesn\u2019t \u2018stop\u2019.", ["doesn\u2019t", "\u2018stop\u2019"]),
     (20, "I hope this helps! Feel free to ask.", ["I hope this helps", "Feel free to ask"]),
     (23, "In order to stop, due to the fact that it runs.", ["In order to", "due to the fact that"]),
@@ -207,6 +208,10 @@ expect("a dash beside a code span is reported with it", "Run `a b` \u2014 then s
 FILLED = f"## {D}\n\n- [x] {D}\n{D}\nAnd {D}\n"
 expect("--skip-lines: a template's lines as they are, a ticked box included", FILLED,
        [f"t.md:4: {HIT}", f"t.md:5: {HIT}"], "--skip-lines", "template.md")
+for line in ("## `API` \u2014 details", "See [the docs](docs/a.md) \u2014 please", "Read https://example.com/a \u2014 first",
+             "<!-- why --> What \u2014 and why"):
+    (DIR / "code.md").write_text(line + "\n")
+    expect(f"--skip-lines: a template line that holds what is skipped: {line!r}", line + "\n", [], "--skip-lines", "code.md")
 expect("--skip-lines twice: the lines of both", FILLED, [f"t.md:5: {HIT}"],
        "--skip-lines", "template.md", "--skip-lines", "form.md")
 got = run("check", "--skip-lines", "none.md", "a.md")

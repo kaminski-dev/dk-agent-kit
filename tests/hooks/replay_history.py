@@ -130,7 +130,7 @@ def replay_unslop(path, samples_path):
     levels = {name_of(rule.number, rule.level): rule.level for rule in lint.RULES}
     hits = {name: [] for name in levels}  # rule: [(row, channel, text, hit)]
     hits[GERMAN_QUOTES] = []
-    denied, seen = {}, set()  # channel: [(row, text, its denying hits)]
+    denied, seen = {}, {}  # channel: [(row, text, its denying hits)]
     for line in open(path, encoding="utf-8"):
         row = json.loads(line)
         for channel, text in ((t["channel"], t["text"]) for t in row["texts"]):
@@ -139,16 +139,18 @@ def replay_unslop(path, samples_path):
             kind = "unreadable" if text is None else "none" if not text \
                 else "repeat" if (channel, text) in seen else "read"
             count[kind] += 1
+            if kind == "repeat" and seen[channel, text]:
+                denied[channel].append((row, text, seen[channel, text]))
             if kind != "read":
                 continue
-            seen.add((channel, text))
             found = lint.lint(text)
+            seen[channel, text] = [hit for hit in found if hit.level == "deny"]
             for hit in found:
                 hits[name_of(hit.rule, hit.level)].append((row, channel, text, hit))
             if lint.language(lint.readable(text)) == "de":
                 hits[GERMAN_QUOTES] += [(row, channel, text, hit) for hit in lint.lint(text, lang="en")
                                         if hit.rule == 19]
-            if denying := [hit for hit in found if hit.level == "deny"]:
+            if denying := seen[channel, text]:
                 count["denied"] += 1
                 denied.setdefault(channel, []).append((row, text, denying))
 

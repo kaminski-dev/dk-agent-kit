@@ -119,6 +119,9 @@ file_case("a Write that failed changed nothing", Projects().call("Write", file_p
 file_case("an Edit is applied", Projects().call("Write", file_path=F, content="a b a")
           .call("Edit", file_path=F, old_string="a", new_string="c", replace_all=True)
           .call("Edit", file_path=F, old_string="b", new_string="d"), "c d c")
+file_case("an Edit a transcript repeats is applied once", Projects().call("Write", file_path=F, content="a")
+          .call("Edit", id="toolu_e", file_path=F, old_string="a", new_string="aa")
+          .call("Edit", id="toolu_e", file_path=F, old_string="a", new_string="aa"), "aa")
 file_case("a subagent's Write", Projects().call("Write", file_path=F, content="A text", file="-work/s1/subagents/a.jsonl"),
           "A text")
 file_case("a subagent's Write over the session's", Projects().call("Write", file_path=F, content="Old")
@@ -274,6 +277,10 @@ p.bash("git commit -m \"$(printf 'A longer message \u2014 in a call of its own.'
 past = replay(p)[1].partition("# One past command")[2]
 check("the past command is one the guard lets through and that sends one text, where there is one",
       "The guard today: allow" in past and "of its own" in past and "Two." not in past, past)
+p = Projects().bash(f"git commit -m '{DASH}'").bash(f"git commit -m \"$(printf '{DASH}')\"")
+rows, samples, _ = replay(p)
+check("one the guard lets through is found when it repeats a text", "The guard today: allow" in samples
+      and rows.get("git commit") == ["2", "1", "1", "0", "0", "1"], samples)
 p = Projects().call("mcp__t3-code__pull_request_create", title="T", body=SIGNED)
 p.call("mcp__t3-code__pull_request_create", title="T", body=f"A longer body.\n\n{SIGNED}")
 past = replay(p)[1].partition("# One past command")[2]

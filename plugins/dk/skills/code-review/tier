@@ -166,7 +166,7 @@ def tier(root, lines, paths, old_rows):
 def waits(path, line):
     """Whether the line of code calls a wait or a thread primitive of the file's language."""
     calls = WAITS.get(path.rpartition(".")[2])
-    if not calls or line.lstrip().startswith("*"):  # a line of a block comment
+    if not calls or re.match(r"\s*\*(?:[\s/*]|$)", line):  # a line of a block comment
         return False
     comment = r"#.*" if path.endswith(".py") else r"//.*|/\*.*"
     return calls.search(re.sub(comment, "", STRING.sub('""', line))) is not None

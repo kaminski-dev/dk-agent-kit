@@ -290,7 +290,7 @@ def bash_texts(cmd, cwd, files, when):
 def calls(paths):
     """Each tool call of one session's transcripts, its subagents' included, in the order they were made, as
     (record, tool_use block, the subagent's type or None, whether it failed)."""
-    found, failed = [], set()
+    found, failed, known = [], set(), set()
     for path in paths:
         meta, agent = path.with_suffix(".meta.json"), None
         if meta.exists():
@@ -316,7 +316,8 @@ def calls(paths):
                     elif block.get("type") == "tool_result" and block.get("is_error"):
                         failed.add(block.get("tool_use_id"))
     found.sort(key=lambda call: call[0]["timestamp"])
-    return [(record, block, agent, block.get("id") in failed) for record, block, agent in found]
+    first = [call for call in found if not (id := call[1].get("id")) or id not in known and not known.add(id)]
+    return [(record, block, agent, block.get("id") in failed) for record, block, agent in first]
 
 
 def session_texts(paths):

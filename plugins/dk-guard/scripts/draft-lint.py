@@ -13,9 +13,11 @@ fails: it fails open.
 import collections
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.join("~", "workspace", "drafts")
+STRAIGHT = str.maketrans("\u201c\u201d\u2018\u2019", "\"\"''")
 
 
 def resolved(path, cwd):
@@ -53,10 +55,13 @@ def decide(data):
     if "content" in tool_input:
         return outgoing.check([outgoing.Text(draft, tool_input["content"], False, template)])
     before, old, new = read(resolved(path, cwd)), tool_input["old_string"], tool_input["new_string"]
-    if old not in before:  # the Edit tool also matches straight quotes to curly ones, so the edit may still apply
+    places = found_at(before, old) or found_at(before.translate(STRAIGHT), old.translate(STRAIGHT))
+    if not places:
         return outgoing.check([outgoing.Text(f"text put into the {draft}", new, False, template)])
 
-    after = before.replace(old, new, -1 if tool_input.get("replace_all") else 1)
+    after = before
+    for start in reversed(places if tool_input.get("replace_all") else places[:1]):
+        after = after[:start] + new + after[start + len(old):]
 
     def not_the_edits():
         """The template's lines, and those whose hits the draft had as often before the edit. A hit is known by its rule
@@ -68,6 +73,10 @@ def decide(data):
         return template() + [lines[hit.line - 1] for hit in lint(after) if lines[hit.line - 1] not in of_edit]
 
     return outgoing.check([outgoing.Text(draft, after, False, not_the_edits)])
+
+
+def found_at(text, old):
+    return [m.start() for m in re.finditer(re.escape(old), text)]
 
 
 def read(path):

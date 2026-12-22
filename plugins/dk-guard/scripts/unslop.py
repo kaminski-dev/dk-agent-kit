@@ -105,7 +105,7 @@ RULES = [
          # Inside a sentence it is what a page shows or a test sends.
          r"(?:^[^\S\n]*(?:(?:" + MARKER + r"|#{1,6}[^\S\n]+)(?:\[[ xX]\][^\S\n]+)?)?|\|[^\S\n]*)(?:\*\*|__)?"
          r"(?P<phrase>(?:" + EMOJI + r")+)"
-         r"|(?<=[^\S\n])(?P<last>(?:" + EMOJI + r"[^\S\n]*)+)$", ""),
+         r"|(?P<last>(?:" + EMOJI + r"[^\S\n]*)+)$", ""),
     Rule(19, "deny", "en", "curly quotes and apostrophes",
          r"[\u201c\u201e][^\u201c\u201d\u201e\n]*[\u201c\u201d]|\u2018[^\u2018\u2019\n]*\u2019(?!\w)"
          r"|\w{0,30}[\u201c-\u201f\u2018-\u201b]\w{0,30}", ""),
@@ -192,6 +192,7 @@ def as_template(line):
 def readable(text, skip_lines=()):
     """The text with what is skipped blanked out, so every offset stays: a code span, a URL and a link target become
     NULs, which are part of the sentence but no word, and the rest spaces."""
+    given = text.split("\n")
     text = re.sub(SKIPPED, lambda m: blank(m[0], " " if m["block"] or m["comment"] else "\0"), text, flags=re.M)
     lines = text.split("\n")
     end = len(lines)
@@ -204,7 +205,7 @@ def readable(text, skip_lines=()):
     if all(re.match(TRAILER, x) for x in last) and any(re.match(TRAILER_KEY, x) for x in last):
         lines[start:end] = map(blank, last)
     template = {as_template(line) for line in skip_lines}
-    return "\n".join(blank(line) if as_template(line) in template else line for line in lines)
+    return "\n".join(blank(line) if as_template(as_given) in template else line for line, as_given in zip(lines, given))
 
 
 def language(text):

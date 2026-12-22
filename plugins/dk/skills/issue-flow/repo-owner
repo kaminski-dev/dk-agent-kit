@@ -44,9 +44,11 @@ def slug_of(url):
 def remote_slug(remote):
     """The (owner/repo, URL) of a remote's first URL, the first part None when it is no GitHub repo; None when the
     checkout has no such remote."""
-    code, urls, _ = run("git", "config", "--get-all", f"remote.{remote}.url")
-    if code:
+    code, urls, err = run("git", "config", "--get-all", f"remote.{remote}.url")
+    if code == 1:
         return None
+    if code:
+        die(f"git config failed: {err}")
     url = urls.split("\n")[0]
     slug = slug_of(url)
     if not slug:

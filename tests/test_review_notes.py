@@ -26,7 +26,7 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def run(remotes, notes=(), repos=None, gh=STAND_IN):
+def run(remotes, notes=(), repos=None, gh=STAND_IN, git=True):
     """review-notes in a checkout with these {name: URL} remotes, HOME holding a notes file for each of `notes`. gh is
     the shell command that answers for it, or None for a machine without one. Returns its exit code, its output with
     HOME written as ~, its stderr, and whether it called gh."""
@@ -52,6 +52,9 @@ def run(remotes, notes=(), repos=None, gh=STAND_IN):
         subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
         for name, url in remotes.items():
             subprocess.run(["git", "-C", str(repo), "remote", "add", name, url], env=env, check=True)
+        if not git:
+            (root / ".bin" / "git").unlink()
+            env["PATH"] = str(root / ".bin")
         r = subprocess.run([sys.executable, "-I", str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
         return r.returncode, r.stdout.replace(str(root), "~"), r.stderr, (root / "gh-called").exists()
     finally:
@@ -90,6 +93,10 @@ for what, gh in (("no gh on the machine", None), ("a gh that answers nothing", "
                  ("a gh that answers with no JSON object", "echo null")):
     r = run({"origin": github("me/ledger")}, ["acme/ledger"], gh=gh)
     check(f"{what}: exit 2 with one line, no traceback", r[0] == 2 and not r[1] and r[2].count("\n") == 1, r)
+
+r = run({"origin": github("acme/ledger")}, ["acme/ledger"], {"acme/ledger": {}}, git=False)
+check("no git on the machine: exit 2 with one line, no empty answer", r[0] == 2 and not r[1] and "git" in r[2]
+      and r[2].count("\n") == 1, r)
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)

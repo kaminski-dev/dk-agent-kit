@@ -1836,7 +1836,7 @@ def commit_messages(segs, cwd):
         args, path = git_subcommand(walk.fill_git_dirs(words, seg), walk.path(seg))
         if args[:1] == ["commit"]:
             yield Commit(path, *commit_message(args[1:], seg, path, walk, written))
-        elif args[:1] == ["rebase"]:
+        elif args[:1] == ["rebase"] and not {"--abort", "--quit"} & set(args):
             for inner in itertools.chain.from_iterable(split(line) or [] for line in execs):
                 words = command(inner)[1]
                 if git_commit_dir(words or [""], path) is not False:
@@ -2947,11 +2947,11 @@ class CallFiles:
         """(the text of the file `name`, or None; whether some of it is on disk before the call; the file's name)."""
         file = self.walk.guess(name, seg)
         writes = self.written.get(file, [])
-        parts = [printed_heredoc(writer) for _, writer, _ in writes]
+        parts = [None if (text := printed_heredoc(writer)) is None else text + "\n" for _, writer, _ in writes]
         on_disk = not any(op in TRUNCATES for op, _, _ in writes)
         if on_disk and (os.path.exists(file) or not writes):
-            parts.insert(0, read_body_file(file).removesuffix("\n") or None)
-        text = None if None in parts or self.changed(file) else "\n".join(parts)
+            parts.insert(0, read_body_file(file) or None)
+        text = None if None in parts or self.changed(file) else "".join(parts).removesuffix("\n")
         return text, on_disk, os.path.basename(file)
 
 

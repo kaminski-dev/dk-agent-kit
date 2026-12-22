@@ -127,6 +127,9 @@ def case_an_edit_whose_old_string_is_not_literally_in_the_draft_is_judged_on_its
         edit = {"file_path": path, "old_string": 'It\'s the "first" run.', "replace_all": replace_all}
         assert_denied(run(home, "Edit", {**edit, "new_string": "First run → second."}), "line 1: rule 33 ")
         assert_passes(run(home, "Edit", {**edit, "new_string": "The second run."}))
+    path = put(draft(home), "I hope “that” helps you.\n\n```\nIt’s here.\n```\n")
+    assert_denied(run(home, "Edit", {"file_path": path, "old_string": '"that"', "new_string": "that"}), "rule 20 ")
+    assert_passes(run(home, "Edit", {"file_path": path, "old_string": "It's here.", "new_string": "a → b"}))
 
 
 def case_a_write_outside_the_root_is_never_linted(home):
