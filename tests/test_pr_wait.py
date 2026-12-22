@@ -423,6 +423,12 @@ CASES = {
         checkout="remarks", args=["--until", "merged"]),
         0, ["1 comment line no comment reviewer has read", "Fixed point: <commented>.",
             "2 comment lines no comment reviewer has read", "Fixed point: <main>.", "#1 merged:"], "#1 ready on"),
+    "a head another worktree has checked out is held with that worktree in the prompt": (dict(
+        polls=[remarks("after")], checks=GREEN, checkout="remarks"),
+        1, ["2 comment lines no comment reviewer has read, so ready is not reported on <after:7>",
+            "remarks-after && git diff <main>...HEAD"], "#1 ready on"),
+    "a head no worktree has checked out is ready as today": (dict(
+        polls=[remarks("second")], checks=GREEN, checkout="remarks"), 0, ["ready on <second:7>"], "comment reviewer"),
     "a head the checkout does not hold is ready as today": (dict(
         polls=[pr(base="<main>", reviews=[review(7, "x")])], checks=GREEN, checkout="remarks"),
         0, ["ready on 1111111"], "comment reviewer"),
