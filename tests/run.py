@@ -50,14 +50,20 @@ def skill(name, *reads):
 
 CHECKS = [
     # Its process cases run the command hooks.json names.
-    Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", "tests/hooks/guard_bash_cases.json",
-                                             HOOKS_JSON], fast=True),
+    Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py",
+                                             HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON],
+          fast=True),
     # It starts the guard as the hook does and counts what the start costs (#197).
-    Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py"], fast=True),
+    Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py"],
+          fast=True),
+    # It breaks the lint of outgoing texts on purpose, in copies of the scripts (#274).
+    Check("tests/hooks/test_outgoing_text.py", [HOOKS + "outgoing-text.py", HOOKS + "unslop.py", HOOKS + "guard-bash.py",
+                                                HOOKS + "guard-bash-cached.py", HOOKS + "pr-attribution.py"]),
     Check("tests/hooks/test_hook_start.py", [HOOKS_JSON, HOOKS + "find-python.sh", HOOKS + "guard-bash-cached.py"]),
     # It runs the extract and the replay of past texts on synthetic transcripts (#272).
     Check("tests/hooks/test_replay_unslop.py", ["tests/hooks/extract_texts.py", "tests/hooks/replay_history.py",
-                                                HOOKS + "guard-bash.py", HOOKS + "pr-attribution.py", HOOKS + "unslop.py"]),
+                                                HOOKS + "guard-bash.py", HOOKS + "pr-attribution.py", HOOKS + "unslop.py",
+                                                HOOKS + "outgoing-text.py"]),
     # It loads the guard, and runs dk-gate.
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
                                             BIN + "dk-gate"]),
@@ -68,8 +74,8 @@ CHECKS = [
                                                    AWAITING, BIN + "dk-runs", "bootstrap.sh", "settings/*"]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
-    Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON],
-          fast=True),
+    Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
+                                                 HOOKS + "outgoing-text.py", HOOKS + "unslop.py"], fast=True),
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
     skill("batch-pr"),

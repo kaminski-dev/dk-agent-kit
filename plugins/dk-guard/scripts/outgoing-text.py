@@ -100,7 +100,7 @@ def form_lines(lines):
         label = re.fullmatch(r"(?:- +)?label:\s*(.+)", item)
         value = label[1] if label else item.removeprefix("- ")
         if re.fullmatch(r"[|>][-+\d]*", value):  # the label stands on the deeper lines below
-            indent, value = len(line) - len(line.lstrip()), ""
+            indent, value = len(line) - len(line.lstrip(" -")), ""
             for below in lines[k + 1:]:
                 if len(below) - len(below.lstrip()) <= indent:
                     break
