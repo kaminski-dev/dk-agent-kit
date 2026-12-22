@@ -1776,7 +1776,7 @@ def comment_review_finding(path, refs, switches, commits=(), deadline=None):
 
 COMMIT_VALUE_OPTIONS = {"--reuse-message", "--reedit-message", "--fixup", "--squash", "--author", "--date", "--template",
                         "--cleanup", "--trailer", "--pathspec-from-file"}
-Commit = collections.namedtuple("Commit", "path message on_disk")
+Commit = collections.namedtuple("Commit", "path message on_disk file")
 
 
 def commit_message_options(args):
@@ -1814,8 +1814,8 @@ REBASE_EXEC = LazyPattern(r"(?:^|\\n|\n)exec[ \t]+((?:(?!\\n)[^\n])+)")  # a tod
 
 
 def commit_messages(segs, cwd):
-    """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, and
-    whether that came from a file on disk. A commit in an `exec` line of a rebase todo the call writes counts too.
+    """A Commit for each `git commit` in the call: the directory it runs in (None when unknown), its message, whether
+    that came from a file on disk, and the path of its -F <file>, or None. A commit in an `exec` line of a rebase todo the call writes counts too.
     The message is what the call gives in -m, in -F <file> (as an earlier here-doc of the call writes it, else as it
     is on disk) or in the here-doc of `-F -`. In -m, a variable the call set is filled in, and so is a
     `$(cat <<EOF)`; another expansion stays as `$NAME` or `$()`, and a here-doc's text is as written, unexpanded and
@@ -1841,11 +1841,11 @@ def commit_messages(segs, cwd):
 
 
 def commit_message(args, seg, path, walk, written):
-    """(message, on_disk) of a Commit, from the words after `commit` in the segment `seg`, run in `path`."""
+    """(message, on_disk, file) of a Commit, from the words after `commit` in the segment `seg`, run in `path`."""
     messages, files = commit_message_options(args)
     printed = iter([text for sub in seg.subs if sub and (text := printed_heredoc(sub[0])) is not None])
     texts = [re.sub(r"\$\(\)", lambda m: next(printed, m.group()), walk.resolve(m, seg)[0]) for m in messages]
-    on_disk = False
+    on_disk, file = False, None
     for name, attached in files[-1:]:
         if name == "-":
             texts.append(seg.heredoc_bodies[-1] if seg.heredoc_bodies else None)
@@ -1859,7 +1859,7 @@ def commit_message(args, seg, path, walk, written):
         else:
             parts = [printed_heredoc(writer) for _, writer, _ in writes]
             texts.append(None if None in parts or writes[0][0] not in TRUNCATES else "\n".join(parts))
-    return None if not texts or None in texts else "\n\n".join(texts), on_disk
+    return None if not texts or None in texts else "\n\n".join(texts), on_disk, file
 
 
 # A Claude co-author by name alone (`Claude`, `Claude Opus 5`, `claude[bot]`), so that a person called Claude with a
@@ -1872,7 +1872,7 @@ AI_TRAILER = LazyPattern(r"^[ \t]*(?:Assisted-by[ \t]*:|Co-Authored-By[ \t]*:(?:
 def ai_trailer_words(segs, cwd):
     """A `git commit` whose message carries an AI trailer, in a repo of another owner. A command the splitter cannot
     read passes: its raw text does not tell which here-doc feeds the commit."""
-    for path, message, on_disk in commit_messages(segs, cwd):
+    for path, message, on_disk, _ in commit_messages(segs, cwd):
         lines = [m.group().strip() for m in AI_TRAILER.finditer(message or "")]
         if lines and (owner := other_owner(path)):
             shown = " and ".join(f"`{line[:120]}`" for line in dict.fromkeys(lines))
@@ -2873,6 +2873,8 @@ IN_PLACE = LazyPattern(r"-[A-Za-z]*i.*|--in-place.*", re.S)
 
 def sent_as(words):
     """What a command's words send to other people, as a denial names it, or None."""
+    if words and os.path.basename(words[0]) == "git":  # a rebase may run a `git commit` of its todo
+        return "commit message" if git_subcommand(words, None)[0][:1] in (["commit"], ["rebase"]) else None
     return TEXT_COMMANDS.get(tuple((gh_args(words) or [])[:2]))
 
 
@@ -2921,6 +2923,12 @@ class CallFiles:
                 self.fresh[os.path.basename(self.walk.guess(target, seg))] = len(self.said)
         return command_words(filled)[1]
 
+    def before(self, segs):
+        """The segments one by one, each taken in once the next one is asked for."""
+        for seg in segs:
+            yield seg
+            self.follow(seg)
+
     def changed(self, file):
         name = os.path.basename(file)
         return any(name in said for said in self.said[self.fresh.get(name, 0):])
@@ -2952,9 +2960,14 @@ def outgoing_texts(segs, cwd):
     """(what it is, text or None, whether it is on disk before the call, the directory of the command) for each text the
     call sends to other people."""
     files = CallFiles(cwd)
+    for path, message, on_disk, file in commit_messages(files.before(segs), cwd):
+        name = f" ({os.path.basename(file)})" if file else ""
+        yield "commit message" + name, None if file and files.changed(file) else message, on_disk, path
+    files = CallFiles(cwd)
     for seg in segs:
         words = files.follow(seg)
-        if what := sent_as(words):
+        what = sent_as(words)
+        if what and what != "commit message":
             for text, on_disk, name in body_texts(words, seg, files):
                 yield f"{what} ({name})" if name else what, text, on_disk, files.walk.path(seg)
 
