@@ -298,7 +298,7 @@ GENERATED_HEADER_MAX_LINE = 20
 REGEX_LITERAL = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*")
 JS_WORD = re.compile(r"[\w$]+")
 # `in`, `new` and `default` also name JSX props (`<Fade in />`), and a regex literal hardly ever follows them.
-WORDS_BEFORE_REGEX = frozenset(("return", "typeof", "void", "throw", "case", "do", "else"))
+WORDS_BEFORE_REGEX = frozenset(("return", "typeof", "void", "throw", "case", "do", "else", "yield"))
 WORDS_BEFORE_CONDITION = frozenset(("if", "while", "for", "with"))
 
 

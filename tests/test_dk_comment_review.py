@@ -256,11 +256,11 @@ with tempfile.TemporaryDirectory() as tmp:
          'x = i++ / 2 + "/" // why\nx = n! / 2 + "/" // why\nx = o.return / 2 + "/" // why\nx = `1` / 2 + "/" // why\n'
          'x = /a/ / 2 + "/" // why\nx = 1. / 2 + "/" // why\n'
          'x = o. return / 2 + "/" // why\nx = o. if (a) / 2 + "/" // why\n'
-         'x = this.#return / 2 + "/" // why\nx = this.#if(a) / 2 + "/" // why\nx = await / 2 + "/" // why\n'
-         'x = yield / 2 + "/" // why\n', set(range(1, 16))),
+         'x = this.#return / 2 + "/" // why\nx = this.#if(a) / 2 + "/" // why\nx = await / 2 + "/" // why\n',
+         set(range(1, 15))),
         ("regex literals by what comes before them", "src/before.js", 'return /"/ // why\nif (a) /"/.test(b) // why\n'
-         'a = !/"/.test(b) // why\na = b => />"/ // why\na = b\n!/"/.test(c) // why\na = b ? /"/ : /\'/ // why\n',
-         {1, 2, 3, 4, 6, 7}),
+         'a = !/"/.test(b) // why\na = b => />"/ // why\na = b\n!/"/.test(c) // why\na = b ? /"/ : /\'/ // why\n'
+         'yield /"/ // why\n', {1, 2, 3, 4, 6, 7, 8}),
         ("JSX tags and a lone / in JSX text", "src/tags.tsx",
          '<A b="c" /> // why\n<A b={c} /> // why\n<A<T> /> // why\n<></> // why\n'
          '<p>{a}, /week\n"b"</p> // why\n<A in /> // why\n<A default /> // why\n', {1, 2, 3, 4, 6, 7, 8}),
