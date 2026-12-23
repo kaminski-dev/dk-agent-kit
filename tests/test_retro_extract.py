@@ -27,6 +27,15 @@ def human(ts, text):
     return user(ts, text, origin={"kind": "human"})
 
 
+def typed(ts, text):
+    """A prompt T3 Code hands over: its own wake-ups carry the same source fields as what the user typed there."""
+    return user(ts, text, promptSource="sdk", rowSource="local", turnOrigin="sdk")
+
+
+def queued(ts, text):
+    return attachment(ts, {"type": "queued_command", "prompt": text, "commandMode": "prompt", "rowSource": "local"})
+
+
 def tool_use(ts, tid, name, inp):
     return {"type": "assistant", "timestamp": ts, "cwd": CWD, "sessionId": SESSION,
             "message": {"role": "assistant", "content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}]}}
@@ -52,6 +61,12 @@ LONG_FAILURE = "Exit code 1\n" + "." * 900 + TAIL  # head 200 and tail 400 survi
 HAND_BACK = ("Another Claude session sent a message:\n<agent-message from=\"a1\">\n[Subagent hand-back] "
              "The text below is the final report of a subagent this session delegated to.")
 NOTIFICATION = "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"
+PR_UPDATE = ("Update on pull request #7 (https://github.com/acme/repo/pull/7), which T3 Code is watching for you:\n"
+             "- Checks passed on 1234abc.")
+PR_MERGED = ("Pull request #7 (https://github.com/acme/repo/pull/7) was merged into main by octocat as 1234abc, "
+             "so T3 Code stopped watching it.")
+PR_CLOSED = ("Pull request #8 (https://github.com/acme/repo/pull/8) was closed without merging, so T3 Code stopped "
+             "watching it. If it is reopened, call watch_pull_request to watch it again.")
 
 MAIN = [
     human("2026-10-01T09:00:00Z", "Implement #1"),
@@ -86,6 +101,8 @@ MAIN = [
     user("2026-10-01T09:10:01Z", "Stop hook feedback:\n" + GATE, isMeta=True),
     attachment("2026-10-01T09:11:00Z", {"type": "hook_system_message", "hookName": "Stop", "hookEvent": "Stop",
                                         "content": GATE_AGAIN}),
+    typed("2026-10-01T09:12:00Z", PR_UPDATE),
+    typed("2026-10-01T09:13:00Z", PR_MERGED),
     human("2026-10-02T23:59:59Z", "Last prompt of the window"),
     human("2026-10-03T00:00:00Z", "After the window"),
 ]
@@ -120,6 +137,8 @@ EXPECTED = [
     ev("2026-10-01T09:09:00Z", "prompt", "why does it take so long"),
     ev("2026-10-01T09:10:00Z", "stop_gate", GATE),
     ev("2026-10-01T09:11:00Z", "stop_gate", GATE_AGAIN),
+    ev("2026-10-01T09:12:00Z", "wake", PR_UPDATE),
+    ev("2026-10-01T09:13:00Z", "wake", PR_MERGED),
     ev("2026-10-02T23:59:59Z", "prompt", "Last prompt of the window"),
     ev("2026-10-01T09:20:02Z", "tool_error", "<tool_use_error>File has not been read yet. Read it first before "
        "writing to it.</tool_use_error>", tool="Edit: /work/repo/b.py", bucket="not-read-first"),
@@ -142,9 +161,10 @@ def build_tree(root):
     return projects
 
 
-def extract(root, since, until):
+def extract(root, since, until, projects=None):
     out = os.path.join(root, f"out-{since}-{until}.jsonl")
-    proc = subprocess.run([sys.executable, "-I", SCRIPT, since, until, out, "--projects-dir", build_tree(root)],
+    projects = projects or build_tree(root)
+    proc = subprocess.run([sys.executable, "-I", SCRIPT, since, until, out, "--projects-dir", projects],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     with open(out, encoding="utf-8") as f:
@@ -174,7 +194,36 @@ def case_summary_counts_events_by_kind(root):
     _, summary = extract(root, "2026-10-01", "2026-10-02")
     assert summary["files"] == 3, summary
     assert summary["by_kind"] == {"denied": 2, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
-                                  "stop_gate": 2, "tool_error": 2}, summary
+                                  "stop_gate": 2, "tool_error": 2, "wake": 2}, summary
+
+
+def kinds_of(root, name, records):
+    """(kind, text) of each event of a tree that holds one session with these records."""
+    projects = os.path.join(root, name)
+    write_jsonl(os.path.join(projects, "-work-repo", SESSION + ".jsonl"), records)
+    got, _ = extract(root, "2026-10-01", "2026-10-01", projects)
+    return [(e["kind"], e["text"]) for e in got]
+
+
+def case_every_wording_of_a_pr_notice_is_a_wake(root):
+    got = kinds_of(root, "pr-notices", [human("2026-10-01T09:00:00Z", "Implement #1"),
+                                        typed("2026-10-01T09:01:00Z", PR_CLOSED),
+                                        queued("2026-10-01T09:02:00Z", PR_UPDATE)])
+    assert got == [("wake", PR_CLOSED), ("wake", PR_UPDATE)], got
+
+
+def case_a_typed_prompt_about_a_pr_stays_a_prompt(root):
+    asked = ["Update on pull request #7: I merged it", "Pull request #7 was merged, clean up",
+             "Pull request #7 (https://github.com/acme/repo/pull/7) was merged into main, why is CI red?"]
+    got = kinds_of(root, "typed-about-prs", [human("2026-10-01T09:00:00Z", "Implement #1"),
+                                             *(typed(f"2026-10-01T09:0{i}:00Z", t) for i, t in enumerate(asked, 1))])
+    assert got == [("prompt", t) for t in asked], got
+
+
+def case_a_session_opened_by_a_wake_keeps_its_first_typed_prompt(root):
+    got = kinds_of(root, "opened-by-wake", [typed("2026-10-01T09:00:00Z", PR_MERGED),
+                                            typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("wake", PR_MERGED), ("prompt", "No, keep the branch")], got
 
 
 def case_a_bad_date_fails_with_usage(root):
