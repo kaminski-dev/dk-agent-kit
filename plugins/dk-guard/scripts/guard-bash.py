@@ -2091,10 +2091,11 @@ API_QUERY = r"(?=" + END + r"\sgraphql\b)(?=" + END + r"\s(?:-[fF]\s*|--(?:raw-)
 GH_POLL = r"\bgh" + GH_REPO_FLAG + r"\s+(?:(?:" + "|".join(
     rf"{group}\s+(?:{'|'.join(subs)})" for group, subs in READS.items()) + r")\b|api\b(?:" + API_QUERY \
     + r"|(?!" + END + r"\sgraphql\b)(?:(?!" + END + API_WRITE + r")|(?=" + END + API_GET + r"))))"
-NOT_HELP = r"(?!" + END + r"(?<![<>\s])\s+(?:-h|--help)\b)"  # help exits at once; `> --help` is a file
+EXITS_AT_ONCE = {"-h", "--help", "--once"}  # --once reads the PR a single time
+NOT_AT_ONCE = r"(?!" + END + r"(?<![<>\s])\s+(?:" + "|".join(sorted(EXITS_AT_ONCE)) + r")\b)"  # `> --help` is a file
 RAW_WAITS = [LazyPattern(p, re.S) for p in (
     START + PREFIX + r"(gh)" + GH_REPO_FLAG + r"\s+(?:pr\s+checks\b" + END + r"\s--watch\b(?!=false)|run\s+watch\b)",
-    START + PREFIX + r"(?:python[\d.]*\s+(?:-[WX]\s+\S+\s+|-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?(pr-wait)(?=$|[\s;&|)`<>])" + NOT_HELP,
+    START + PREFIX + r"(?:python[\d.]*\s+(?:-[WX]\s+\S+\s+|-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?(pr-wait)(?=$|[\s;&|)`<>])" + NOT_AT_ONCE,
     START + PREFIX + r"(watch)\s" + END + GH_POLL,
     START + r"(" + "|".join(LOOP_KEYWORDS) + r")\b(?=.*?" + GH_POLL + r")(?=.*?\bsleep\b)",
     START + r"(while|until)\b[^;\n]*?" + GH_POLL,
@@ -2147,7 +2148,7 @@ def runs_pr_wait(words):
         words = words[1:]
         while words and words[0].startswith("-"):
             words = words[2:] if words[0] in ("-W", "-X") else words[1:]  # these two take the next word
-    return bool(words) and os.path.basename(words[0]) == "pr-wait" and not {"-h", "--help"} & set(words)
+    return bool(words) and os.path.basename(words[0]) == "pr-wait" and not EXITS_AT_ONCE & set(words)
 
 
 def watches(words):
