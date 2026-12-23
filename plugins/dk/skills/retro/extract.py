@@ -9,8 +9,9 @@ timestamp. Reads PROJECTS_DIR/*/*.jsonl and */*/subagents/*.jsonl under it
   on tool-result events and "bucket" on tool_error.
 
   kind  prompt      a human prompt after the session's first, typed or queued
-                    mid-turn; subagent hand-backs, task notifications and
-                    coordinator messages are not prompts
+                    mid-turn; subagent hand-backs, task notifications,
+                    coordinator messages and compaction summaries are not
+                    prompts
         wake        a message a host wrote to wake the session, where the
                     transcript names no other source than for a typed prompt:
                     T3 Code's update on a watched PR, its merged or closed
@@ -188,6 +189,9 @@ def events(path, since, until):
 
             text = text_of(content)
             if sidechain or record.get("isMeta"):
+                continue
+            if record.get("isCompactSummary"):
+                seen_prompt = True  # it stands for the conversation that held the session's first prompt
                 continue
             if text.startswith("[Request interrupted"):
                 if in_window:

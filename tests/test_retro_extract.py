@@ -32,6 +32,10 @@ def typed(ts, text):
     return user(ts, text, promptSource="sdk", rowSource="local", turnOrigin="sdk")
 
 
+def compacted(ts):
+    return user(ts, SUMMARY, isCompactSummary=True, isVisibleInTranscriptOnly=True)
+
+
 def queued(ts, text):
     return attachment(ts, {"type": "queued_command", "prompt": text, "commandMode": "prompt", "rowSource": "local"})
 
@@ -69,6 +73,8 @@ PR_CLOSED = ("Pull request #8 (https://github.com/acme/repo/pull/8) was closed w
              "watching it. If it is reopened, call watch_pull_request to watch it again.")
 DELEGATED = ('Delegated task "Review of #1" [completed] in child thread thread:delegated-task:command%3Amcp%3A1a2b '
              "(…1a2b):\nNo findings.")
+SUMMARY = ("This session is being continued from a previous conversation that ran out of context. The summary below "
+           "covers the earlier portion of the conversation.\n\nSummary:\n1. Primary request: implement #1.")
 
 MAIN = [
     human("2026-10-01T09:00:00Z", "Implement #1"),
@@ -106,6 +112,7 @@ MAIN = [
     typed("2026-10-01T09:12:00Z", PR_UPDATE),
     typed("2026-10-01T09:13:00Z", PR_MERGED),
     typed("2026-10-01T09:14:00Z", DELEGATED),
+    compacted("2026-10-01T09:15:00Z"),
     human("2026-10-02T23:59:59Z", "Last prompt of the window"),
     human("2026-10-03T00:00:00Z", "After the window"),
 ]
@@ -247,6 +254,12 @@ def case_a_session_opened_by_a_wake_keeps_its_first_typed_prompt(root):
     got = kinds_of(root, "opened-by-wake", [typed("2026-10-01T09:00:00Z", PR_MERGED),
                                             typed("2026-10-01T09:01:00Z", "No, keep the branch")])
     assert got == [("wake", PR_MERGED), ("prompt", "No, keep the branch")], got
+
+
+def case_a_session_opened_by_a_summary_keeps_its_first_typed_prompt(root):
+    got = kinds_of(root, "opened-by-summary", [compacted("2026-10-01T09:00:00Z"),
+                                               typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
 
 
 def case_a_bad_date_fails_with_usage(root):
