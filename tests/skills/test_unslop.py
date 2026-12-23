@@ -29,6 +29,7 @@ for what, pattern in (
     ("the phrases dk-guard requires in a body", r"`dk-guard` requires[^\n]*`Not folded in: <test>: <why>`"),
     ("code", r"^- [Cc]ode\b"),
     ("other people's words in a quote", r"[Oo]ther people's words[^\n]*quote"),
+    ("low quotes around a German or Polish label", r"[Ll]ow quotes[^\n]*German or Polish label"),
 ):
     if not re.search(pattern, kept, re.M):
         errors.append(f"skills/unslop: its ## Leave as is section does not name {what}")

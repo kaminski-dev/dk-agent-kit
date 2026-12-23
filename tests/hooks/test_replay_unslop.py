@@ -299,7 +299,7 @@ check("60 hits: 50 to read", rows.get("13 (deny)") == ["deny", "60", "60", "50",
       and "\n50. " in samples and "\n51. " not in samples, out)
 check("a second run draws the same sample", replay(p)[1] == samples)
 
-GERMAN = "Der Fehler ist behoben, und die Seite zeigt das Harness wieder \u201eAlles gut\u201c an."
+GERMAN = "Der Fehler ist behoben, und die Seite zeigt das Harness wieder \u201cAlles gut\u201d an."
 rows, samples, out = replay(Projects().bash(f"gh issue comment 5 -b '{GERMAN}'").bash("git commit -m 'It says \u201cno\u201d.'"))
 check("rule 19 on German texts has its own row, and denies none of them",
       (rows.get("19"), rows.get("19 (German)"), rows.get("gh issue comment")) ==

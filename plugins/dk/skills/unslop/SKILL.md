@@ -49,3 +49,4 @@ The rules cover the words you wrote. Keep these character for character:
 - The phrases `dk-guard` requires in a body, such as `Found while working on #N`, `Not folded in: <test>: <why>` and `**Old rows:**`, and the `Closes #N` or `Refs #N` line.
 - Code, commands, paths, identifiers and program output.
 - Other people's words in a quote.
+- The low quotes around a German or Polish label: „Speichern“, „Anuluj”.

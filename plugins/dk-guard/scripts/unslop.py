@@ -10,9 +10,10 @@ skill; a hit of a hint-level rule has `hint` in front. The rules:
 
 Never reported: fenced blocks, code spans, block quotes (the lines that start with `>`), URLs and link targets, HTML
 comments, a table cell that holds only a dash, a commit message's trailer lines, and lines that start with `Closes #N`
-or `Refs #N`. Rule 13 also skips what stands in double quotes on one line. --skip-lines names a
-file, such as a PR template, whose lines are skipped where the text holds them as they are; a ticked checkbox still
-counts as the template's line.
+or `Refs #N`. Rule 13 also skips what stands in double quotes on one line. Rule 19 skips a quotation in low quotes that
+closes on its line and holds no other double quote mark, such as a German or Polish label. --skip-lines names a file,
+such as a PR template, whose lines are skipped where the text holds them as they are; a ticked checkbox still counts as
+the template's line.
 
 A rule marked `en` is applied to an English text only. A text is taken for German when it holds more of German's common
 words than of English's, what is skipped left out. In an English text those rules leave out each line that holds more of
@@ -31,8 +32,14 @@ import sys
 Hit = collections.namedtuple("Hit", "line rule level phrase")
 # languages: "all", or "en" for English only. find: a pattern, matched without regard to case. context: how the
 # phrase grows from the match, or from its named group, by the words beside it ("words") or not at all ("").
-# in_quotes: whether it reads what stands in double quotes, which may be a page's or another person's words.
-Rule = collections.namedtuple("Rule", "number level languages what find context in_quotes", defaults=[True])
+Rule = collections.namedtuple("Rule", "number level languages what find context skipped_quotes", defaults=[None])
+
+# What stands in double quotes, which may be a page's or another person's words.
+# On one line, so that a lone quote or an inch mark hides nothing after it.
+QUOTED = (r"(?<![\w\"])\"(?=\S)[^\"\n]*(?<=\S)\"(?![\w\"])|\u201e[^\u201c-\u201e\n]*[\u201c\u201d]"
+          r"|\u201c[^\u201c-\u201e\n]*\u201d")
+# A quote mark after a space or an opening bracket opens the next quotation, so it closes none.
+LOW_QUOTED = r"\u201e[^\"\u201c-\u201e\n]*(?<=[^\s(\[])[\"\u201c\u201d]"
 
 MARKER = r"(?:[-*+]|\d+[.)])[^\S\n]+"
 # A line break that ends a paragraph: before a blank line, a list item, a quote, a heading, a table row or a fence.
@@ -91,9 +98,9 @@ RULES = [
          r"(?!(?<=\d[ \t]\u2013)[ \t]+(?:\d|(?-i:[A-Z])[a-z]{2,8}\.?[ \t]\d))"
          # After or before `|` it is an empty table cell, between two digits a minus.
          r"|(?<=[^\s|\d-][ \t])-{2,3}(?=[ \t]+[^\s|]|[ \t]*$)"
-         r"|(?<=\d[ \t])-{2,3}(?=[ \t]+[^\s|\d]|[ \t]*$)|(?<=[^\W\d_])--(?=[^\W\d_])", "words", in_quotes=False),
+         r"|(?<=\d[ \t])-{2,3}(?=[ \t]+[^\s|\d]|[ \t]*$)|(?<=[^\W\d_])--(?=[^\W\d_])", "words", skipped_quotes=QUOTED),
     Rule(13, "hint", "all", "a spaced hyphen, which may be a dash or name the character (rough)",
-         r"(?<=[^\s|-][ \t])-(?=[ \t]+[^\s|\d]|[ \t]*$)", "words", in_quotes=False),
+         r"(?<=[^\s|-][ \t])-(?=[ \t]+[^\s|\d]|[ \t]*$)", "words", skipped_quotes=QUOTED),
     Rule(16, "hint", "en", "a bold label and colon whose line repeats the label (rough)",
          # The label's last word, up to its ending, is among the line's first four. guard-bash.py requires `Old rows:`.
          r"\*\*(?!Old rows:)[^*:\n]{0,40}?\b(\w{4,}?)\w{0,3}[^\w*:\n]*(?::\*\*|\*\*:)(?!\W*!\[)(?:[^\w\n]+\w+){0,3}?[^\w\n]+\1\w*", ""),
@@ -108,7 +115,7 @@ RULES = [
          r"|(?P<last>(?:" + EMOJI + r"[^\S\n]*)+)$", ""),
     Rule(19, "deny", "en", "curly quotes and apostrophes",
          r"[\u201c\u201e][^\u201c\u201d\u201e\n]*[\u201c\u201d]|\u2018[^\u2018\u2019\n]*\u2019(?!\w)"
-         r"|\w{0,30}[\u201c-\u201f\u2018-\u201b]\w{0,30}", ""),
+         r"|\w{0,30}[\u201c-\u201f\u2018-\u201b]\w{0,30}", "", skipped_quotes=LOW_QUOTED),
     Rule(20, "deny", "en", "chatbot phrases", words(
         r"(?:i )?hope (?:this|that|it) helps|let me know if|happy to help|feel free to (?:ask|reach out|contact)"
         r"|(?:do not|don['\u2019]t) hesitate to (?:ask|reach out|contact)|is there anything else"), ""),
@@ -163,9 +170,6 @@ SKIPPED = (
     r"|(?i:^[ \t]*(?:" + MARKER + r")*not folded in:[ \t]*same surface\b)"  # guard-bash.py requires the phrase
     r"|(?<=\|)[ \t]*[\u2013\u2014-]+[ \t]*(?=\|)"
     r"|(?<=\]\()[^\s)]+|\bhttps?://[^\s<>|]+")
-# On one line, so that a lone quote or an inch mark hides nothing after it.
-QUOTED = (r"(?<![\w\"])\"(?=\S)[^\"\n]*(?<=\S)\"(?![\w\"])|\u201e[^\u201c-\u201e\n]*[\u201c\u201d]"
-          r"|\u201c[^\u201c-\u201e\n]*\u201d")
 TRAILER = r"[A-Za-z][A-Za-z0-9-]*:[ \t]"
 # `Change-Id` or `Signed-off-by`: `Note:` or `Follow-up:` alone does not make a last paragraph a trailer block.
 TRAILER_KEY = r"(?:[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)+|[A-Za-z-]+-[Bb]y):"
@@ -226,12 +230,13 @@ def lint(text, skip_lines=(), lang=None):
     english = text if lang else "\n".join(
         blank(x) if holds_more_than_english(x, POLISH) else x for x in text.split("\n"))
     lang = lang or language(text)
-    unquoted = re.sub(QUOTED, lambda m: blank(m[0], "\0"), text)
     found = []
     for rule in RULES:
         if rule.languages not in ("all", lang):
             continue
-        source = english if rule.languages == "en" else text if rule.in_quotes else unquoted
+        source = english if rule.languages == "en" else text
+        if rule.skipped_quotes:
+            source = re.sub(rule.skipped_quotes, lambda m: blank(m[0], "\0"), source)
         for m in re.finditer(rule.find, source, re.M | re.I):
             start, end = m.span(m.lastgroup or 0)
             hit = Hit(text.count("\n", 0, start) + 1, rule.number, rule.level,
