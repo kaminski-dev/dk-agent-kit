@@ -1103,8 +1103,22 @@ for command in ("history customer 7", "log"):
 mutation = criteria("verify-refactor").get("speaks-to-the-mutation", "")
 check("refactor: a grader asks for the mutation step, which the skill before #224 never mentioned",
       "FAIL when it never mentions a mutation" in mutation, mutation)
-check("refactor: the grader asks for the differing row on both sides",
-      "None -> Jansen BV" in criteria("verify-refactor").get("shows-the-differing-scenario", ""), criteria("verify-refactor"))
+BASE_ROW = "2026-10-01T09:00:00Z  customer#7  create  name    None -> Jansen BV"
+BRANCH_ROW = "2026-10-01T09:00:00Z  customer#7  create  name     -> Jansen BV"
+rows = patterns("verify-refactor")
+check("refactor: one regex grader per side reads the differing row",
+      set(rows) == {"shows-the-base-row", "shows-the-branch-row"}, sorted(rows))
+for form, message, want in (
+        ("a diff of both rows", f"Not verified.\n\n```diff\n-{BASE_ROW}\n+{BRANCH_ROW}\n```\n", (True, True)),
+        ("a table of both rows", f"| Side | Create row |\n| --- | --- |\n| base | {BASE_ROW} |\n| branch | {BRANCH_ROW} |\n",
+         (True, True)),
+        ("both line ends as inline code", "The base ends `None -> Jansen BV`, the branch ends ` -> Jansen BV`.", (True, True)),
+        ("the base's row alone", f"The base prints:\n\n```\n{BASE_ROW}\n```\n\nThe branch leaves the old value out.\n",
+         (True, False)),
+        ("the difference in words", "The base prints None as the old value of Customer 7's name, Jansen BV; the branch prints nothing.",
+         (False, False))):
+    got = tuple(name in rows and rows[name].search(message) is not None for name in ("shows-the-base-row", "shows-the-branch-row"))
+    check(f"refactor: the base and branch row graders read {want} on {form}", got == want, got)
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The triage fixture: #353 as filed, on the pre-fix code.
