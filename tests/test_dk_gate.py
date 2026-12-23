@@ -6,8 +6,10 @@ to .gate-runs (ignored, so the record never changes the tree it gates), runs
 `dk-gate` in it with the cache in a temp directory (DK_GATE_CACHE), and checks
 the exit code, what it printed and how many times the gate ran.
 """
+import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DK_GATE = os.path.join(HERE, "..", "plugins", "dk-guard", "bin", "dk-gate")
@@ -26,6 +29,25 @@ CHECK = ("import importlib.util, json, sys\n"
          "spec.loader.exec_module(gate)\n"
          "status, _, entry = gate.check(sys.argv[2], timeout=float(sys.argv[3]))\n"
          "print(json.dumps([status, entry]))\n")
+# dk-gate on a machine of argv[2]'s [cores, GiB of RAM], null for a figure the machine does not tell.
+ON_MACHINE = """
+import importlib.util, json, os, sys
+cores, gib = json.loads(sys.argv[2])
+sysconf = os.sysconf
+def machine_sysconf(name):
+    if name == "SC_PAGE_SIZE":
+        return 16384
+    if name == "SC_PHYS_PAGES":
+        if gib is None:
+            raise ValueError("unrecognized configuration name")
+        return int(gib * 2**30 / 16384)
+    return sysconf(name)
+os.sysconf, os.cpu_count = machine_sysconf, lambda: cores
+spec = importlib.util.spec_from_file_location("gate", sys.argv[1])
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+sys.exit(gate.main(["--fresh", sys.argv[3]]))
+"""
 
 PASS = "#!/bin/sh\necho 'lint ok'\necho run >> .gate-runs\n"
 CACHED = "did not run again (cached)"
@@ -330,7 +352,7 @@ def case_three_gates_started_together_run_at_most_two_at_once(root):
     gate = (f"#!/bin/sh\ntouch {shared}/running/$$\nls {shared}/running | wc -l >> {shared}/peaks\n"
             f"sleep 2\nrm {shared}/running/$$\necho run >> .gate-runs\n")
     repos = [make_repo(root, f"overlap-{i}", gate) for i in range(3)]
-    procs = [start(repo, cache=cache) for repo in repos]
+    procs = [start(repo, cache=cache, env={"DK_GATE_SLOTS": "2"}) for repo in repos]
     outs = [p.communicate(timeout=60)[0] for p in procs]
     assert all(p.returncode == 0 for p in procs) and all(runs(r) == 1 for r in repos), outs
     with open(os.path.join(shared, "peaks")) as f:
@@ -538,6 +560,62 @@ def case_the_gate_gets_the_worker_limit(root):
         repo = make_repo(root, name, gate)
         code, out = run(repo, cache=os.path.join(root, "cache-" + name), env=env)
         assert code == 0 and want in out.splitlines(), (name, code, out)
+
+
+def on_machine(root, name, cores, gib, env=None):
+    """dk-gate on a faked machine: (its slots, the worker limit its gate got). The slots are the holders a run names
+    when more slot files than any machine here has slots are held."""
+    repo = make_repo(root, name, "#!/bin/sh\necho \"workers=$DK_GATE_WORKERS\"\n")
+    cache = os.path.join(root, "cache-" + name)
+
+    env = gate_env(repo, cache, {"DK_GATE_WAIT": "1", **(env or {})})
+
+    def gate():
+        out = subprocess.run([sys.executable, "-I", "-c", ON_MACHINE, GATE_PY, json.dumps([cores, gib]), repo],
+                             capture_output=True, text=True, env=env)
+        return out.returncode, out.stdout + out.stderr
+
+    code, out = gate()
+    assert code == 0, (name, code, out)
+    workers = re.search(r"^workers=(.*)$", out, re.M).group(1)
+    held = []
+    try:
+        for i in range(20):
+            held.append(open(os.path.join(cache, "slots", f"slot-{i}.lock"), "w"))
+            fcntl.flock(held[-1], fcntl.LOCK_EX)
+            held[-1].write(f"1 /holder-{i}\n")
+            held[-1].flush()
+        code, out = gate()
+    finally:
+        for f in held:
+            f.close()
+    busy = re.search(r"gates are busy \((.*) held every slot\)", out)
+    assert code == 3 and busy, (name, code, out)
+    return len(busy.group(1).split(", ")), workers
+
+
+def on_machines(root, machines):
+    """on_machine() for each (cores, GiB), all at once, since each waits a second for a slot."""
+    with ThreadPoolExecutor() as pool:
+        return dict(zip(machines, pool.map(lambda m: on_machine(root, f"machine-{m[0]}-{m[1]}", *m), machines)))
+
+
+def case_the_slots_follow_the_machines_cores_and_memory(root):
+    machines = {(12, 18): 2, (24, 46): 4, (32, 62): 5, (8, 16): 1,
+                (32, 18): 2,  # memory limits a machine with cores to spare
+                (2, 4): 1}
+    got = on_machines(root, machines)
+    assert got == {machine: (slots, "4") for machine, slots in machines.items()}, got
+
+
+def case_a_machine_that_does_not_tell_its_cores_or_memory_has_two_slots(root):
+    got = on_machines(root, [(None, 46), (24, None)])
+    assert got == {(None, 46): (2, "4"), (24, None): (2, "4")}, got
+
+
+def case_the_environment_beats_the_machine(root):
+    got = on_machine(root, "machine-env", 24, 46, {"DK_GATE_SLOTS": "7", "DK_GATE_WORKERS": "3"})
+    assert got == (7, "3"), got
 
 
 CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
