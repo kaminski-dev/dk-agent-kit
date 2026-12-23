@@ -443,19 +443,78 @@ CASES = {
 }
 
 
+BOT_LINE = "#1 coderabbitai[bot] reviewed 1111111: reviews 7\n"
+HELD = ("1 comment line no comment reviewer has read, so ready is not reported on <commented:7>: app/cache.py:1 "
+        f"`{WARM.strip()[:80]}`. Start a dk:comment-reviewer subagent with this prompt as written: "
+        "\"Axis: Comments, ids CM. Fixed point: <main>. Diff: `cd <remarks> && git diff <main>...HEAD`.\"\n")
 # --once, name: (fixture, exit code, stdout as a whole)
 ONCE = {
     "once: a ready PR": (dict(polls=[READY], checks=GREEN), 0,
-                         "#1 coderabbitai[bot] reviewed 1111111: reviews 7\n"
+                         BOT_LINE +
                          "#1 ready on 1111111: 1 pass; coderabbitai[bot] reviews 7; 0 unresolved threads; merge state CLEAN; "
                          "0 commits behind main\n"),
     "once: a green PR": (dict(polls=[pr()], checks=GREEN, required=["test"], args=["--until", "green"]), 0,
                          "#1 green on 1111111: 1 pass; required 1/1 green; coderabbitai[bot] pending; 0 unresolved threads; "
                          "merge state CLEAN; 0 commits behind main\n"),
+    "once: checks still running": (dict(polls=[READY], checks=PENDING), 1,
+                                   BOT_LINE + "#1 1111111 is not ready: [pending] check still running: test\n"),
+    "once: a required check that never started, beside one still running": (dict(
+        polls=[READY], checks=PENDING, required=["test", "e2e"]), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] required check not started: e2e; "
+                   "[pending] required check still running: test\n"),
+    "once: a failed check": (dict(polls=[READY], checks=FAILED), 1,
+                             BOT_LINE + "#1 1111111 is not ready: [needs action] check failed: test https://ci/test\n"),
+    "once: an unresolved thread": (dict(
+        polls=[pr(reviews=[review(7, "x")], threads=[thread(inline(7))])], checks=GREEN), 1,
+        BOT_LINE + "#1 1111111 is not ready: [needs action] blocked by 1 unresolved thread on 1111111: "
+                   "https://github.com/acme/ledger/pull/1#RC_1\n"),
+    "once: BEHIND": (dict(polls=[pr(merge="BEHIND", reviews=[review(7, "x")])], checks=GREEN), 1,
+                     BOT_LINE + "#1 1111111 is not ready: [needs action] merge state is BEHIND: update the branch from main "
+                                "before merging\n"),
+    "once: DIRTY": (dict(polls=[pr(merge="DIRTY", reviews=[review(7, "x")])], checks=GREEN), 1,
+                    BOT_LINE + "#1 1111111 is not ready: [needs action] merge state is DIRTY: the branch conflicts with main, "
+                               "rebase it\n"),
+    "once: a merge state GitHub has not computed": (dict(
+        polls=[pr(merge="UNKNOWN", reviews=[review(7, "x")])], checks=GREEN), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
+    "once: no bot verdict yet": (dict(polls=[pr()], checks=GREEN), 1,
+                                 "#1 1111111 is not ready: [pending] no verdict from coderabbitai[bot] on 1111111 yet\n"),
+    "once: a bot that will not review the head": (dict(
+        polls=[pr(comments=[summary(reviewed(OLD), rate_limited(HEAD))])], checks=GREEN), 1,
+        "#1 1111111 is not ready: [needs action] coderabbitai[bot] rate limited on 1111111: it will not review this head on "
+        "its own\n"),
+    "once: more comments than the page read": (dict(
+        polls=[pr(reviews=[review(7, "x")], comments=[comment(HUMAN)], totals={"comments": 130})], checks=GREEN), 1,
+        "#1 read 1 of 130 comments, so ready is not reported on 1111111\n" + BOT_LINE
+        + "#1 1111111 is not ready: [needs action] read 1 of 130 comments, so ready is not reported on 1111111\n"),
+    "once: no checks on a base that runs CI, with no watcher before it": (dict(polls=[READY]), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] no checks reported, which counts as done once a watcher has seen this "
+                   "head for 3 minutes\n"),
+    "once: no checks on a base that runs none": (dict(polls=[pr()], checkout="no-ci", args=["--until", "green"]), 0,
+        "#1 green on 1111111: no checks reported; coderabbitai[bot] pending; 0 unresolved threads; merge state CLEAN; "
+        "0 commits behind main\n"),
+    "once: a comment line no reviewer has read": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1,
+        "#1 coderabbitai[bot] reviewed <commented:7>: reviews 7\n#1 <commented:7> is not ready: [needs action] " + HELD),
+    "once: every unmet condition is named, the comment line included": (dict(
+        polls=[pr(head="<commented>", base="<main>", merge="BEHIND", threads=[thread(inline(7))])], checkout="remarks",
+        checks=FAILED + [{"name": "e2e", "bucket": "pending", "link": "", "description": ""}]), 1,
+        "#1 <commented:7> is not ready: [needs action] check failed: test https://ci/test; "
+        "[needs action] merge state is BEHIND: update the branch from main before merging; "
+        "[needs action] blocked by 1 unresolved thread on <commented:7>: https://github.com/acme/ledger/pull/1#RC_1; "
+        "[pending] check still running: e2e; [pending] no verdict from coderabbitai[bot] on <commented:7> yet; "
+        "[needs action] " + HELD),
+    "once: green asks for the checks and the conflict alone": (dict(
+        polls=[pr(merge="DIRTY", threads=[thread(inline(7))])], checks=PENDING, args=["--until", "green"]), 1,
+        "#1 1111111 is not green: [needs action] merge state is DIRTY: the branch conflicts with main, rebase it; "
+        "[pending] check still running: test\n"),
+    "once: a merged PR": (dict(polls=[pr(state="MERGED")]), 0, "#1 merged: https://github.com/acme/ledger/pull/1\n"),
+    "once: a closed PR": (dict(polls=[pr(state="CLOSED")]), 1,
+                          "#1 closed without merging: https://github.com/acme/ledger/pull/1\n"),
 }
 
 
-SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, set in main()
+SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, and its own path, set in main()
 
 
 def fill(value):
@@ -691,6 +750,7 @@ def remarks_checkout(root):
     the logins `acme`, the repo's owner, and `other`."""
     path = os.path.join(root, "remarks")
     checkout(root, "remarks")
+    SHAS["remarks"] = os.path.realpath(path)
 
     def git(*args):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,

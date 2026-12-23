@@ -798,6 +798,42 @@ class Watcher:
         checks_key, ready_key = f"checks:{head}", f"ready:{head}"
         ready_line = f"ready on {short}: {summary}"
 
+        s = "" if len(unresolved) == 1 else "s"
+        blocked_line = f"blocked by {len(unresolved)} unresolved thread{s} on {short}: {' '.join(unresolved)}"
+        if self.once:
+            # Every condition the watcher below waits or stops on; with none unmet, it prints its green or ready line.
+            act, wait = "[needs action] ", "[pending] "
+            unmet = [act + line for line in fail_lines]
+            if merge_state == "DIRTY":
+                unmet.append(act + dirty_line)
+            if self.until == "ready":
+                if merge_state == "BEHIND":
+                    unmet.append(act + behind_line)
+                if unresolved:
+                    unmet.append(act + blocked_line)
+                unmet += [act + line for line in unread_lines]
+                if gating and verdict in ("rate limited", "paused"):
+                    unmet.append(act + bot_lines[0])
+            pending = {"not started": [n for n in sorted(gate) if n not in checks],
+                       "still running": [n for n in sorted(gate) if n in checks and bucket(n) == "pending"]}
+            unmet += [f"{wait}{label}{'s' * (len(names) > 1)} {what}: {', '.join(names)}"
+                      for what, names in pending.items() if names]
+            if not gate and not gate_done:
+                unmet.append(f"{wait}no checks reported, which counts as done once a watcher has seen this head for 3 minutes")
+            if self.until == "ready":
+                if gating and not verdict:
+                    unmet.append(f"{wait}no verdict from {self.bot} on {short} yet")
+                if merge_state in (None, "UNKNOWN"):
+                    unmet.append(f"{wait}GitHub has not computed the merge state yet")
+                if held := self.unreviewed(pr, base_oid, base, head):
+                    unmet.append(act + held)
+            if unmet:
+                if all_done:
+                    self.emit(checks_key, f"checks finished on {short}: {summary}")
+                if self.until == "ready" and verdict not in (None, "rate limited", "paused"):
+                    self.say(bot_lines[0])
+                self.finish(1, [f"{short} is not {self.until}: {'; '.join(unmet)}"])
+
         # Decide whether to stop. A green or ready line carries the same summary
         # as the checks line, so it marks that event as reported.
         if self.until in ("green", "ready"):
@@ -811,8 +847,6 @@ class Watcher:
         # ready waits for the review bot's verdict only on a base it reviews.
         bot_stuck = gating and verdict in ("rate limited", "paused")
         reviewed_ok = green and (verdict or not gating) and not bot_stuck
-        s = "" if len(unresolved) == 1 else "s"
-        blocked_line = f"blocked by {len(unresolved)} unresolved thread{s} on {short}: {' '.join(unresolved)}"
         if self.until == "ready":
             if bot_stuck:
                 self.finish(1, bot_lines)
@@ -859,7 +893,7 @@ class Watcher:
                 self.poll()
                 failures = 0
                 if self.once:
-                    self.finish(1, [f"{(self.head or '?')[:7]} is not {self.until}"])
+                    raise AssertionError("poll() ends a --once run")
             except GhError as error:
                 if not error.transient or self.once:
                     self.finish(1, [f"pr-wait stopped: {error}"])
