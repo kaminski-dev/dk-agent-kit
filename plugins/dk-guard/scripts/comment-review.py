@@ -360,8 +360,7 @@ def is_directive(body):
     return DIRECTIVE.match(body.lstrip("/*! \t")) is not None
 
 
-def is_directive_block(lang, body):
-    """Whether a block comment holds directives and nothing else, however many lines it takes."""
+def holds_only_directives(lang, body):
     written = [line for line in body.split("\n") if line.strip("* \t\r")]
     return bool(written) and all(map(is_directive, written)) or (
         lang.js and ESLINT_GLOBALS.fullmatch(body) is not None)
@@ -397,7 +396,7 @@ def scan(lang, text):
                 end = text.find(closer, i + len(opener))
                 end = n if end < 0 else end
                 body = text[i + len(opener):end]
-                if not is_directive_block(lang, body):
+                if not holds_only_directives(lang, body):
                     add(line, body)
                 line += body.count("\n")
                 i, hit = end + len(closer), True
