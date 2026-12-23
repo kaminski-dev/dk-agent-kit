@@ -5,8 +5,8 @@ The stand-in answers `claude plugin eval` the way the probe reads it: it logs it
 in a temp HOME's cwd as the eval does, and writes the --json result. A session shows the behaviour when the
 trigger text reaches it, from the plugin under test or the workspace the scaffold built, unless its prompt says
 IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first k runs only), BASEONLY only where
-the trigger does not reach, CRASH ends each session in an error, EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's
-eval fail while the edit side's runs a minute.
+the trigger does not reach, CRASH ends each session in an error (CRASH: <text>: in that text; EDITCRASH: on the edit side
+only), EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's eval fail while the edit side's runs a minute.
 """
 import json
 import os
@@ -72,7 +72,8 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
     commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ws, capture_output=True, text=True)
     reached = seen(target, eval_dir) or seen(ws)
     anyway = re.search(r"ANYWAY(\d*)", prompt)
-    error = "timed out" if "CRASH" in prompt else None
+    crash = re.search(r"(EDIT)?CRASH(?:: (.*))?", prompt, re.S)
+    error = (crash.group(2) or "timed out") if crash and (reached or not crash.group(1)) else None
     runs = []
     for n in range(spec["runs"]):
         shown = ((anyway and (not anyway.group(1) or n < int(anyway.group(1)))) or
@@ -249,6 +250,25 @@ t = rows(r.stdout)
 check("a prompt whose sessions all errored: no result, and the All row counts only the others",
       t.get("1", [])[2:] == ["0/0, 2 errored", "0/0, 2 errored", "no result"] and
       t.get("All", [])[2:] == ["4/4, 2 errored", "0/4, 2 errored", "keep"], t)
+check("a side with a completed session: none of its errors printed", "error: " not in r.stdout, r.stdout)
+NO_BWRAP = "exit 1: sandbox required but unavailable: bubblewrap (bwrap) not installed | apt install bubblewrap"
+for keep in ([], ["--keep"]):
+    r, _, _ = probe(root, "--observable", OBS, *keep,
+                    prompts=f"CRASH: {NO_BWRAP}\n---\nCRASH: {NO_BWRAP}\n---\nCRASH: timed\n  out\n")
+    lines = r.stdout.splitlines()
+    check(f"every session errored{' with --keep' if keep else ''}: each side's distinct errors once, above the verdict",
+          r.returncode == 0 and lines[-1] == "verdict: no result" and
+          sorted(line for line in lines[:-1] if line.startswith("error: ")) ==
+          [f"error: {side} side: {text}" for side in ("base", "edit") for text in (NO_BWRAP, "timed out")],
+          (r.returncode, r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, prompts="EDITCRASH: no sandbox\n---\nEDITCRASH: no sandbox\n---\nEDITCRASH: no sandbox\n")
+check("only the edit side's sessions all errored: its error alone",
+      [line for line in r.stdout.splitlines() if line.startswith("error: ")] == ["error: edit side: no sandbox"] and
+      rows(r.stdout).get("All", [])[2:] == ["0/0, 6 errored", "0/6", "no result"], (r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, "--count", "1", prompts="CRASH: the cause " + "x" * 5000 + "\n")
+errors = [line for line in r.stdout.splitlines() if line.startswith("error: ")]
+check("a long error: its start, cut to a readable length",
+      len(errors) == 2 and all("side: the cause xxx" in e and len(e) < 600 for e in errors), errors)
 shutil.rmtree(root, ignore_errors=True)
 
 root = repo({}, EDIT)
