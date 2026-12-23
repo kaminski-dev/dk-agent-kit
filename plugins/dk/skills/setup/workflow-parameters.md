@@ -13,6 +13,7 @@ The `dk:issue-flow` skill holds the shared sequence. A repo's `workflow.md` keep
 - **Production data**: how one-off data fixes and backfills are delivered.
 - **Risk paths**: the section below, copied in and trimmed or extended to the repo's own paths. `dk:code-review`'s `tier` script reads it, so a repo without it never gets the small tier.
 - **Stored-row paths**: the section below, holding the repo's migrations and the code whose queries decide which stored rows a user sees (a list, a count, a notification, a report). `dk:code-review`'s `tier` script flags a change to one, and `dk-guard` denies its PR without an `Old rows:` line; a repo without the section gets neither.
+- **CI paths**: only in a repo that names a base under **No CI** and whose CI workflows react to a `ci` label: a `## CI paths` section of bullets with backticked globs (`` - Containers: `*dockerfile*` ``), the paths whose changes need CI before the batch, such as CI and container files, dependency manifests and lockfiles, migrations, shared packages and the gate's own files. `dk:code-review`'s `tier` script ends its line with `ci: <path>` for a change to one; a repo without the section gets no flag.
 - **Mock boundaries**: a `## Mock boundaries` section of bullets with backticked globs, one per module whose job is to reach an outside system, or per test path that mocks one (`` - Mail client: `@/lib/mail*` ``). `dk-testlint` reports no mock such a glob matches; a repo without the section gets its rules with no exemption.
 
 ## Risk paths

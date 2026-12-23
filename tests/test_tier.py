@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs dk:code-review's tier script against fixture repos: each threshold, a risk path overriding size, a repo
 with no risk-path list, deletions and untracked files counted, the split into test and code lines that follows it,
-the old-rows flag that ends it, dk-guard's copies of its reading, and the default list dk:setup's template carries."""
+the flags that end it, dk-guard's copies of its reading, and the default list dk:setup's template carries."""
 import atexit
 import importlib.machinery
 import importlib.util
@@ -326,6 +326,35 @@ put(d, "tests/test_plain.py", "x = 1\n")
 code, out, err = tier(d, "base")
 check("both flags on one line, every test file that waits named, an untracked one too",
       out.endswith("; old rows: db/migrations/2.sql; timing: pay/a_test.go, tests/test_z.py") and "\n" not in out, out + err)
+# A listed CI path ends the line with the flag and leaves the tier as it was (#309).
+CI = "\n## CI paths\n\n- Containers: `*dockerfile*`\n- Shared packages: `Packages/*`, `go.mod`\n"
+TEN = "small: 10 changed lines in 1 files, no risk path; tests +0 in 0 new files, code +10"
+for name, path, workflow, want in (
+    ("a listed path that is no risk path: flagged, in the tier it had", "go.mod", LIST + CI, f"{TEN}; ci: go.mod"),
+    ("the same change without the section: no flag", "go.mod", LIST, TEN),
+    ("a listed path, matched without regard to case and across folders", "packages/ui/src/button.ts", LIST + CI,
+     f"{TEN}; ci: packages/ui/src/button.ts"),
+    ("a change off the list: no flag", "src/new.py", LIST + CI, TEN),
+    ("a section with no glob: no flag", "go.mod", LIST + "\n## CI paths\n\nNone yet.\n", TEN),
+):
+    d = repo(workflow=workflow)
+    write(d, path, 10)
+    commit(d)
+    code, out, err = tier(d, "base")
+    check(f"ci, {name}", out == want, out + err)
+d = repo(workflow=LIST + CI)
+for path in ("web/Dockerfile", "api/Dockerfile"):
+    write(d, path, 1)
+code, out, err = tier(d, "base")
+check("two CI paths, untracked: the flag names the first", out.endswith("code +2; ci: api/Dockerfile"), out + err)
+d = repo(workflow=LIST + ROWS + CI)
+put(d, "db/migrations/2.sql", "ALTER\n")
+put(d, "tests/test_pay.py", SLEEPS["tests/test_pay.py"])
+put(d, "api/Dockerfile", "FROM scratch\n")
+code, out, err = tier(d, "base")
+check("all three flags on one line, in their fixed order",
+      out.endswith("; old rows: db/migrations/2.sql; timing: tests/test_pay.py; ci: api/Dockerfile"), out + err)
+
 d = repo()
 sh(d, "git", "checkout", "-q", "base")
 put(d, "tests/test_old.py", SLEEPS["tests/test_pay.py"] + "a = 1\nb = 2\nc = 3\n")

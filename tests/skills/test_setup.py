@@ -84,4 +84,17 @@ if not re.search(r"^- \*\*Workflow\*\*: [^\n]*`## Stored-row paths` section", se
 if not re.search(r"^\| `docs/agents/verify\.md` \| [^|]*\bhistory data\b", setup, re.M):
     errors.append("skills/setup: its file table does not list the history data among docs/agents/verify.md's facts")
 
+# tier flags a change to one of the repo's CI paths, which only means something where a base runs no CI (#309).
+ci_paths = re.search(r"^- \*\*CI paths\*\*: .*$", params, re.M)
+ci_paths = ci_paths.group(0) if ci_paths else ""
+for what, pattern in (
+    ("the `## CI paths` section and its form", r"`## CI paths` section of bullets with backticked globs"),
+    ("what the paths are", r"paths whose changes need CI before the batch"),
+    ("the repo it belongs in, one with a base under **No CI**", r"names a base under \*\*No CI\*\*"),
+    ("the `ci` label the repo's CI workflows react to", r"CI workflows react to a `ci` label"),
+    ("the tier script and its flag", r"`tier` script[^\n]*`ci: <path>`"),
+):
+    if not re.search(pattern, ci_paths):
+        errors.append(f"skills/setup: workflow-parameters.md's **CI paths** slot does not name {what}")
+
 lib.finish("dk:setup")
