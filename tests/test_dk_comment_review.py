@@ -219,9 +219,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check("kinds: exactly the comment lines are reported", code == 1 and set(got) == want and len(got) == len(want),
           (sorted(set(got) - want), sorted(want - set(got))))
 
-    # What a line reads as, one file per row: the lines `check` must report for it, all others being left out.
     reading = make_repo(tmp, "reading")
-    rows = [
+    expected_reports = [
         ("goose's markers", "db/001.sql", "-- +goose Up\nselect 1;\n-- +goose Down\n-- why\n", {4}),
         ("a vitest environment", "src/env.test.ts", "// @vitest-environment jsdom\nlet x = 1 // why\n", {2}),
         ("a directive alone in a multi-line block", "src/docblock.test.ts", "/**\n * @vitest-environment jsdom\n */\n"
@@ -263,13 +262,14 @@ with tempfile.TemporaryDirectory() as tmp:
          '<A b="c" /> // why\n<A b={c} /> // why\n<A<T> /> // why\n<></> // why\n'
          '<p>{a}, /week\n"b"</p> // why\n<A in /> // why\n<A default /> // why\n', {1, 2, 3, 4, 6, 7, 8}),
     ]
-    for _, rel, text, _ in rows:
+    for _, rel, text, _ in expected_reports:
         write(reading, rel, text)
     commit(reading)
     code, out, err = gate(reading)
-    for what, rel, text, lines in rows:
+    for what, rel, text, reported_lines in expected_reports:
         got = {int(line.split(":")[1]) for line in out.splitlines() if line.startswith(f"{rel}:")}
-        check(f"reading: {what}", got == lines, (f"{rel}: reported {sorted(got)}, want {sorted(lines)}", err))
+        check(f"reading: {what}", got == reported_lines,
+              (f"{rel}: reported {sorted(got)}, want {sorted(reported_lines)}", err))
 
     # A record drops entries older than 30 days; check alone drops nothing.
     aging = make_repo(tmp, "aging")
