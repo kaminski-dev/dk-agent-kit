@@ -93,6 +93,6 @@ python3 -I <base directory>/probe --base "$(git merge-base HEAD origin/main)" --
 - **keep**: ship it.
 - **no-op**: delete the line.
 - **not followed**: reword it or turn it into a check.
-- **no result**: a side has no completed session, so rerun with `--keep` and read their traces.
+- **no result**: a side has no completed session. Fix what the `error:` lines above the verdict name; when they name no cause, rerun with `--keep` and read the traces.
 
 An edit that changes no behaviour owes no probe: a rewording that keeps the meaning, a moved pointer, a pruned line that was already a no-op.
