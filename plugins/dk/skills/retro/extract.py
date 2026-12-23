@@ -46,7 +46,9 @@ NOT_A_PROMPT = re.compile(
 WAKE = re.compile(
     r"Update on pull request #\d+ \(\S+\), which T3 Code is watching|"
     r"Pull request #\d+ \(\S+\) was [^\n]*, so T3 Code stopped watching it|"
-    r"Delegated task [^\n]*(\[\w+\]|reached a terminal state)")
+    r"Delegated task (?:\"[^\n]*\" )?\[\w+\] (?:in child thread thread:|\()|"
+    r"Delegated task [^\n]* in child thread thread:\S+ \[\w+\]|"
+    r"Delegated task [^\n]*reached a terminal state(?: \(\S+\))?\. Use task_status")
 FROM_T3_AGENT = re.compile(r"\[T3 Code: the agent in T3 thread [^\n]* sent this message, not the user\.\]")
 GUARD = re.compile(r"^(\S+ hook error: )?dk-guard:")
 REJECTED = re.compile(r"doesn't want to proceed|User rejected|rejected this")
