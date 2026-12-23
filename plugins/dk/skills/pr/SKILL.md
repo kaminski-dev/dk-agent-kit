@@ -65,7 +65,7 @@ Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base direct
 - **Standard**: the template.
 - **Risky**: the template, with `dk:blast-radius` in Merge Danger whatever the door.
 
-**CI label.** When the tier line carries `ci: <path>` and the PR's base is on the **No CI** line of `docs/agents/workflow.md`, run `gh pr edit <PR> --add-label ci` once the PR exists, or as you rewrite the body after a push that brought the flag. Without the flag a PR gets no label, a Risky one included. A base that runs CI gets no label either, since it would start nothing there. Never remove the label, since the maintainer may have added it by hand.
+**CI label.** When the tier line carries `ci: <path>`, read [ci-label.md](ci-label.md). Without the flag add no label, Risky included. Never remove the label.
 
 ### Title
 
