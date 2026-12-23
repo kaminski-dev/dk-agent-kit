@@ -71,7 +71,7 @@ CHECKS = [
                                              HOOKS + "guard-bash.py", HOOKS_JSON]),
     Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py", HOOKS + "draft-lint.py"], fast=True),
     # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227), and bootstrap.sh, whose
-    # merge of the settings fragment the setup line repeats (#282), and reads the hook's timeout from hooks.json.
+    # merge of the settings fragment the setup line repeats (#282).
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
                                                    AWAITING, BIN + "dk-runs", "bootstrap.sh", "settings/*",
                                                    HOOKS_JSON]),
