@@ -4,7 +4,8 @@
 `gh` and `docker` are stub scripts first on PATH: each answers from a canned
 file in the stub directory, or fails when there is none, so no case reaches
 GitHub or a Docker daemon. HOME is a temporary one that holds what bootstrap.sh
-writes, so this machine's own setup reaches no case. The checks read the hook's stdout, which Claude
+writes, so this machine's own setup reaches no case. The hook runs from a copy of
+the kit, so this checkout's own state reaches no case either. The checks read the hook's stdout, which Claude
 Code adds to the session's context.
 """
 import json
@@ -25,7 +26,8 @@ with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as
 OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
-with open(os.path.join(HERE, "..", "..", "settings", "user.fragment.json")) as f:
+FRAGMENT_FILE = os.path.join(HERE, "..", "..", "settings", "user.fragment.json")
+with open(FRAGMENT_FILE) as f:
     FRAGMENT = json.load(f)
 
 STUB = """#!/bin/sh
@@ -102,6 +104,15 @@ def make_home(root, name, settings=FRAGMENT, aliases=True):
     return home
 
 
+def make_kit(path):
+    """The files of the kit the hook reads, at their places in a kit checkout; returns the hook's path there."""
+    scripts = os.path.join(path, "plugins", "dk-guard", "scripts")
+    os.makedirs(scripts)
+    os.makedirs(os.path.join(path, "settings"))
+    shutil.copy(FRAGMENT_FILE, os.path.join(path, "settings"))
+    return shutil.copy(HOOK, scripts)
+
+
 def within_a_budget(attempt):
     for budget in BUDGETS:
         if attempt(budget):
@@ -109,8 +120,14 @@ def within_a_budget(attempt):
     raise AssertionError(f"git never answered the hook inside {BUDGETS[-1]} s")
 
 
-def run(cwd, stubs, raw=None, env=None, timeout=None, hook=HOOK):
-    """The hook's exit code and output, in zsh and with a HOME that lacks nothing unless env names another."""
+def run(cwd, stubs, raw=None, env=None, timeout=None, hook=None):
+    """The hook's exit code and output, in zsh, with a HOME that lacks nothing unless env names another and from a
+    kit that is no git checkout unless hook names another."""
+    if hook is None:
+        kit = os.path.join(os.path.dirname(stubs), "plain-kit")
+        hook = os.path.join(kit, "plugins", "dk-guard", "scripts", "session-baseline.py")
+        if not os.path.isfile(hook):
+            make_kit(kit)
     env = dict(env or {})
     if "HOME" not in env:
         env["HOME"] = os.path.join(os.path.dirname(stubs), "current-home")
