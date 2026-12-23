@@ -182,11 +182,14 @@ class Lang:
     """How a file type writes comments and strings. `strings` holds (open, close, escapes, spans lines); `hash_word`
     counts `#` only where a word starts; `char` reads `'x'` as a character literal, leaving a lone `'` as code;
     `docstrings` makes a triple-quoted string that is a whole statement a comment; `text` names the lines that hold
-    text, not code (a here-doc's body), which are read as blank."""
+    text, not code (a here-doc's body), which are read as blank; `js` applies the rules of JavaScript and TypeScript
+    alone."""
 
-    def __init__(self, line=(), block=(), strings=(), hash_word=False, char=False, docstrings=False, text=None):
+    def __init__(self, line=(), block=(), strings=(), hash_word=False, char=False, docstrings=False, text=None,
+                 js=False):
         self.line, self.block, self.hash_word, self.char, self.docstrings = line, block, hash_word, char, docstrings
         self.text = text or (lambda lines: set())
+        self.js = js
         self.strings = sorted(strings, key=lambda s: -len(s[0]))
 
 
@@ -197,7 +200,8 @@ JVM = Lang(("//",), C_BLOCK, (('"""', '"""', True, True), DQ), char=True)
 GO = Lang(("//",), C_BLOCK, (DQ, ("`", "`", False, True)), char=True)
 RUST = Lang(("//",), C_BLOCK, (('"', '"', True, True),), char=True)
 SWIFT = Lang(("//",), C_BLOCK, (('"""', '"""', True, True), DQ))
-JS = Lang(("//",), C_BLOCK, (DQ, SQ, ("`", "`", True, True)))
+PHP = Lang(("//",), C_BLOCK, (DQ, SQ, ("`", "`", True, True)))
+JS = Lang(("//",), C_BLOCK, (DQ, SQ, ("`", "`", True, True)), js=True)
 DART = Lang(("//",), C_BLOCK, (('"""', '"""', True, True), ("'''", "'''", True, True), DQ, SQ))
 CSS = Lang((), C_BLOCK, (DQ, SQ))
 SCSS = Lang(("//",), C_BLOCK, (DQ, SQ, ("url(", ")", False, False)))
@@ -248,7 +252,8 @@ EXTENSIONS = {
     **dict.fromkeys(("c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "m", "mm", "cs", "proto", "zig", "sol"), C),
     **dict.fromkeys(("java", "kt", "kts", "scala", "groovy", "gradle"), JVM),
     "go": GO, "rs": RUST, "swift": SWIFT, "dart": DART, "css": CSS, "scss": SCSS, "less": SCSS,
-    **dict.fromkeys(("js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "php"), JS),
+    **dict.fromkeys(("js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"), JS),
+    "php": PHP,
     **dict.fromkeys(("py", "pyi", "bzl", "star"), PY),
     **dict.fromkeys(("rb", "rake", "gemspec", "r", "ex", "exs", "jl", "nim", "cr", "graphql", "gql"), RUBY),
     **dict.fromkeys(("sh", "bash", "zsh", "ksh", "fish", "mk", "cmake", "dockerfile", "pl", "pm"), SH),
@@ -266,7 +271,7 @@ SKIPPED = re.compile(r"^docs/|\.(?:md|mdx|markdown)$", re.I)
 CHAR = re.compile(r"'(?:\\.[^'\n]{0,8}|[^\\'\n])'")
 # A comment that is a tool's instruction, not prose for a reader: matched on its text after the marker.
 DIRECTIVE = re.compile(r"""(?x)^(?:
-    eslint(?:-disable|-enable|-env)?\b | globals?\s | jshint\b | tslint: | oxlint- | stylelint-(?:disable|enable)
+    eslint(?:-disable|-enable|-env)?\b | jshint\b | tslint: | oxlint- | stylelint-(?:disable|enable)
   | @ts-(?:ignore|expect-error|nocheck|check)\b | @jsx\w*\b | @flow\b | @refresh\b | @vite-ignore\b
   | prettier-ignore\b | biome-ignore\b | deno-(?:lint|fmt)-ignore\b | dprint-ignore\b
   | (?:istanbul|c8|v8)\s+ignore\b | webpack\w+\s*: | <reference\s | sourceMappingURL= | sourceURL=
@@ -277,8 +282,10 @@ DIRECTIVE = re.compile(r"""(?x)^(?:
   | clang-format\s+(?:off|on)\b | swiftlint: | swift-format-ignore | @formatter:(?:off|on)\b | ktlint-disable
   | noinspection\b | NOSONAR\b | gitleaks:allow\b | cspell: | spellchecker:
   | syntax= | escape= | check= | hadolint\s | tflint-ignore: | tfsec:ignore: | checkov:skip= | trivy:ignore:
-  | sqlfluff:\s | \#(?:end)?region\b
+  | sqlfluff:\s | \#(?:end)?region\b | \+goose\b | @vitest-environment\b
+  | [@\#]__(?:PURE|NO_SIDE_EFFECTS)__
 )""")
+ESLINT_GLOBALS = re.compile(r"\s*globals?\s+[\w$]+(?:\s*:\s*\w+)?(?:\s*,\s*[\w$]+(?:\s*:\s*\w+)?)*\s*")
 
 
 def language(path, text):
@@ -329,7 +336,8 @@ def scan(lang, text):
                 end = text.find(closer, i + len(opener))
                 end = n if end < 0 else end
                 body = text[i + len(opener):end]
-                add(line, body)
+                if not (lang.js and ESLINT_GLOBALS.fullmatch(body)):
+                    add(line, body)
                 line += body.count("\n")
                 i, hit = end + len(closer), True
                 break
