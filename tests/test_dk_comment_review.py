@@ -255,7 +255,9 @@ with tempfile.TemporaryDirectory() as tmp:
         ("divisions", "src/divide.ts", 'a / b / c // why\nx = (a) / 2 + "/" // why\nx = a[0] / 2 + "/" // why\n'
          'x = i++ / 2 + "/" // why\nx = n! / 2 + "/" // why\nx = o.return / 2 + "/" // why\nx = `1` / 2 + "/" // why\n'
          'x = /a/ / 2 + "/" // why\nx = 1. / 2 + "/" // why\n'
-         'x = o. return / 2 + "/" // why\nx = o. if (a) / 2 + "/" // why\n', set(range(1, 12))),
+         'x = o. return / 2 + "/" // why\nx = o. if (a) / 2 + "/" // why\n'
+         'x = this.#return / 2 + "/" // why\nx = this.#if(a) / 2 + "/" // why\nx = await / 2 + "/" // why\n'
+         'x = yield / 2 + "/" // why\n', set(range(1, 16))),
         ("regex literals by what comes before them", "src/before.js", 'return /"/ // why\nif (a) /"/.test(b) // why\n'
          'a = !/"/.test(b) // why\na = b => />"/ // why\na = b\n!/"/.test(c) // why\na = b ? /"/ : /\'/ // why\n',
          {1, 2, 3, 4, 6, 7}),
