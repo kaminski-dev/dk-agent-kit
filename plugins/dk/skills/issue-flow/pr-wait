@@ -3,6 +3,7 @@
 """pr-wait: watch one GitHub pull request and print one line per real event (dk:issue-flow step 6).
 
   python3 -I pr-wait <pr> [--until ready|green|any-change|merged] [--repo owner/name] [--minutes 20] [--interval 20]
+  python3 -I pr-wait <pr> --once [--until ready|green] [--repo owner/name]
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
 from origin's github.com URL in the current checkout, whatever GH_REPO says.
@@ -29,6 +30,20 @@ the run go to stderr.
               first run of this watch, kept in the state file, so a watcher
               restarted after its monitor expired keeps it; a push does not
               move it. It polls every 60 seconds by default.
+
+--once reads the PR a single time and exits, with --until ready (the default)
+or green; merged and any-change are a usage error. It prints the events that
+are new since the last watcher, then the verdict as its last line: the
+watcher's `ready on <sha>` or `green on <sha>` (exit 0), or `<sha> is not
+ready: ...` (exit 1), which names every unmet condition, each as `[pending]`
+(it can clear by itself: a check still running, no bot verdict yet) or
+`[needs action]` (a failed check, an unresolved thread, a BEHIND branch). A
+merged or closed PR gets the watcher's own line and exit code. It runs beside
+a watcher of the same PR and changes nothing the watcher keeps. From the state
+file it reads how long ago a watcher first saw the head, so no checks at all
+count as done after those 3 minutes, and are pending when no watcher saw it.
+It cannot compare two polls as the watcher does, so right after a push it can
+miss a check that has yet to register and that the base does not require.
 
 The review bot is the one the **Review bot** line of the checkout's
 docs/agents/workflow.md names: the first backticked login ending in [bot], on
@@ -92,7 +107,7 @@ Events
 Comment edits are never events.
 
 State lives in ~/.local/state/pr-wait/. A lock makes a second watcher for the
-same PR exit at once. A state file lets a restarted watcher report what arrived
+same PR exit at once; --once takes no lock and writes no state. A state file lets a restarted watcher report what arrived
 while no watcher ran. The first run for a PR records what already exists and
 reports only what comes after.
 """
@@ -664,6 +679,10 @@ class Watcher:
             self.head, self.head_seen = head, time.monotonic()
             if self.until != "merged":
                 deadline = self.head_seen + self.minutes * 60
+            if self.state.get("head") != head:
+                self.state.update(head=head, head_since=time.time())
+            if self.once:  # one read sees no time pass, so it counts from when a watcher first saw the head
+                self.head_seen -= time.time() - self.state["head_since"]
         comments = pr["comments"]["nodes"]
         reviews = pr["reviews"]["nodes"]
         threads = pr["reviewThreads"]["nodes"]
