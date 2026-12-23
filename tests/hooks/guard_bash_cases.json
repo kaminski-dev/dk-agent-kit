@@ -1241,6 +1241,7 @@
   {"cmd": "gh api repos/acme/remarks/issues/12/comments -F body=@~/scratch/9/c.md", "files": {"scratch/9/c.md": "<!-- dk-agent -->\n\nThe label is \"Alle\" now.\n"}, "expect": "allow"},
   {"cmd": "gh api repos/acme/remarks/issues/12/comments -F body=@~/scratch/9/c.md", "files": {"scratch/9/c.md": "<!-- dk-agent -->\n\nThe retry belongs to the other surface.\n"}, "expect": "hint"},
   {"cmd": "gh api repos/acme/remarks/issues/12/comments -F body=@~/scratch/9/c.md", "files": {"scratch/9/c.md": "<!-- dk-agent -->\n\nBefore:\n\n```\nThe label is “Alle” now.\n```\n\n`a → b`\n\n> The label is “Alle” now.\n"}, "expect": "allow"},
+  {"why": "#286: a German or Polish label in low quotes", "cmd": "gh issue comment 12 --body-file ~/scratch/9/c.md", "files": {"scratch/9/c.md": "<!-- dk-agent -->\n\nThe labels „Speichern“, „Anuluj” and „Alle\" are back.\n"}, "expect": "allow"},
   {"why": "#274: inline text and here-docs on the comment channels", "cmd": "gh issue comment 12 --body 'The label is “Alle” now.'", "expect": "deny"},
   {"cmd": "gh pr comment 12 -F - <<'EOF'\nThe label is “Alle” now.\nEOF", "expect": "deny"},
   {"cmd": "cat > ~/scratch/9/c.md <<'EOF'\n<!-- dk-agent -->\n\nThe label is “Alle” now.\nEOF\ndk-comment-edit 5012345678 ~/scratch/9/c.md", "expect": "deny"},

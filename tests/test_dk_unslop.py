@@ -165,7 +165,18 @@ expect("a Polish text: the English rules leave it out, the others read it",
        POLISH + "Lista \u2014 bez zmian.\n", ["t.md:2: rule 13: Lista \u2014 bez"])
 expect("--lang en on the same Polish line: read like any other", POLISH, ["t.md:1: rule 19: \u201cAnuluj\u201d"], "--lang", "en")
 expect("an English line that quotes Polish", "The page says \u201eNie ma jeszcze zdj\u0119\u0107\u201d when there is no image.\n",
-       ["t.md:1: rule 19: \u201eNie ma jeszcze zdj\u0119\u0107\u201d"])
+       [])
+for label in ("\u201eSpeichern\u201c", "\u201eAnuluj\u201d", "\u201eAlle\""):
+    expect(f"rule 19: a label in low quotes: {label}", f"The button {label} is gone.\n", [])
+    for text, phrase in {"a lone \u201e here": "\u201e", "the \u201eSave that goes on": "\u201eSave",
+                         "the \u201eSave and the \"Cancel\" button": "\u201eSave", "\u201cCancel\u201d": "\u201cCancel\u201d",
+                         "\u2018Cancel\u2019": "\u2018Cancel\u2019", "it doesn\u2019t": "doesn\u2019t"}.items():
+        expect(f"rule 19: {text!r} after {label}", f"The button {label} is gone, {text}.\n", [f"t.md:1: rule 19: {phrase}"])
+        expect(f"rule 19: {text!r} before {label}", f"See {text} and {label}.\n", [f"t.md:1: rule 19: {phrase}"])
+expect("rule 19: a low quote that closes on the next line", "The button \u201eSave\nnow\u201c is gone.\n",
+       ["t.md:1: rule 19: \u201eSave", "t.md:2: rule 19: now\u201c"])
+expect("the other rules read a label in low quotes", "The labels \u201eCrucial\u201c and \u201ePay \u2192 done\" are gone.\n",
+       ["t.md:1: rule 7: Crucial", "t.md:1: rule 33: \u201ePay \u2192 done\""])
 expect("an English text that names a German word", "The label \"und\" is crucial for the page.\n",
        ["t.md:1: rule 7: crucial"])
 
