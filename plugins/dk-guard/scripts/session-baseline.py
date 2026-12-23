@@ -374,11 +374,10 @@ def start_fetch_when_old(record):
 
 def kit_behind():
     """How many commits of origin/main, as last fetched, the kit checkout's HEAD lacks, and the command that gets
-    them; starts a fetch for the next session when the last one is over FETCH_AGE seconds old. Nothing for a kit that
-    is no git checkout, has no origin or that git cannot read."""
+    them; starts a fetch for the next session when the last one is over FETCH_AGE seconds old."""
     if not os.path.exists(os.path.join(KIT, ".git")):
         return []
-    with ThreadPoolExecutor(3) as pool:  # side by side, so all fit the one timeout the gh calls get
+    with ThreadPoolExecutor(3) as pool:
         origin = pool.submit(kit_git, "remote", "get-url", "origin")
         behind_by = pool.submit(kit_git, "rev-list", "--count", "HEAD..refs/remotes/origin/main")
         record = pool.submit(kit_git, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
