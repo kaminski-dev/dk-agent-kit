@@ -231,7 +231,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ("`global` in a // comment", "src/state.js", "// global state lives here, since the worker reads it\n"
          "// global foo, bar\n", {1, 2}),
         ("eslint's list of globals", "src/globals.js", "/* global foo, bar:writable */\n/*globals $, a: true,\n   b */\n"
-         "/* global state lives here */\n", {4}),
+         "/* global state lives here */\n/* global a, b, */\n/* global a -- why */\n", {4, 6}),
         ("eslint's list of globals outside JavaScript", "src/globals.css", "/* global foo, bar:writable */\n", {1}),
         ("PHP, which has no eslint and no regex literal", "src/globals.php", "/* global foo, bar:writable */\n"
          "x(/ '// not', '/'); // why\n", {1, 2}),
@@ -254,7 +254,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("a // in a regex literal's class", "src/slashes.js", "const r = /[//]/\n", set()),
         ("divisions", "src/divide.ts", 'a / b / c // why\nx = (a) / 2 + "/" // why\nx = a[0] / 2 + "/" // why\n'
          'x = i++ / 2 + "/" // why\nx = n! / 2 + "/" // why\nx = o.return / 2 + "/" // why\nx = `1` / 2 + "/" // why\n'
-         'x = /a/ / 2 + "/" // why\nx = 1. / 2 + "/" // why\n', set(range(1, 10))),
+         'x = /a/ / 2 + "/" // why\nx = 1. / 2 + "/" // why\n'
+         'x = o. return / 2 + "/" // why\nx = o. if (a) / 2 + "/" // why\n', set(range(1, 12))),
         ("regex literals by what comes before them", "src/before.js", 'return /"/ // why\nif (a) /"/.test(b) // why\n'
          'a = !/"/.test(b) // why\na = b => />"/ // why\na = b\n!/"/.test(c) // why\na = b ? /"/ : /\'/ // why\n',
          {1, 2, 3, 4, 6, 7}),
