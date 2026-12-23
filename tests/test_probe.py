@@ -26,9 +26,9 @@ TRIGGER = "ALWAYS-PROBE-MARK"
 
 CACHE = pathlib.Path.home() / ".cache"
 CACHE.mkdir(parents=True, exist_ok=True)
-# The probe refuses a TMPDIR over 50 bytes on Linux, and each test repo's folder is one: under a long home they go in
-# the user's runtime folder (/run/user/<uid>), whose path is short.
-BASE_BYTES = 48 - len("/dkp-12345678/99")
+PROBE_MAX_TMPDIR_BYTES = 50
+LONGEST_TMPDIR_IN_BASE = "/dkp-12345678/99/x"
+BASE_BYTES = PROBE_MAX_TMPDIR_BYTES - len(LONGEST_TMPDIR_IN_BASE)
 bases = [CACHE, *map(pathlib.Path, filter(None, [os.environ.get("XDG_RUNTIME_DIR")]))]
 short = [d for d in bases if d.is_dir() and len(os.fsencode(d.resolve())) <= BASE_BYTES]
 if not short:
