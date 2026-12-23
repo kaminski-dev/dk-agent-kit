@@ -149,6 +149,6 @@ Search: on 2026-12-22, `tests/hooks/extract_texts.py 2026-11-22 2026-12-21 <call
 | `repeat 30 pr-wait 42 --once` | deny | allow |
 | `until gh pr checks 42; do sleep 60; done` | deny | deny |
 
-Search: on 2026-12-23, the 10,078 distinct Bash calls in the 538 transcripts under `~/.claude/projects`, which on this machine start on 2026-12-22. 189 name `pr-wait`, 29 of them with a loop keyword at a command start. Split as the guard splits them, 3 run `pr-wait` inside a loop. Two are #300's own trials, which read three PRs once each. The third restarts a watcher without `--once` and ran in the background. None repeats `--once` on one PR. The flag is new with #300, so a search from January 2027 on says more.
+Search: on 2026-12-23, the 10,078 distinct Bash calls in the 538 transcripts under `~/.claude/projects`, which on this machine start on 2026-12-22. 189 name `pr-wait`, 29 of them with a loop keyword at a command start. A script split each of the 189 with `split()` of `guard-bash.py` and listed the calls where a segment between a loop keyword and its `done` or `end` runs `pr-wait`: 3 calls. Two are #300's own trials, which read three PRs once each. The third restarts a watcher without `--once` and ran in the background. None repeats `--once` on one PR. The flag is new with #300, so a search from January 2027 on says more.
 
 A hit is a foreground loop that reads the same PR with `--once` more than once.

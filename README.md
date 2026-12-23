@@ -99,10 +99,11 @@ gate hands the PR to the maintainer with one verdict, and a condition the agent
 cannot read counts as Blocked. The session that hands the PR over then
 watches it with `pr-wait --until merged` until the merge: a conflict gets a
 rebase and a push, a merge the after-merge steps, with no one relaying either.
-Both runs of `pr-wait` hold their `ready on <sha>` line while a comment line
-the PR's latest commit adds has no `dk:comment-reviewer` record, as the
-PR-open check below would deny it, and name those lines with the reviewer call
-to make, so comments pushed during review get their review before the handoff.
+Both runs of `pr-wait`, and the gate's `--once` read, hold their
+`ready on <sha>` line while a comment line the PR's latest commit adds has no
+`dk:comment-reviewer` record, as the PR-open check below would deny it, and
+name those lines with the reviewer call to make, so comments pushed during
+review get their review before the handoff.
 A batch PR from `pre-main`, a repo the gh user does not own, a machine without
 `dk-comment-review` and a head no worktree of the checkout's repo has checked
 out get their ready line as before; the reviewer call names the worktree on the

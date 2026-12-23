@@ -224,7 +224,7 @@ for what, pattern in (
     ("every bot finding fixed or answered on its thread", r"[Ee]very bot finding is fixed or answered on its thread"),
     ("no human review requesting changes", r"[Nn]o human review requests changes"),
     ("a branch up to date and mergeable", r"up to date[^.;]*mergeable"),
-    # #302: the gate wants one read; the guard denies the watcher in the foreground, which the gate named before.
+    # #302: the gate wants one read, and the guard denies the watcher in the foreground.
     ("pr-wait --once for the mechanical part", r"`python3 -I <base directory>/pr-wait <PR> --once`[^.]*mechanical part"),
     ("that this read runs in the foreground and ends by itself", r"--once`[^.]*in the foreground[^.]*ends by itself"),
     # #263: comments pushed during review get the comment review the check at PR open asks of the first commits.

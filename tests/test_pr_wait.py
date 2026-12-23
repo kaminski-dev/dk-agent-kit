@@ -477,6 +477,12 @@ ONCE = {
     "once: a merge state GitHub has not computed": (dict(
         polls=[pr(merge="UNKNOWN", reviews=[review(7, "x")])], checks=GREEN), 1,
         BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
+    "once: a merge state GitHub leaves empty": (dict(
+        polls=[pr(merge=None, reviews=[review(7, "x")])], checks=GREEN), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
+    "once: GitHub answers with a server error": (dict(
+        polls=[READY], fail={"graphql": 99}, args=["--minutes", "0.02"]), 1,
+        "#1 pr-wait stopped: gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)\n"),
     "once: no bot verdict yet": (dict(polls=[pr()], checks=GREEN), 1,
                                  "#1 1111111 is not ready: [pending] no verdict from coderabbitai[bot] on 1111111 yet\n"),
     "once: a bot that will not review the head": (dict(
@@ -633,7 +639,6 @@ def set_polls(case, fix, polls):
 
 
 def state_files(case):
-    """Every file of the watcher's state folder with its bytes."""
     folder = os.path.join(case, ".local", "state", "pr-wait")
     return {name: open(os.path.join(folder, name), "rb").read() for name in sorted(os.listdir(folder))}
 
@@ -676,7 +681,8 @@ def once_keeps_state(root):
     news = ["#1 check failed: test https://ci/test\n", f"#1 comment from kaminski-dev: {HUMAN}",
             "#1 main moved to bbbbbbb and touches files in this PR: src/app.py\n",
             "#1 merge state is DIRTY: the branch conflicts with main, rebase it\n"]
-    result = check(name, proc, out, err, 1, [*news, "\n#1 1111111 is not ready: [needs action] check failed: test"], None)
+    result = check(name, proc, out, err, 1, [*news, "#1 checks finished on 1111111: 1 fail",
+                                             "\n#1 1111111 is not ready: [needs action] check failed: test"], None)
     if state_files(case) != before:
         return f"FAIL {name}: the state folder changed\n     before {before!r}\n     after {state_files(case)!r}"
     if not out.splitlines()[-1].startswith("#1 1111111 is not ready: "):
@@ -737,11 +743,7 @@ def restart(root, name, before, after, code, want, unwanted):
         out, err = start(root, case, env, fix).communicate(timeout=30)
         if "deadline passed" not in out:
             return f"FAIL {name}: the first run ended without its deadline: {out!r}"
-    fix = dict(fix, polls=after)
-    with open(os.path.join(case, "fix.json"), "w") as f:
-        json.dump(fix, f)
-    if os.path.exists(os.path.join(case, "graphql.count")):
-        os.remove(os.path.join(case, "graphql.count"))
+    set_polls(case, fix, after)
     proc = start(root, case, env, fix)
     out, err = proc.communicate(timeout=30)
     return check(name, proc, out, err, code, want, unwanted)

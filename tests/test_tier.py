@@ -326,7 +326,6 @@ put(d, "tests/test_plain.py", "x = 1\n")
 code, out, err = tier(d, "base")
 check("both flags on one line, every test file that waits named, an untracked one too",
       out.endswith("; old rows: db/migrations/2.sql; timing: pay/a_test.go, tests/test_z.py") and "\n" not in out, out + err)
-# A listed CI path ends the line with the flag and leaves the tier as it was (#309).
 CI = "\n## CI paths\n\n- Containers: `*dockerfile*`\n- Shared packages: `Packages/*`, `go.mod`\n"
 TEN = "small: 10 changed lines in 1 files, no risk path; tests +0 in 0 new files, code +10"
 for name, path, workflow, want in (
