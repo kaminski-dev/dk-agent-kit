@@ -253,7 +253,7 @@ with tempfile.TemporaryDirectory() as tmp:
          'f(/[/"]/) // why\nf(/[\\]/"]/) // why\nf(/\\/"/) // why\nf(/\\s"/) // why\n', {1, 2, 3, 4}),
         ("a // in a regex literal's class", "src/slashes.js", "const r = /[//]/\n", set()),
         ("divisions", "src/divide.ts", 'a / b / c // why\nx = (a) / 2 + "/" // why\nx = a[0] / 2 + "/" // why\n'
-         'x = i++ / 2 + "/" // why\nx = n! / 2 + "/" // why\nx = o.in / 2 + "/" // why\nx = `1` / 2 + "/" // why\n'
+         'x = i++ / 2 + "/" // why\nx = n! / 2 + "/" // why\nx = o.return / 2 + "/" // why\nx = `1` / 2 + "/" // why\n'
          'x = /a/ / 2 + "/" // why\nx = 1. / 2 + "/" // why\n', set(range(1, 10))),
         ("regex literals by what comes before them", "src/before.js", 'return /"/ // why\nif (a) /"/.test(b) // why\n'
          'a = !/"/.test(b) // why\na = b => />"/ // why\na = b\n!/"/.test(c) // why\na = b ? /"/ : /\'/ // why\n',
