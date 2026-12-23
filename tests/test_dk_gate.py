@@ -29,8 +29,7 @@ CHECK = ("import importlib.util, json, sys\n"
          "spec.loader.exec_module(gate)\n"
          "status, _, entry = gate.check(sys.argv[2], timeout=float(sys.argv[3]))\n"
          "print(json.dumps([status, entry]))\n")
-# dk-gate on a machine of argv[2]'s [cores, GiB of RAM], null for a figure the machine does not tell.
-ON_MACHINE = """
+RUN_GATE_ON_FAKED_MACHINE = """
 import importlib.util, json, os, sys
 cores, gib = json.loads(sys.argv[2])
 sysconf = os.sysconf
@@ -562,26 +561,28 @@ def case_the_gate_gets_the_worker_limit(root):
         assert code == 0 and want in out.splitlines(), (name, code, out)
 
 
-def on_machine(root, name, cores, gib, env=None):
-    """dk-gate on a faked machine: (its slots, the worker limit its gate got). The slots are the holders a run names
-    when more slot files than any machine here has slots are held."""
+def slots_and_workers(root, name, cores, gib, env=None):
     repo = make_repo(root, name, "#!/bin/sh\necho \"workers=$DK_GATE_WORKERS\"\n")
     cache = os.path.join(root, "cache-" + name)
-
     env = gate_env(repo, cache, {"DK_GATE_WAIT": "1", **(env or {})})
 
     def gate():
-        out = subprocess.run([sys.executable, "-I", "-c", ON_MACHINE, GATE_PY, json.dumps([cores, gib]), repo],
-                             capture_output=True, text=True, env=env)
+        out = subprocess.run([sys.executable, "-I", "-c", RUN_GATE_ON_FAKED_MACHINE, GATE_PY,
+                              json.dumps([cores, gib]), repo], capture_output=True, text=True, env=env)
         return out.returncode, out.stdout + out.stderr
 
     code, out = gate()
     assert code == 0, (name, code, out)
     workers = re.search(r"^workers=(.*)$", out, re.M).group(1)
+    return slots_named_when_all_are_held(os.path.join(cache, "slots"), gate), workers
+
+
+def slots_named_when_all_are_held(slots_dir, gate):
+    more_than_any_machine_has = 20
     held = []
     try:
-        for i in range(20):
-            held.append(open(os.path.join(cache, "slots", f"slot-{i}.lock"), "w"))
+        for i in range(more_than_any_machine_has):
+            held.append(open(os.path.join(slots_dir, f"slot-{i}.lock"), "w"))
             fcntl.flock(held[-1], fcntl.LOCK_EX)
             held[-1].write(f"1 /holder-{i}\n")
             held[-1].flush()
@@ -590,31 +591,35 @@ def on_machine(root, name, cores, gib, env=None):
         for f in held:
             f.close()
     busy = re.search(r"gates are busy \((.*) held every slot\)", out)
-    assert code == 3 and busy, (name, code, out)
-    return len(busy.group(1).split(", ")), workers
+    assert code == 3 and busy, (code, out)
+    return len(busy.group(1).split(", "))
 
 
-def on_machines(root, machines):
-    """on_machine() for each (cores, GiB), all at once, since each waits a second for a slot."""
+def on_machines_in_parallel(root, machines):
     with ThreadPoolExecutor() as pool:
-        return dict(zip(machines, pool.map(lambda m: on_machine(root, f"machine-{m[0]}-{m[1]}", *m), machines)))
+        return dict(zip(machines, pool.map(lambda m: slots_and_workers(root, f"machine-{m[0]}-{m[1]}", *m), machines)))
 
 
 def case_the_slots_follow_the_machines_cores_and_memory(root):
-    machines = {(12, 18): 2, (24, 46): 4, (32, 62): 5, (8, 16): 1,
-                (32, 18): 2,  # memory limits a machine with cores to spare
-                (2, 4): 1}
-    got = on_machines(root, machines)
+    machines = {(12, 18): 2, (24, 46): 4, (32, 62): 5, (8, 16): 1, (2, 4): 1}
+    got = on_machines_in_parallel(root, machines)
     assert got == {machine: (slots, "4") for machine, slots in machines.items()}, got
 
 
+def case_memory_limits_a_machine_with_cores_to_spare(root):
+    got = slots_and_workers(root, "machine-low-memory", 32, 18)
+    assert got == (2, "4"), got
+
+
 def case_a_machine_that_does_not_tell_its_cores_or_memory_has_two_slots(root):
-    got = on_machines(root, [(None, 46), (24, None)])
-    assert got == {(None, 46): (2, "4"), (24, None): (2, "4")}, got
+    minus_one_page = -16384 / 2**30
+    machines = [(None, 46), (24, None), (24, minus_one_page)]
+    got = on_machines_in_parallel(root, machines)
+    assert got == {machine: (2, "4") for machine in machines}, got
 
 
 def case_the_environment_beats_the_machine(root):
-    got = on_machine(root, "machine-env", 24, 46, {"DK_GATE_SLOTS": "7", "DK_GATE_WORKERS": "3"})
+    got = slots_and_workers(root, "machine-env", 24, 46, {"DK_GATE_SLOTS": "7", "DK_GATE_WORKERS": "3"})
     assert got == (7, "3"), got
 
 

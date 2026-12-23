@@ -126,7 +126,6 @@ def checkout_lock(root):
 
 
 def default_slots():
-    """How many gates of DEFAULT_WORKERS workers the machine's cores and RAM hold beside the sessions."""
     cores = os.cpu_count()
     try:
         ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
