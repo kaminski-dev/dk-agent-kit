@@ -29,8 +29,10 @@ CACHE.mkdir(parents=True, exist_ok=True)
 PROBE_MAX_TMPDIR_BYTES = 50
 LONGEST_TMPDIR_IN_BASE = "/dkp-12345678/99/x"
 BASE_BYTES = PROBE_MAX_TMPDIR_BYTES - len(LONGEST_TMPDIR_IN_BASE)
-bases = [CACHE, *map(pathlib.Path, filter(None, [os.environ.get("XDG_RUNTIME_DIR")]))]
-short = [d for d in bases if d.is_dir() and len(os.fsencode(d.resolve())) <= BASE_BYTES]
+READ_ONLY = [pathlib.Path(d).resolve() for d in ("/tmp", "/var/tmp", "/dev/shm")]
+bases = [d.resolve() for d in (CACHE, *map(pathlib.Path, filter(None, [os.environ.get("XDG_RUNTIME_DIR")])))]
+short = [d for d in bases if d.is_dir() and len(os.fsencode(d)) <= BASE_BYTES and
+         not any(d.is_relative_to(r) for r in READ_ONLY)]
 if not short:
     sys.exit(f"test_probe.py needs a folder of at most {BASE_BYTES} bytes for its repos, and has only "
              f"{', '.join(map(str, bases))}: set XDG_RUNTIME_DIR to one outside /tmp, /var/tmp and /dev/shm")
