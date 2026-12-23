@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register; ready waits for dk-guard's `dk-comment-review check` on the head.
+# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register; ready waits for dk-guard's `dk-comment-review check` on the head; `--once` reads the PR a single time, beside a running watcher.
 """pr-wait: watch one GitHub pull request and print one line per real event (dk:issue-flow step 6).
 
   python3 -I pr-wait <pr> [--until ready|green|any-change|merged] [--repo owner/name] [--minutes 20] [--interval 20]
+  python3 -I pr-wait <pr> --once [--until ready|green] [--repo owner/name]
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
 from origin's github.com URL in the current checkout, whatever GH_REPO says.
@@ -29,6 +30,20 @@ the run go to stderr.
               first run of this watch, kept in the state file, so a watcher
               restarted after its monitor expired keeps it; a push does not
               move it. It polls every 60 seconds by default.
+
+--once reads the PR a single time and exits, with --until ready (the default)
+or green; merged and any-change are a usage error. It prints the events that
+are new since the last watcher, then the verdict as its last line: the
+watcher's `ready on <sha>` or `green on <sha>` (exit 0), or `<sha> is not
+ready: ...` (exit 1), which names every unmet condition, each as `[pending]`
+(it can clear by itself: a check still running, no bot verdict yet) or
+`[needs action]` (a failed check, an unresolved thread, a BEHIND branch). A
+merged or closed PR gets the watcher's own line and exit code. It runs beside
+a watcher of the same PR and changes nothing the watcher keeps. From the state
+file it reads how long ago a watcher first saw the head, so no checks at all
+count as done after those 3 minutes, and are pending when no watcher saw it.
+It cannot compare two polls as the watcher does, so right after a push it can
+miss a check that has yet to register and that the base does not require.
 
 The review bot is the one the **Review bot** line of the checkout's
 docs/agents/workflow.md names: the first backticked login ending in [bot], on
@@ -92,7 +107,7 @@ Events
 Comment edits are never events.
 
 State lives in ~/.local/state/pr-wait/. A lock makes a second watcher for the
-same PR exit at once. A state file lets a restarted watcher report what arrived
+same PR exit at once; --once takes no lock and writes no state. A state file lets a restarted watcher report what arrived
 while no watcher ran. The first run for a PR records what already exists and
 reports only what comes after.
 """
@@ -457,9 +472,9 @@ def required_checks(repo: str, base: str) -> tuple[set[str], list[str]]:
 
 class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: float, minutes: float,
-                 bot: str | None, bases: set[str], no_ci: set[str]) -> None:
+                 bot: str | None, bases: set[str], no_ci: set[str], once: bool = False) -> None:
         self.repo, self.pr, self.until, self.interval, self.minutes = repo, pr, until, interval, minutes
-        self.bot, self.bases, self.no_ci = bot, bases, no_ci
+        self.bot, self.bases, self.no_ci, self.once = bot, bases, no_ci, once
         self.owner, self.name = repo.split("/")
         self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
         state = self.load()
@@ -511,7 +526,8 @@ class Watcher:
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
         for line in lines:
             self.say(line)
-        self.save()
+        if not self.once:  # the state is the watcher's, which reports what is new since its own last poll
+            self.save()
         sys.exit(code)
 
     def fetch_pr(self) -> Json:
@@ -653,7 +669,8 @@ class Watcher:
                 self.say(f"required checks could not be read (HTTP 403 from {', '.join(forbidden)})"
                          + ("" if self.required else ", so every CI check gates"))
             gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
-            log(f"watching {self.repo}#{self.pr} until {self.until} for {self.minutes:g} minutes; required checks: {gate}; "
+            log((f"reading {self.repo}#{self.pr} once" if self.once else
+                 f"watching {self.repo}#{self.pr} until {self.until} for {self.minutes:g} minutes") + f"; required checks: {gate}; "
                 f"review bot: {self.bot if gating else 'none on ' + base}")
         checks = self.fetch_checks()
         head = pr["headRefOid"]
@@ -662,6 +679,10 @@ class Watcher:
             self.head, self.head_seen = head, time.monotonic()
             if self.until != "merged":
                 deadline = self.head_seen + self.minutes * 60
+            if self.state.get("head") != head:
+                self.state.update(head=head, head_since=time.time())
+            if self.once:  # one read sees no time pass, so it counts from when a watcher first saw the head
+                self.head_seen -= time.time() - self.state["head_since"]
         comments = pr["comments"]["nodes"]
         reviews = pr["reviews"]["nodes"]
         threads = pr["reviewThreads"]["nodes"]
@@ -688,7 +709,7 @@ class Watcher:
         # Checks appear a few seconds after a push. Two identical polls in a row
         # guard against calling a half-registered set of checks finished.
         snapshot = sorted((name, c["bucket"]) for name, c in watched.items())
-        stable = snapshot == self.prev_snapshot
+        stable = self.once or snapshot == self.prev_snapshot
         self.prev_snapshot = snapshot
         green = gate_done and stable and not fail_lines
 
@@ -796,6 +817,42 @@ class Watcher:
         checks_key, ready_key = f"checks:{head}", f"ready:{head}"
         ready_line = f"ready on {short}: {summary}"
 
+        s = "" if len(unresolved) == 1 else "s"
+        blocked_line = f"blocked by {len(unresolved)} unresolved thread{s} on {short}: {' '.join(unresolved)}"
+        if self.once:
+            # Every condition the watcher below waits or stops on; with none unmet, it prints its green or ready line.
+            act, wait = "[needs action] ", "[pending] "
+            unmet = [act + line for line in fail_lines]
+            if merge_state == "DIRTY":
+                unmet.append(act + dirty_line)
+            if self.until == "ready":
+                if merge_state == "BEHIND":
+                    unmet.append(act + behind_line)
+                if unresolved:
+                    unmet.append(act + blocked_line)
+                unmet += [act + line for line in unread_lines]
+                if gating and verdict in ("rate limited", "paused"):
+                    unmet.append(act + bot_lines[0])
+            pending = {"not started": [n for n in sorted(gate) if n not in checks],
+                       "still running": [n for n in sorted(gate) if n in checks and bucket(n) == "pending"]}
+            unmet += [f"{wait}{label}{'s' * (len(names) > 1)} {what}: {', '.join(names)}"
+                      for what, names in pending.items() if names]
+            if not gate and not gate_done:
+                unmet.append(f"{wait}no checks reported, which counts as done once a watcher has seen this head for 3 minutes")
+            if self.until == "ready":
+                if gating and not verdict:
+                    unmet.append(f"{wait}no verdict from {self.bot} on {short} yet")
+                if merge_state in (None, "UNKNOWN"):
+                    unmet.append(f"{wait}GitHub has not computed the merge state yet")
+                if held := self.unreviewed(pr, base_oid, base, head):
+                    unmet.append(act + held)
+            if unmet:
+                if all_done:
+                    self.emit(checks_key, f"checks finished on {short}: {summary}")
+                if self.until == "ready" and verdict not in (None, "rate limited", "paused"):
+                    self.say(bot_lines[0])
+                self.finish(1, [f"{short} is not {self.until}: {'; '.join(unmet)}"])
+
         # Decide whether to stop. A green or ready line carries the same summary
         # as the checks line, so it marks that event as reported.
         if self.until in ("green", "ready"):
@@ -809,8 +866,6 @@ class Watcher:
         # ready waits for the review bot's verdict only on a base it reviews.
         bot_stuck = gating and verdict in ("rate limited", "paused")
         reviewed_ok = green and (verdict or not gating) and not bot_stuck
-        s = "" if len(unresolved) == 1 else "s"
-        blocked_line = f"blocked by {len(unresolved)} unresolved thread{s} on {short}: {' '.join(unresolved)}"
         if self.until == "ready":
             if bot_stuck:
                 self.finish(1, bot_lines)
@@ -856,8 +911,10 @@ class Watcher:
             try:
                 self.poll()
                 failures = 0
+                if self.once:
+                    raise AssertionError("poll() ends a --once run")
             except GhError as error:
-                if not error.transient:
+                if not error.transient or self.once:
                     self.finish(1, [f"pr-wait stopped: {error}"])
                 failures += 1
                 log(f"poll failed ({failures}/{MAX_FAILED_POLLS}): {error}")
@@ -886,15 +943,19 @@ def main() -> None:
     parser.add_argument("--minutes", type=float,
                         help="deadline after the last head change (default 20); for merged, after the watch began (480)")
     parser.add_argument("--interval", type=float, help="seconds between polls (default 20; 60 for merged)")
+    parser.add_argument("--once", action="store_true",
+                        help="read the PR once, print the verdict as the last line and exit; with --until ready or green")
     args = parser.parse_args()
+    if args.once and args.until not in ("ready", "green"):
+        parser.error(f"--once does not go with --until {args.until}: it reads the state once, for ready or green")
     merged = args.until == "merged"
     minutes = args.minutes if args.minutes is not None else MERGED_MINUTES if merged else 20
     interval = args.interval if args.interval is not None else MERGED_INTERVAL if merged else 20
     repo, pr = parse_target(args.pr, args.repo)
-    _lock = lock(repo, pr)
+    _lock = None if args.once else lock(repo, pr)
     text = workflow()
     bot, bases = review_bot(text)
-    Watcher(repo, pr, args.until, max(interval, 0), minutes, bot, bases, no_ci(text)).run()
+    Watcher(repo, pr, args.until, max(interval, 0), minutes, bot, bases, no_ci(text), args.once).run()
 
 
 if __name__ == "__main__":
