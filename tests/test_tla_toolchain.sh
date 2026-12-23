@@ -23,8 +23,14 @@ mkdir -p "$HOME" "$TMPDIR" "$tmp/serve" "$tmp/stubs" "$tmp/sys"
 log="$tmp/downloads.log"
 : >"$log"
 
+# An rm that removes nothing, first on the caller's PATH, as Claude Code's rm wrapper is once the rm stub below calls it.
+mkdir "$tmp/caller"
+printf '#!/bin/sh\n' >"$tmp/caller/rm" && chmod +x "$tmp/caller/rm"
+PATH="$tmp/caller:$PATH"
+
 # The system tools the script may use, and nothing else from the real PATH, so
 # no real node, bun, deno, curl or git is found.
+PATH="/usr/bin:/bin:$PATH"
 for t in bash sh env uname mkdir mktemp rm mv cp ln tar gzip sha256sum shasum perl sed awk cat head tail tr cut \
   dirname basename chmod ls find sort grep; do
   p=$(command -v "$t" 2>/dev/null) && ln -s "$p" "$tmp/sys/$t"
