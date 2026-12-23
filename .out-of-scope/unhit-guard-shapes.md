@@ -137,3 +137,18 @@ A hit is one of the six that puts a new trailer into a commit on such a repo.
 The GitHub MCP server's tools for the same work were not called at all. Three of the five filed issues hold a hit of rule 26 (`surface`), which is a hint and denies nothing.
 
 Search: on 2026-12-22, `tests/hooks/extract_texts.py 2026-11-22 2026-12-21 <calls.jsonl>` over the 3,542 transcripts of that window, which gave 5,184 calls that send a text, then `tests/hooks/replay_history.py --unslop <calls.jsonl> <samples.md>` with the levels of #272. A hit is a call on one of these channels whose text `dk-unslop check` exits 1 on.
+
+### A foreground loop around `pr-wait --once` (#301)
+
+`pr-wait --once` reads the PR a single time and exits, so #301 lets it through in the foreground. A loop that repeats it until the PR is ready waits as long as the watcher does, and the wait rules do not count `pr-wait --once` as a poll inside a loop. Before #301 the guard denied every foreground `pr-wait`, in a loop or not. Verdicts on a foreground call:
+
+| Command | Before #301 | Now |
+|---|---|---|
+| `until pr-wait 42 --once; do sleep 60; done` | deny | allow |
+| `for i in $(seq 30); do pr-wait 42 --once && break; sleep 60; done` | deny | allow |
+| `repeat 30 pr-wait 42 --once` | deny | allow |
+| `until gh pr checks 42; do sleep 60; done` | deny | deny |
+
+Search: on 2026-12-23, the 10,078 distinct Bash calls in the 538 transcripts under `~/.claude/projects`, which on this machine start on 2026-12-22. 189 name `pr-wait`, 29 of them with a loop keyword at a command start. Split as the guard splits them, 3 run `pr-wait` inside a loop. Two are #300's own trials, which read three PRs once each. The third restarts a watcher without `--once` and ran in the background. None repeats `--once` on one PR. The flag is new with #300, so a search from January 2027 on says more.
+
+A hit is a foreground loop that reads the same PR with `--once` more than once.

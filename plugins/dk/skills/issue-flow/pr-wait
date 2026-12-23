@@ -107,9 +107,9 @@ Events
 Comment edits are never events.
 
 State lives in ~/.local/state/pr-wait/. A lock makes a second watcher for the
-same PR exit at once; --once takes no lock and writes no state. A state file lets a restarted watcher report what arrived
-while no watcher ran. The first run for a PR records what already exists and
-reports only what comes after.
+same PR exit at once; --once takes no lock and writes no state. A state file
+lets a restarted watcher report what arrived while no watcher ran. The first run
+for a PR records what already exists and reports only what comes after.
 """
 
 from __future__ import annotations
