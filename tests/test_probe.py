@@ -489,15 +489,14 @@ shutil.rmtree(root, ignore_errors=True)
 root = repo({}, EDIT)
 
 
-def folder_of(size, start=""):
-    """A folder in root whose path is size bytes long, its name beginning with start."""
-    path = f"{root}/{start}"
+def folder_with_path_bytes(size, name_start=""):
+    path = f"{root}/{name_start}"
     folder = pathlib.Path(path + "x" * (size - len(os.fsencode(path))))
     folder.mkdir()
     return folder
 
 
-fits, over, umlaut = folder_of(50), folder_of(51), folder_of(51, "ü")
+fits, over, umlaut = folder_with_path_bytes(50), folder_with_path_bytes(51), folder_with_path_bytes(51, "ü")
 to_over, to_fits = root / "o", root / ("to-fits" + "x" * 50)
 to_over.symlink_to(over)
 to_fits.symlink_to(fits)
@@ -515,23 +514,23 @@ for tmpdir, platform, what in [(fits, "linux", "a TMPDIR of 50 bytes on Linux"),
     r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform=platform)
     check(f"{what}: the probe runs", r.returncode == 0 and len(calls) == 2, (r.returncode, r.stderr))
 
-suggested = root / "home" / ".cache" / "dk-eval"
-suggested.parent.mkdir(parents=True)
+suggested_link = root / "home" / ".cache" / "dk-eval"
+suggested_link.parent.mkdir(parents=True)
 to_tmp = root / "h"
 (to_tmp / ".cache").mkdir(parents=True)
 (to_tmp / ".cache" / "dk-eval").symlink_to("/tmp")
 for tmpdir, what in [("/tmp", "the refusal of /tmp"), (over, "the refusal of a long TMPDIR")]:
-    r, _, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, home="/home/" + "x" * 29, platform="linux")
+    r, _, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, home="/" + "x" * 34, platform="linux")
     check(f"{what}, a home of 35 characters: a command with $HOME/.cache/dk-eval",
           r.returncode == 2 and r.stderr.splitlines()[-1].startswith(
               '  mkdir -p "$HOME/.cache/dk-eval" && TMPDIR="$HOME/.cache/dk-eval" python3 -I '), r.stderr)
-    for home, why in [("/home/" + "x" * 30, "a home of 36 characters"),
+    for home, why in [("/" + "x" * 35, "a home of 36 characters"),
                       (to_tmp, "a home whose .cache/dk-eval links to /tmp")]:
         r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, home=home, platform="linux")
         check(f"{what}, {why}: no command, the folder it needs instead",
               r.returncode == 2 and not calls and "mkdir" not in r.stderr and "dk-eval" not in r.stderr and
               "a TMPDIR of at most 50 bytes outside /tmp, /var/tmp, /dev/shm" in r.stderr, (r.returncode, r.stderr))
-    suggested.symlink_to(fits)  # $HOME/.cache/dk-eval itself is too long in this home
+    suggested_link.symlink_to(fits)
     r, _, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform="linux")
     command = r.stderr.rstrip().rpartition("\n")[2].strip()
     pasted = subprocess.run(["bash", "-c", command], cwd=root / "repo", env=r.env, capture_output=True, text=True,
@@ -540,7 +539,7 @@ for tmpdir, what in [("/tmp", "the refusal of /tmp"), (over, "the refusal of a l
           pasted.returncode == 0 and pasted.stdout.rstrip().endswith("verdict: keep") and
           f"observable: {OBS}," in pasted.stdout and len((root / "standin.log").read_text().splitlines()) == 14,
           (command, pasted.returncode, pasted.stdout, pasted.stderr))
-    suggested.unlink()
+    suggested_link.unlink()
 shutil.rmtree(root, ignore_errors=True)
 
 if failures:
