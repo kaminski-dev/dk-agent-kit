@@ -8,7 +8,8 @@ since the merge base with <base>: commits, staged, unstaged and untracked files.
 deleted lines; its files are every path it touches. The risk paths are the backticked globs in the bullets of the
 `## Risk paths` section of docs/agents/workflow.md, matched against each touched path without regard to case,
 with `*` crossing `/`. The stored-row paths are the globs of its `## Stored-row paths` section, read the same way:
-migrations, and the code whose queries decide which stored rows a user sees.
+migrations, and the code whose queries decide which stored rows a user sees. The CI paths are the globs of its optional
+`## CI paths` section, read the same way: the paths whose changes need CI before the batch.
 
     small     60 changed lines or fewer, 3 files or fewer, no risk or stored-row path, and the repo has a risk-path list
     standard  500 changed lines or fewer, no risk or stored-row path
@@ -17,12 +18,13 @@ migrations, and the code whose queries decide which stored rows a user sees.
 The one line printed starts with the tier and a colon, then says how much of the change is tests, e.g.
 `standard: 212 changed lines in 9 files, no risk path; tests +140 in 2 new files, code +51`: the lines added to test
 files, how many test files <base> does not have (a moved one included), and the lines added to every other file. The
-split only informs: the tier comes from all changed lines. Up to two flags end the line, in this order:
+split only informs: the tier comes from all changed lines. Up to three flags end the line, in this order:
 
     ; old rows: <the first matching path>   the change touches a stored-row path, so it owes dk:verify's proof on rows
                                             older than the change
     ; timing: <test file>, <test file>      a line the change adds to these test files calls a wait or a thread
                                             primitive, so their tests owe dk:verify's repeated run
+    ; ci: <the first matching path>         the change touches a CI path; the tier is what it is without the flag
 
 The timing calls are, per language and outside comments and strings:
 
@@ -222,9 +224,11 @@ def main(argv):
     paths = sorted(touched)
     old_rows = first_match(paths, section_globs(root, "Stored-row paths"))
     timing = timing_files(root, merge_base)
+    ci = first_match(paths, section_globs(root, "CI paths"))
     print("; ".join([tier(root, lines, paths, old_rows), test_split(touched, merge_base),
                      *([f"old rows: {old_rows[0]}"] if old_rows else []),
-                     *([f"timing: {', '.join(timing)}"] if timing else [])]))
+                     *([f"timing: {', '.join(timing)}"] if timing else []),
+                     *([f"ci: {ci[0]}"] if ci else [])]))
     return 0
 
 
