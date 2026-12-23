@@ -238,7 +238,9 @@ def case_every_wording_of_a_delegated_hand_back_is_a_wake(root):
             "Delegated task task:1a2b reached a terminal state (…1a2b). Use task_status with taskId task:1a2b to read the result.",
             # T3 Code 0.1.17
             "Delegated task task:1a2b (Review of #1) in child thread thread:9 [completed]:\nNo findings.",
-            "Delegated task task:1a2b reached a terminal state. Use task_status with taskId task:1a2b to read the result."]
+            "Delegated task task:1a2b reached a terminal state. Use task_status with taskId task:1a2b to read the result.",
+            "Delegated task task:1a2b is blocked on a question and cannot continue until it is answered. Read it with "
+            "t3_pending_request action read, threadId thread:9."]
     got = kinds_of(root, "hand-backs", [human("2026-10-01T09:00:00Z", "Implement #1"),
                                         *(typed(f"2026-10-01T09:0{i}:00Z", t) for i, t in enumerate(told, 1)),
                                         queued("2026-10-01T09:09:00Z", DELEGATED)])
