@@ -8,9 +8,11 @@ IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first
 the trigger does not reach, CRASH ends each session in an error (CRASH: <text>: in that text; EDITCRASH: on the edit side
 only), EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's eval fail while the edit side's runs a minute.
 """
+import atexit
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +22,12 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
 TRIGGER = "ALWAYS-PROBE-MARK"
+
+# On Linux the probe refuses a temp folder under /tmp, where CI's tempfile would put these repos.
+CACHE = pathlib.Path.home() / ".cache"
+CACHE.mkdir(parents=True, exist_ok=True)
+WORK = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-", dir=CACHE if sys.platform == "linux" else None))
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 
 failures = []
 
@@ -93,7 +101,7 @@ PROMPTS = "Fix the typo in the README.\n---\nAdd a test for the parser.\n---\nRe
 
 def repo(base_files, edits=None):
     """A git repo whose one commit holds base_files; edits then change the working tree, uncommitted."""
-    root = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-"))
+    root = pathlib.Path(tempfile.mkdtemp(dir=WORK))
     r = root / "repo"
     files = {"plugins/dk/.claude-plugin/plugin.json": '{"name": "dk"}\n',
              "plugins/dk/skills/x/SKILL.md": "---\nname: x\n---\nBase text.\n",
@@ -112,7 +120,12 @@ def repo(base_files, edits=None):
     return root
 
 
-def probe(root, *args, prompts=None, cwd=".", env=None):
+AS_PLATFORM = "import runpy, subprocess, sys; sys.platform, *sys.argv = sys.argv[1:]; " \
+              "runpy.run_path(sys.argv[0], run_name='__main__')"
+
+
+def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, platform=sys.platform):
+    """Run the probe on root's repo, its temp folder root unless tmpdir names another ("" for an unset TMPDIR)."""
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "claude").write_text(STANDIN.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
@@ -122,11 +135,16 @@ def probe(root, *args, prompts=None, cwd=".", env=None):
     path = (env["PATH"].replace("STANDIN_BIN", str(bin_dir)) if env is not None
             else os.pathsep.join([str(bin_dir), os.environ["PATH"]]))
     env = {**(os.environ if env is None else env), "PATH": path, "STANDIN_LOG": str(log), "STANDIN_TRIGGER": TRIGGER,
-           "TMPDIR": str(root)}
+           "HOME": str(root / "home"), "TMPDIR": str(root if tmpdir is None else tmpdir)}
+    if tmpdir == "":
+        for name in ("TMPDIR", "TEMP", "TMP"):
+            env.pop(name, None)
     if prompts is not None:
         (root / "prompts.md").write_text(prompts)
-    r = subprocess.run([sys.executable, "-I", str(PROBE), "--base", "main", "--prompts", str(root / "prompts.md"),
+    start = [str(PROBE)] if platform == sys.platform else ["-c", AS_PLATFORM, platform, str(PROBE)]
+    r = subprocess.run([sys.executable, "-I", *start, "--base", "main", "--prompts", str(root / "prompts.md"),
                         *args], cwd=root / "repo" / cwd, env=env, capture_output=True, text=True, timeout=300)
+    r.env = env
     entries = [json.loads(line) for line in log.read_text().splitlines()]
     return r, [e for e in entries if "argv" in e], [e for e in entries if "case" in e]
 
@@ -436,6 +454,38 @@ for what, shell in [("a shell with no pyenv", {**plain, "PATH": os.pathsep.join(
           all(c["path"] == shell["PATH"].replace("STANDIN_BIN", str(root / "bin")) and
               c["pyenv"] == {k: v for k, v in shell.items() if "PYENV" in k} for c in calls),
           (r.returncode, r.stderr, [(c["path"], c["pyenv"]) for c in calls]))
+shutil.rmtree(root, ignore_errors=True)
+
+# On Linux the eval's sandbox makes three folders read-only, and a session whose workspace is in one writes nothing.
+root = repo({}, EDIT)
+inside = [pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-", dir=d))
+          for d in ("/tmp", "/var/tmp", "/dev/shm") if pathlib.Path(d).is_dir()]
+(root / "to-tmp").symlink_to(inside[0])
+(inside[0] / "to-home").symlink_to(root)
+try:
+    for tmpdir, named, what in [("", "/tmp", "an unset TMPDIR"), ("/tmp", "/tmp", "TMPDIR=/tmp"),
+                                *[(d, d, f"a TMPDIR in {d.parent}") for d in inside],
+                                (root / "to-tmp", root / "to-tmp", "a TMPDIR that links into /tmp")]:
+        r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform="linux")
+        check(f"{what} on Linux: exit 2, the folder named, no claude call",
+              r.returncode == 2 and not calls and r.stdout == "" and
+              r.stderr.startswith(f"probe: the temp folder {named} "), (r.returncode, r.stdout, r.stderr, calls))
+    r, _, _ = probe(root, "--observable", OBS, tmpdir="", platform="linux")
+    command = r.stderr.rstrip().rpartition("\n")[2].strip()
+    pasted = subprocess.run(["bash", "-c", command], cwd=root / "repo", env=r.env, capture_output=True, text=True,
+                            timeout=300)
+    check("the command the refusal prints, pasted: the same run in a folder that works",
+          pasted.returncode == 0 and pasted.stdout.rstrip().endswith("verdict: keep") and
+          f"observable: {OBS}," in pasted.stdout and len((root / "standin.log").read_text().splitlines()) == 14,
+          (command, pasted.returncode, pasted.stdout, pasted.stderr))
+    r, calls, _ = probe(root, "--observable", OBS, tmpdir=inside[0] / "to-home", platform="linux")
+    check("a TMPDIR in /tmp that links to a folder outside: the probe runs",
+          r.returncode == 0 and len(calls) == 2, (r.returncode, r.stderr))
+    r, calls, _ = probe(root, "--observable", OBS, tmpdir=inside[0], platform="darwin")
+    check("a TMPDIR in /tmp on macOS: the probe runs", r.returncode == 0 and len(calls) == 2, (r.returncode, r.stderr))
+finally:
+    for d in inside:
+        shutil.rmtree(d, ignore_errors=True)
 shutil.rmtree(root, ignore_errors=True)
 
 if failures:
