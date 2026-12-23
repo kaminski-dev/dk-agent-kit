@@ -26,7 +26,7 @@ The monthly task starts the retro with the prompt `/dk:retro scheduled` (`dk:set
    python3 -I <base directory>/extract.py SINCE UNTIL <scratchpad>/retro/events.jsonl
    ```
 
-   `<base directory>` is the one this skill's header names. `<scratchpad>` is the session's scratchpad directory, and it is the only place the output goes: the file holds raw prompt text. Keep the lines whose `project` is the repo's main checkout or one of its worktrees, and read the `prompt` lines for the user's **corrections** (prompts that redirect or reject the agent's work). Add the repo's reverts, fix-up commits and review comments in the same window.
+   `<base directory>` is the one this skill's header names. `<scratchpad>` is the session's scratchpad directory, and it is the only place the output goes: the file holds raw prompt text. Keep the lines whose `project` is the repo's main checkout or one of its worktrees, and read the `prompt` lines for the user's **corrections** (prompts that redirect or reject the agent's work). A `wake` line is a message T3 Code wrote: an update on a watched PR, its merged or closed notice, or the hand-back of a delegated task. Add the repo's reverts, fix-up commits and review comments in the same window.
 
 3. Group the mistakes into **mistake classes**. A class counts once it has happened twice, and keeps its evidence: session and date, or commit. Then look for candidates for improvement in these categories.
 
