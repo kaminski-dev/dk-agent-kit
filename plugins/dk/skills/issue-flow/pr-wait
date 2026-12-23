@@ -43,7 +43,8 @@ a watcher of the same PR and changes nothing the watcher keeps. From the state
 file it reads how long ago a watcher first saw the head, so no checks at all
 count as done after those 3 minutes, and are pending when no watcher saw it.
 It cannot compare two polls as the watcher does, so right after a push it can
-miss a check that has yet to register and that the base does not require.
+miss a check that has yet to register and that the base does not require, a
+run the `ci` label starts on a **No CI** base included.
 
 The review bot is the one the **Review bot** line of the checkout's
 docs/agents/workflow.md names: the first backticked login ending in [bot], on
@@ -107,9 +108,9 @@ Events
 Comment edits are never events.
 
 State lives in ~/.local/state/pr-wait/. A lock makes a second watcher for the
-same PR exit at once; --once takes no lock and writes no state. A state file lets a restarted watcher report what arrived
-while no watcher ran. The first run for a PR records what already exists and
-reports only what comes after.
+same PR exit at once; --once takes no lock and writes no state. A state file
+lets a restarted watcher report what arrived while no watcher ran. The first run
+for a PR records what already exists and reports only what comes after.
 """
 
 from __future__ import annotations

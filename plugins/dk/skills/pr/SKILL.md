@@ -65,7 +65,7 @@ Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base direct
 - **Standard**: the template.
 - **Risky**: the template, with `dk:blast-radius` in Merge Danger whatever the door.
 
-**CI label.** When the tier line carries `ci: <path>`, read [ci-label.md](ci-label.md). Without the flag add no label, Risky included. Never remove the label.
+**CI label.** When the tier line carries `ci: <path>`, read [ci-label.md](ci-label.md). Without the flag add no label, Risky included. Never remove the label, which the maintainer may add by hand.
 
 ### Title
 

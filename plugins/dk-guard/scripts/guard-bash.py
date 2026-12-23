@@ -2091,7 +2091,7 @@ API_QUERY = r"(?=" + END + r"\sgraphql\b)(?=" + END + r"\s(?:-[fF]\s*|--(?:raw-)
 GH_POLL = r"\bgh" + GH_REPO_FLAG + r"\s+(?:(?:" + "|".join(
     rf"{group}\s+(?:{'|'.join(subs)})" for group, subs in READS.items()) + r")\b|api\b(?:" + API_QUERY \
     + r"|(?!" + END + r"\sgraphql\b)(?:(?!" + END + API_WRITE + r")|(?=" + END + API_GET + r"))))"
-EXITS_AT_ONCE = {"-h", "--help", "--once"}  # --once reads the PR a single time
+EXITS_AT_ONCE = {"-h", "--help", "--once"}
 NOT_AT_ONCE = r"(?!" + END + r"(?<![<>\s])\s+(?:" + "|".join(sorted(EXITS_AT_ONCE)) + r")\b)"  # `> --help` is a file
 RAW_WAITS = [LazyPattern(p, re.S) for p in (
     START + PREFIX + r"(gh)" + GH_REPO_FLAG + r"\s+(?:pr\s+checks\b" + END + r"\s--watch\b(?!=false)|run\s+watch\b)",

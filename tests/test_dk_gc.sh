@@ -324,7 +324,6 @@ else
   echo "dk-gc: skipped the ignored name that is not UTF-8: this file system refuses it"
 fi
 
-# --help names the ignored files that go with a worktree.
 out=$("$dkgc" --help)
 for name in node_modules evals/results '.env*'; do has "$out" "$name"; done
 
