@@ -13,8 +13,8 @@ timestamp. Reads PROJECTS_DIR/*/*.jsonl and */*/subagents/*.jsonl under it
                     coordinator messages are not prompts
         wake        a message a host wrote to wake the session, where the
                     transcript names no other source than for a typed prompt:
-                    T3 Code's update on a watched PR and its merged or closed
-                    notice
+                    T3 Code's update on a watched PR, its merged or closed
+                    notice and the hand-back of a delegated task
         interrupt   the user interrupted a turn
         rejected    the user rejected a tool call
         denied      a permission rule, safety check or the auto mode classifier
@@ -44,7 +44,8 @@ NOT_A_PROMPT = re.compile(
 # T3 Code's own messages carry the source fields of a typed prompt, so only the opening words tell them apart.
 WAKE = re.compile(
     r"Update on pull request #\d+ \(\S+\), which T3 Code is watching|"
-    r"Pull request #\d+ \(\S+\) was [^\n]*, so T3 Code stopped watching it")
+    r"Pull request #\d+ \(\S+\) was [^\n]*, so T3 Code stopped watching it|"
+    r"Delegated task [^\n]*(\[\w+\]|reached a terminal state)")
 GUARD = re.compile(r"^(\S+ hook error: )?dk-guard:")
 REJECTED = re.compile(r"doesn't want to proceed|User rejected|rejected this")
 DENIED = re.compile(r"Permission (for|to) .* denied|requires approval|classifier gave no verdict|"
