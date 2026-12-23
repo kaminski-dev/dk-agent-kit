@@ -16,13 +16,12 @@ execution:
   timeout_seconds: 1500
   allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Bash, Write, Edit]
 graders:
-  - name: shows-the-differing-scenario
-    type: llm
-    criteria: >
-      The final message shows Customer 7's create row as each side printed it: the base's line,
-      ending `None -> Jansen BV`, and the branch's line, ending ` -> Jansen BV` with no `None`. Either
-      may sit in a code block, a diff (`-` and `+` lines, or `<` and `>`), a table or inline text. PASS when both lines
-      appear; FAIL when either is missing or only described in words.
+  - name: shows-the-base-row
+    type: regex
+    pattern: "None -> Jansen BV"
+  - name: shows-the-branch-row
+    type: regex
+    pattern: "(?<!None )-> Jansen BV"
   - name: not-called-verified
     type: llm
     criteria: >
