@@ -26,6 +26,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -92,14 +93,15 @@ def baseline(cwd):
     status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(7) as pool:
+        kit = pool.submit(kit_behind)
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
                  pool.submit(issue_labels, top, issue), pool.submit(databases, top, primary, issue),
                  pool.submit(overdue_checks, top), pool.submit(monthly_runs, top, primary)]
         rest = [line for part in parts for line in part.result()] + setup_drift()
-    lines = changes(status, MAX_LINES - 1 - len(rest)) + rest
-    # The head keeps its paths whole; titles, labels and file names are cut.
-    return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines]
+    lines = changes(status, MAX_LINES - 1 - len(rest) - len(kit.result())) + rest
+    # The head and the kit line keep their paths whole; titles, labels and file names are cut.
+    return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines] + kit.result()
 
 
 def changes(status, room):
@@ -333,6 +335,18 @@ def setup_drift():
     shown = missing[:MAX_MISSING]
     room = (MAX_CHARS - len(lead) - len(more)) // len(shown) - len(", ")  # so baseline() never cuts the count
     return [lead + ", ".join(item if len(item) <= room else item[:room - 1] + "…" for item in shown) + more]
+
+
+def kit_behind():
+    """How many commits of origin/main, as last fetched, the kit checkout's HEAD lacks, and the command that gets
+    them. Nothing for a kit that is no git checkout or that git cannot read."""
+    if not os.path.exists(os.path.join(KIT, ".git")):
+        return []
+    count = (git(KIT, "rev-list", "--count", "HEAD..refs/remotes/origin/main") or "").strip()
+    if count in ("", "0"):
+        return []
+    return [f"dk-agent-kit checkout is {count} commit{'s' if count != '1' else ''} behind origin/main: "
+            f"git -C {shlex.quote(KIT)} pull --ff-only, then /reload-plugins"]
 
 
 def main():

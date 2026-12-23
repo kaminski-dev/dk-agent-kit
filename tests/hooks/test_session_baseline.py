@@ -615,6 +615,43 @@ def case_setup_line_reads_the_paths_bootstrap_writes(root):
     assert (setup_line(out) or "").endswith(": attribution.pr"), out
 
 
+def kit_checkout(root, name, behind=0, branch=None):
+    """A clone of a kit whose origin gained `behind` commits since, fetched, on main or on a branch of its own; the
+    clone's path, its origin's and the hook's in the clone."""
+    origin, kit = os.path.join(root, name + "-origin"), os.path.join(root, name + "-kit")
+    make_kit(origin)
+    make_repo(root, name + "-origin")
+    subprocess.run(["git", "clone", "-q", origin, kit], check=True)
+    if branch:
+        subprocess.run(["git", "-C", kit, "checkout", "-q", "-b", branch], check=True)
+        commit(kit, 1)
+    commit(origin, behind)
+    subprocess.run(["git", "-C", kit, "fetch", "-q"], check=True)
+    return kit, origin, os.path.join(kit, "plugins", "dk-guard", "scripts", "session-baseline.py")
+
+
+def commit(repo, count):
+    for _ in range(count):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", repo, "commit", "-q",
+                        "--allow-empty", "-m", "more"], check=True)
+
+
+def kit_line(out):
+    return next((line for line in out.splitlines() if "/reload-plugins" in line), None)
+
+
+def case_kit_checkout_behind_its_origin_is_named(root):
+    repo = make_repo(root, "stale-kit")
+    kit, _, hook = kit_checkout(root, "stale-kit", behind=2)
+    home = make_home(root, "stale-kit", without("attribution"))
+    code, out, err = run(repo, make_stubs(root, "stale-kit"), env={"HOME": home}, hook=hook)
+    assert code == 0 and err == "", (code, err)
+    assert out.splitlines()[-2:] == [
+        "dk-agent-kit setup behind, run its ./bootstrap.sh: attribution",
+        f"dk-agent-kit checkout is 2 commits behind origin/main: git -C {kit} pull --ff-only, then /reload-plugins",
+    ], out
+
+
 def case_unexpected_payload_is_silent(root):
     repo = make_repo(root, "payload")
     stubs = make_stubs(root, "payload")
