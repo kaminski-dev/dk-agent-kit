@@ -25,6 +25,10 @@ A probe started with pyenv's python3 hands the sessions its environment without 
 interpreter, PYENV_VERSION included (a `pyenv shell` choice too): a session's python3 resolves through the shims, as
 in an eval started from the shell, since the eval's sandbox blocks a pyenv version's libpython.
 
+On Linux the sandbox needs bubblewrap (`apt install bubblewrap`) and a TMPDIR outside /tmp, /var/tmp and /dev/shm,
+which it makes read-only: a session there could write nothing in its workspace, so the probe stops before the first
+one and prints the command to run instead. An unset TMPDIR means /tmp.
+
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
 background when the bound comes within 300 s (the eval's own start and grading) of one Bash call's 1800 s. Both sides run at once, each --concurrency sessions at a time (default 3,
@@ -62,6 +66,7 @@ GRANTED = ["Bash", "Write", "Edit"]
 CASES = "probe-cases"
 MAX_CONCURRENCY = 8  # the eval's own limit
 ERROR_WIDTH = 500  # the eval's 800-character message on a missing sandbox names the tool to install by character 450
+READ_ONLY = ("/tmp", "/var/tmp", "/dev/shm")  # to a session in the eval's Linux sandbox
 BASH_MAX, BASH_MARGIN = 1800, 300  # one Bash call's longest timeout, and the eval's start and grading beyond the bound
 
 Tally = collections.namedtuple("Tally", "shown done errored")
@@ -149,6 +154,17 @@ def shell_env(env):
 
 def git(*args, **kw):
     return subprocess.run(["git", *args], capture_output=True, check=False, **kw)
+
+
+def refuse_read_only_temp():
+    folder = tempfile.gettempdir()
+    real = pathlib.Path(folder).resolve()
+    if sys.platform != "linux" or not any(real.is_relative_to(pathlib.Path(d).resolve()) for d in READ_ONLY):
+        return
+    outside = '"$HOME/.cache/dk-eval"'
+    fail(f"the temp folder {folder} is in one of {', '.join(READ_ONLY)}, which the eval's Linux sandbox makes "
+         "read-only: no session could write its workspace. Run the probe with a TMPDIR outside them:\n"
+         f"  mkdir -p {outside} && TMPDIR={outside} {shlex.join(['python3', '-I', *sys.argv])}")
 
 
 def snapshot_worktree(root, dest):
@@ -290,6 +306,7 @@ def main(argv):
     dirty = " with uncommitted changes" if git("-C", str(root), "status", "--porcelain").stdout.strip() else ""
     ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_full}").stdout.decode().strip()
 
+    refuse_read_only_temp()
     work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
     try:
         trees = {"edit": work / "edit" / "tree", "base": work / "base" / "tree"}
