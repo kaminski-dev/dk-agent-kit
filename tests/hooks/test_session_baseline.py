@@ -533,8 +533,9 @@ def case_setup_line_fits_and_keeps_its_count(root):
     assert line.endswith(f" and {1 + len(FRAGMENT['autoMode']['hard_deny']) - 3} more"), out
 
 
-def case_setup_line_survives_a_full_baseline(root):
-    repo = make_repo(root, "packed", "feat/9-packed")
+def full_repo(root, name):
+    """A repo and stubs whose baseline has every line but those on the kit, and more changed files than fit."""
+    repo = make_repo(root, name, f"feat/9-{name}")
     add_worktrees(repo, 6)
     os.makedirs(os.path.join(repo, "docs", "agents"))
     with open(os.path.join(repo, "docs", "agents", "verify.md"), "w") as f:
@@ -542,12 +543,17 @@ def case_setup_line_survives_a_full_baseline(root):
     for i in range(40):
         with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
             f.write("x\n")
-    stubs = make_stubs(root, "packed", {
+    stubs = make_stubs(root, name, {
         "gh pr-list": json.dumps([{"number": 3, "title": "Full", "url": "https://x/pull/3"}]),
         "gh issue-view": json.dumps({"number": 9, "title": "Full", "state": "OPEN", "labels": []}),
         "gh issue-list": awaiting(),
-        "docker ps": "".join(f"dk-pg-packed-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
+        "docker ps": "".join(f"dk-pg-{name}-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
     })
+    return repo, stubs
+
+
+def case_setup_line_survives_a_full_baseline(root):
+    repo, stubs = full_repo(root, "packed")
     _, out, _ = run(repo, stubs, env={"HOME": make_home(root, "packed", {}, aliases=False)})
     assert len(out.splitlines()) == 15 and setup_line(out), out
     assert OVERDUE in out and "monthly runs due" in out and "dk-pg #9: … 17 more" in out, out
@@ -633,7 +639,7 @@ def kit_checkout(root, name, behind=0, branch=None):
 def commit(repo, count):
     for _ in range(count):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", repo, "commit", "-q",
-                        "--allow-empty", "-m", "more"], check=True)
+                        "--allow-empty", "-m", f"more in {repo}"], check=True)
 
 
 def kit_line(out):
@@ -650,6 +656,49 @@ def case_kit_checkout_behind_its_origin_is_named(root):
         "dk-agent-kit setup behind, run its ./bootstrap.sh: attribution",
         f"dk-agent-kit checkout is 2 commits behind origin/main: git -C {kit} pull --ff-only, then /reload-plugins",
     ], out
+
+
+def case_level_kit_checkout_says_nothing(root):
+    repo = make_repo(root, "level-kit")
+    _, _, hook = kit_checkout(root, "level-kit")
+    code, out, err = run(repo, make_stubs(root, "level-kit"), hook=hook)
+    assert (code, out, err) == (0, "level-kit · main · primary checkout\nuncommitted: none\n", ""), (code, out, err)
+
+
+def case_kit_checkout_on_a_branch_is_measured_against_origin_main(root):
+    repo = make_repo(root, "branch-kit")
+    kit, _, hook = kit_checkout(root, "branch-kit", behind=1, branch="feat/1-x")
+    subprocess.run(["git", "-C", kit, "branch", "-q", "-f", "main", "origin/main"], check=True)
+    _, out, _ = run(repo, make_stubs(root, "branch-kit"), hook=hook)
+    assert "checkout is 1 commit behind origin/main: " in (kit_line(out) or ""), out
+
+
+def case_kit_outside_a_readable_checkout_says_nothing(root):
+    """No checkout of its own though a stale one surrounds it, one without an origin, one git cannot read."""
+    repo = make_repo(root, "no-kit")
+    kit, _, _ = kit_checkout(root, "no-kit", behind=1)
+    inside = make_kit(os.path.join(kit, "cache"))
+    lone, _, lone_hook = kit_checkout(root, "lone", behind=1)
+    subprocess.run(["git", "-C", lone, "remote", "remove", "origin"], check=True)
+    broken, _, broken_hook = kit_checkout(root, "broken", behind=1)
+    os.unlink(os.path.join(broken, ".git", "HEAD"))
+    for n, hook in enumerate((inside, lone_hook, broken_hook)):
+        code, out, err = run(repo, make_stubs(root, f"no-kit-{n}"), hook=hook)
+        assert (code, out, err) == (0, "no-kit · main · primary checkout\nuncommitted: none\n", ""), (n, code, out, err)
+
+
+def case_kit_line_survives_a_full_baseline(root):
+    """Last of the 15 lines, and whole where the checkout's path alone passes the length other lines are cut at."""
+    repo, stubs = full_repo(root, "brimful")
+    deep = os.path.join(root, *["a-long-directory-name-for-the-kit-" * 4] * 2)
+    os.makedirs(deep)
+    kit, _, hook = kit_checkout(deep, "brimful", behind=2)
+    _, out, _ = run(repo, stubs, env={"HOME": make_home(root, "brimful", {}, aliases=False)}, hook=hook)
+    lines = out.splitlines()
+    assert len(lines) == 15 and setup_line(out) == lines[-2] and OVERDUE in lines, out
+    assert "monthly runs due" in out and "dk-pg #9: … 17 more" in out and "uncommitted: 41 files" in lines, out
+    assert lines[-1] == ("dk-agent-kit checkout is 2 commits behind origin/main: "
+                         f"git -C {kit} pull --ff-only, then /reload-plugins"), out
 
 
 def case_unexpected_payload_is_silent(root):
