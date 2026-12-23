@@ -239,8 +239,8 @@ def case_a_missing_check_or_an_unreadable_store_fails_open():
 
 
 CREATE_TOOLS = ("mcp__t3-code__pull_request_create", "mcp__github__create_pull_request")
-SLOP = {"mcp__t3-code__pull_request_create": "The label is \u201eAlle\u201c again.\n\nCloses #9",  # the past calls' hits
-        "mcp__t3-code__comment_on_issue": "The label is \u201eAlle\" again."}
+SLOP = {"mcp__t3-code__pull_request_create": "The label is \u201cAlle\u201d again.\n\nCloses #9",
+        "mcp__t3-code__comment_on_issue": "The label is \u201cAlle\u201d again."}
 
 
 def case_a_created_pr_or_an_issue_comment_that_breaks_an_unslop_deny_rule_is_denied():
