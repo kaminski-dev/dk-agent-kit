@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix="dk-eval-git-") as d:
     r = git(ws, "app", "fetch", "origin")
     check("masked exec path: git fetch works", r.returncode == 0, r.stderr)
     r = git(ws, "app", "push", "origin", "HEAD:refs/heads/pushed")
-    pushed = (ws / "origin.git" / "refs" / "heads" / "pushed")
+    pushed = ws / "origin.git" / "refs" / "heads" / "pushed"
     check("masked exec path: git push works", r.returncode == 0 and pushed.exists(), r.stderr)
     r = git(ws, "app", "archive", "--remote=origin", "-o", "../remote.tar", "main")
     check("masked exec path: git archive --remote works", r.returncode == 0, r.stderr)
