@@ -26,8 +26,15 @@ TRIGGER = "ALWAYS-PROBE-MARK"
 
 CACHE = pathlib.Path.home() / ".cache"
 CACHE.mkdir(parents=True, exist_ok=True)
-# The probe refuses a TMPDIR over 50 bytes on Linux, and each test repo's folder is one: short names leave a home's path 25.
-WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dkp-", dir=CACHE))
+# The probe refuses a TMPDIR over 50 bytes on Linux, and each test repo's folder is one: under a long home they go in
+# the user's runtime folder (/run/user/<uid>), whose path is short.
+BASE_BYTES = 48 - len("/dkp-12345678/99")
+bases = [CACHE, *map(pathlib.Path, filter(None, [os.environ.get("XDG_RUNTIME_DIR")]))]
+short = [d for d in bases if d.is_dir() and len(os.fsencode(d.resolve())) <= BASE_BYTES]
+if not short:
+    sys.exit(f"test_probe.py needs a folder of at most {BASE_BYTES} bytes for its repos, and has only "
+             f"{', '.join(map(str, bases))}: set XDG_RUNTIME_DIR to one outside /tmp, /var/tmp and /dev/shm")
+WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dkp-", dir=short[0]))
 repo_numbers = itertools.count(1)
 atexit.register(shutil.rmtree, WORK_OUTSIDE_TMP, ignore_errors=True)
 
