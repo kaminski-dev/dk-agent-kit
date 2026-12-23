@@ -29,7 +29,8 @@ printf '#!/bin/sh\n' >"$tmp/caller/rm" && chmod +x "$tmp/caller/rm"
 PATH="$tmp/caller:$PATH"
 
 # The system tools the script may use, and nothing else from the real PATH, so
-# no real node, bun, deno, curl or git is found.
+# no real node, bun, deno, curl or git is found. /usr/bin and /bin are searched before the caller's PATH.
+PATH="/usr/bin:/bin:$PATH"
 for t in bash sh env uname mkdir mktemp rm mv cp ln tar gzip sha256sum shasum perl sed awk cat head tail tr cut \
   dirname basename chmod ls find sort grep; do
   p=$(command -v "$t" 2>/dev/null) && ln -s "$p" "$tmp/sys/$t"
