@@ -176,6 +176,7 @@ for label in ("\u201eSpeichern\u201c", "\u201eAnuluj\u201d", "\u201eAlle\""):
         expect(f"rule 19: {text!r} after {label}", f"The button {label} is gone, {text}.\n", [f"t.md:1: rule 19: {phrase}"])
         expect(f"rule 19: {text!r} before {label}", f"See {text} and {label}.\n", [f"t.md:1: rule 19: {phrase}"])
 expect("rule 19: letters right after a label in low quotes", "The \u201eAlle\u201cs, the \u201eAnuluj\u201ds and the \u201eAlle\"s are gone.\n", [])
+expect("rule 19: single quotes and an apostrophe inside low quotes", "The label \u201ePress \u2018Cancel\u2019, it\u2019s here\u201c is gone.\n", [])
 expect("rule 19: a low quote that closes on the next line", "The button \u201eSave\nnow\u201c is gone.\n",
        ["t.md:1: rule 19: \u201eSave", "t.md:2: rule 19: now\u201c"])
 expect("the other rules read a label in low quotes", "The labels \u201eCrucial\u201c and \u201ePay \u2192 done\" are gone.\n",

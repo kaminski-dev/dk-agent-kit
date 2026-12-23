@@ -11,9 +11,9 @@ skill; a hit of a hint-level rule has `hint` in front. The rules:
 Never reported: fenced blocks, code spans, block quotes (the lines that start with `>`), URLs and link targets, HTML
 comments, a table cell that holds only a dash, a commit message's trailer lines, and lines that start with `Closes #N`
 or `Refs #N`. Rule 13 also skips what stands in double quotes on one line. Rule 19 skips a quotation in low quotes that
-closes on its line and holds no other, such as a German or Polish label. --skip-lines names a file, such as a PR
-template, whose lines are skipped where the text holds them as they are; a ticked checkbox still counts as the
-template's line.
+closes on its line and holds no other double quote mark, such as a German or Polish label. --skip-lines names a file,
+such as a PR template, whose lines are skipped where the text holds them as they are; a ticked checkbox still counts as
+the template's line.
 
 A rule marked `en` is applied to an English text only. A text is taken for German when it holds more of German's common
 words than of English's, what is skipped left out. In an English text those rules leave out each line that holds more of
