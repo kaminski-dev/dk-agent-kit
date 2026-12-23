@@ -23,11 +23,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
 TRIGGER = "ALWAYS-PROBE-MARK"
 
-# On Linux the probe refuses a temp folder under /tmp, where CI's tempfile would put these repos.
 CACHE = pathlib.Path.home() / ".cache"
 CACHE.mkdir(parents=True, exist_ok=True)
-WORK = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-", dir=CACHE if sys.platform == "linux" else None))
-atexit.register(shutil.rmtree, WORK, ignore_errors=True)
+WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-", dir=CACHE if sys.platform == "linux" else None))
+atexit.register(shutil.rmtree, WORK_OUTSIDE_TMP, ignore_errors=True)
 
 failures = []
 
@@ -101,7 +100,7 @@ PROMPTS = "Fix the typo in the README.\n---\nAdd a test for the parser.\n---\nRe
 
 def repo(base_files, edits=None):
     """A git repo whose one commit holds base_files; edits then change the working tree, uncommitted."""
-    root = pathlib.Path(tempfile.mkdtemp(dir=WORK))
+    root = pathlib.Path(tempfile.mkdtemp(dir=WORK_OUTSIDE_TMP))
     r = root / "repo"
     files = {"plugins/dk/.claude-plugin/plugin.json": '{"name": "dk"}\n',
              "plugins/dk/skills/x/SKILL.md": "---\nname: x\n---\nBase text.\n",
@@ -120,12 +119,12 @@ def repo(base_files, edits=None):
     return root
 
 
+UNSET = object()
 AS_PLATFORM = "import runpy, subprocess, sys; sys.platform, *sys.argv = sys.argv[1:]; " \
               "runpy.run_path(sys.argv[0], run_name='__main__')"
 
 
 def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, platform=sys.platform):
-    """Run the probe on root's repo, its temp folder root unless tmpdir names another ("" for an unset TMPDIR)."""
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "claude").write_text(STANDIN.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
@@ -136,7 +135,7 @@ def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, platform=sy
             else os.pathsep.join([str(bin_dir), os.environ["PATH"]]))
     env = {**(os.environ if env is None else env), "PATH": path, "STANDIN_LOG": str(log), "STANDIN_TRIGGER": TRIGGER,
            "HOME": str(root / "home"), "TMPDIR": str(root if tmpdir is None else tmpdir)}
-    if tmpdir == "":
+    if tmpdir is UNSET:
         for name in ("TMPDIR", "TEMP", "TMP"):
             env.pop(name, None)
     if prompts is not None:
@@ -279,6 +278,9 @@ for keep in ([], ["--keep"]):
           sorted(line for line in lines[:-1] if line.startswith("error: ")) ==
           [f"error: {side} side: {text}" for side in ("base", "edit") for text in (NO_BWRAP, "timed out")],
           (r.returncode, r.stdout, r.stderr))
+r, _, _ = probe(root, "--observable", OBS, "--count", "1", prompts="Run a | b\n")
+check("a | in a prompt: escaped, so its table row keeps its cells",
+      "| 1 | Run a \\| b | 2/2 | 0/2 | keep |" in r.stdout.splitlines(), r.stdout)
 r, _, _ = probe(root, "--observable", OBS, prompts="EDITCRASH: no sandbox\n---\nEDITCRASH: no sandbox\n---\nEDITCRASH: no sandbox\n")
 check("only the edit side's sessions all errored: its error alone",
       [line for line in r.stdout.splitlines() if line.startswith("error: ")] == ["error: edit side: no sandbox"] and
@@ -463,14 +465,14 @@ inside = [pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-", dir=d))
 (root / "to-tmp").symlink_to(inside[0])
 (inside[0] / "to-home").symlink_to(root)
 try:
-    for tmpdir, named, what in [("", "/tmp", "an unset TMPDIR"), ("/tmp", "/tmp", "TMPDIR=/tmp"),
+    for tmpdir, named, what in [(UNSET, "/tmp", "an unset TMPDIR"), ("/tmp", "/tmp", "TMPDIR=/tmp"),
                                 *[(d, d, f"a TMPDIR in {d.parent}") for d in inside],
                                 (root / "to-tmp", root / "to-tmp", "a TMPDIR that links into /tmp")]:
         r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform="linux")
         check(f"{what} on Linux: exit 2, the folder named, no claude call",
               r.returncode == 2 and not calls and r.stdout == "" and
               r.stderr.startswith(f"probe: the temp folder {named} "), (r.returncode, r.stdout, r.stderr, calls))
-    r, _, _ = probe(root, "--observable", OBS, tmpdir="", platform="linux")
+    r, _, _ = probe(root, "--observable", OBS, tmpdir=UNSET, platform="linux")
     command = r.stderr.rstrip().rpartition("\n")[2].strip()
     pasted = subprocess.run(["bash", "-c", command], cwd=root / "repo", env=r.env, capture_output=True, text=True,
                             timeout=300)
