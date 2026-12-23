@@ -31,12 +31,12 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def scaffold(case):
+def scaffold(case, path=os.environ["PATH"]):
     """Run a case's scaffold_script in a fresh HOME/cwd and return the workspace."""
     home = pathlib.Path(tempfile.mkdtemp(prefix="dk-eval-")) / "home"
     ws = home / "cwd"
     ws.mkdir(parents=True)
-    env = {"PATH": os.environ["PATH"], "HOME": str(home), "TMPDIR": tempfile.gettempdir(), "TERM": "dumb"}
+    env = {"PATH": path, "HOME": str(home), "TMPDIR": tempfile.gettempdir(), "TERM": "dumb"}
     script = EVALS / case / "scaffold.sh"
     r = subprocess.run(["bash", str(script)], cwd=ws, env=env, capture_output=True, text=True)
     if r.returncode != 0:
@@ -109,6 +109,38 @@ left = sorted(p.name for p in (ws / ".tracker").glob("pr-*"))
 check("353: a failed extraction leaves no checkout in .tracker", left == [], left)
 
 shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
+# --- The fixture's remote when the session's sandbox masks git's exec path (#294) ------------------
+
+# The scaffold runs outside the sandbox, so the programs work while the workspace is built. The Linux sandbox then
+# masks <exec path>/git with /dev/null, and on Debian git-upload-pack and its siblings are symlinks to that file.
+# An executable that exits 1 would not do: git looks in its exec path before PATH and would never reach the stand-ins.
+with tempfile.TemporaryDirectory(prefix="dk-eval-git-") as d:
+    exec_path, stub = pathlib.Path(d, "git-core"), pathlib.Path(d, "bin")
+    exec_path.mkdir()
+    stub.mkdir()
+    real_git = shutil.which("git")
+    real_exec_path = subprocess.run([real_git, "--exec-path"], capture_output=True, text=True).stdout.strip()
+    programs = ("git", "git-upload-pack", "git-receive-pack", "git-upload-archive")
+    for program in programs:
+        (exec_path / program).symlink_to(f"{real_exec_path}/{program}")
+    (stub / "git").write_text(f"#!/bin/sh\nGIT_EXEC_PATH='{exec_path}' exec '{real_git}' \"$@\"\n")
+    (stub / "git").chmod(0o755)
+    ws = scaffold("implement-353", path=f"{stub}:{os.environ['PATH']}")
+    for program in programs:
+        (exec_path / program).unlink()
+        (exec_path / program).symlink_to("/dev/null")
+
+    r = git(ws, "app", "--exec-path")
+    check("masked exec path: the workspace's git uses the masked folder", r.stdout.strip() == str(exec_path), r.stdout)
+    r = git(ws, "app", "fetch", "origin")
+    check("masked exec path: git fetch works", r.returncode == 0, r.stderr)
+    r = git(ws, "app", "push", "origin", "HEAD:refs/heads/pushed")
+    pushed = ws / "origin.git" / "refs" / "heads" / "pushed"
+    check("masked exec path: git push works", r.returncode == 0 and pushed.exists(), r.stderr)
+    r = git(ws, "app", "archive", "--remote=origin", "-o", "../remote.tar", "main")
+    check("masked exec path: git archive --remote works", r.returncode == 0, r.stderr)
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # --- Fan-out fixture: #353, #376 and #380 in one run; #353 and #376 edit the same query ----------
 
