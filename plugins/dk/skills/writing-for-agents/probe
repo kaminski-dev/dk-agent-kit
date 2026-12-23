@@ -25,9 +25,10 @@ A probe started with pyenv's python3 hands the sessions its environment without 
 interpreter, PYENV_VERSION included (a `pyenv shell` choice too): a session's python3 resolves through the shims, as
 in an eval started from the shell, since the eval's sandbox blocks a pyenv version's libpython.
 
-On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`) and a short TMPDIR outside /tmp,
-/var/tmp and /dev/shm, which it makes read-only: a session there could write nothing in its workspace, so the probe
-stops before the first one and prints the command to run instead. An unset TMPDIR means /tmp.
+On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`) and a TMPDIR outside /tmp, /var/tmp
+and /dev/shm, which it makes read-only: a session there could write nothing in its workspace, so the probe stops before
+the first one and prints the command to run instead. An unset TMPDIR means /tmp. Keep TMPDIR at most 50 characters
+long, which the probe does not check: under a longer one the sandbox does not start, and no shell command runs.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
