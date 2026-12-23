@@ -9,6 +9,7 @@ the trigger does not reach, CRASH ends each session in an error (CRASH: <text>: 
 only), EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's eval fail while the edit side's runs a minute.
 """
 import atexit
+import itertools
 import json
 import os
 import pathlib
@@ -25,7 +26,18 @@ TRIGGER = "ALWAYS-PROBE-MARK"
 
 CACHE = pathlib.Path.home() / ".cache"
 CACHE.mkdir(parents=True, exist_ok=True)
-WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-test-", dir=CACHE if sys.platform == "linux" else None))
+PROBE_MAX_TMPDIR_BYTES = 50
+LONGEST_TMPDIR_IN_BASE = "/dkp-12345678/99/x"
+BASE_BYTES = PROBE_MAX_TMPDIR_BYTES - len(LONGEST_TMPDIR_IN_BASE)
+READ_ONLY = [pathlib.Path(d).resolve() for d in ("/tmp", "/var/tmp", "/dev/shm")]
+bases = [d.resolve() for d in (CACHE, *map(pathlib.Path, filter(None, [os.environ.get("XDG_RUNTIME_DIR")])))]
+short = [d for d in bases if d.is_dir() and len(os.fsencode(d)) <= BASE_BYTES and
+         not any(d.is_relative_to(r) for r in READ_ONLY)]
+if not short:
+    sys.exit(f"test_probe.py needs a folder of at most {BASE_BYTES} bytes for its repos, and has only "
+             f"{', '.join(map(str, bases))}: set XDG_RUNTIME_DIR to one outside /tmp, /var/tmp and /dev/shm")
+WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dkp-", dir=short[0]))
+repo_numbers = itertools.count(1)
 atexit.register(shutil.rmtree, WORK_OUTSIDE_TMP, ignore_errors=True)
 
 failures = []
@@ -100,7 +112,7 @@ PROMPTS = "Fix the typo in the README.\n---\nAdd a test for the parser.\n---\nRe
 
 def repo(base_files, edits=None):
     """A git repo whose one commit holds base_files; edits then change the working tree, uncommitted."""
-    root = pathlib.Path(tempfile.mkdtemp(dir=WORK_OUTSIDE_TMP))
+    root = WORK_OUTSIDE_TMP / str(next(repo_numbers))
     r = root / "repo"
     files = {"plugins/dk/.claude-plugin/plugin.json": '{"name": "dk"}\n',
              "plugins/dk/skills/x/SKILL.md": "---\nname: x\n---\nBase text.\n",
@@ -124,7 +136,7 @@ AS_PLATFORM = "import runpy, subprocess, sys; sys.platform, *sys.argv = sys.argv
               "runpy.run_path(sys.argv[0], run_name='__main__')"
 
 
-def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, platform=sys.platform):
+def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, platform=sys.platform):
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "claude").write_text(STANDIN.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
@@ -134,7 +146,7 @@ def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, platform=sy
     path = (env["PATH"].replace("STANDIN_BIN", str(bin_dir)) if env is not None
             else os.pathsep.join([str(bin_dir), os.environ["PATH"]]))
     env = {**(os.environ if env is None else env), "PATH": path, "STANDIN_LOG": str(log), "STANDIN_TRIGGER": TRIGGER,
-           "HOME": str(root / "home"), "TMPDIR": str(root if tmpdir is None else tmpdir)}
+           "HOME": str(home or root / "home"), "TMPDIR": str(root if tmpdir is None else tmpdir)}
     if tmpdir is UNSET:
         for name in ("TMPDIR", "TEMP", "TMP"):
             env.pop(name, None)
@@ -472,14 +484,6 @@ try:
         check(f"{what} on Linux: exit 2, the folder named, no claude call",
               r.returncode == 2 and not calls and r.stdout == "" and
               r.stderr.startswith(f"probe: the temp folder {named} "), (r.returncode, r.stdout, r.stderr, calls))
-    r, _, _ = probe(root, "--observable", OBS, tmpdir=UNSET, platform="linux")
-    command = r.stderr.rstrip().rpartition("\n")[2].strip()
-    pasted = subprocess.run(["bash", "-c", command], cwd=root / "repo", env=r.env, capture_output=True, text=True,
-                            timeout=300)
-    check("the command the refusal prints, pasted: the same run in a folder that works",
-          pasted.returncode == 0 and pasted.stdout.rstrip().endswith("verdict: keep") and
-          f"observable: {OBS}," in pasted.stdout and len((root / "standin.log").read_text().splitlines()) == 14,
-          (command, pasted.returncode, pasted.stdout, pasted.stderr))
     r, calls, _ = probe(root, "--observable", OBS, tmpdir=inside[0] / "to-home", platform="linux")
     check("a TMPDIR in /tmp that links to a folder outside: the probe runs",
           r.returncode == 0 and len(calls) == 2, (r.returncode, r.stderr))
@@ -488,6 +492,63 @@ try:
 finally:
     for d in inside:
         shutil.rmtree(d, ignore_errors=True)
+shutil.rmtree(root, ignore_errors=True)
+
+# On Linux the eval's sandbox does not start under a temp folder whose resolved path is longer than 50 bytes.
+root = repo({}, EDIT)
+
+
+def folder_with_path_bytes(size, name_start=""):
+    path = f"{root}/{name_start}"
+    folder = pathlib.Path(path + "x" * (size - len(os.fsencode(path))))
+    folder.mkdir()
+    return folder
+
+
+fits, over, umlaut = folder_with_path_bytes(50), folder_with_path_bytes(51), folder_with_path_bytes(51, "ü")
+to_over, to_fits = root / "o", root / ("to-fits" + "x" * 50)
+to_over.symlink_to(over)
+to_fits.symlink_to(fits)
+for tmpdir, what in [(over, "a TMPDIR of 51 bytes"), (umlaut, "a TMPDIR of 50 characters and 51 bytes"),
+                     (to_over, "a short TMPDIR that links to a folder of 51 bytes")]:
+    r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform="linux")
+    check(f"{what} on Linux: exit 2, the length, the limit and the reason, no claude call",
+          r.returncode == 2 and not calls and r.stdout == "" and "51 bytes" in r.stderr and
+          "the limit is 50" in r.stderr and "sandbox does not start" in r.stderr, (r.returncode, r.stdout, r.stderr, calls))
+    if tmpdir != umlaut:  # an ASCII locale prints that name escaped
+        check(f"{what}: the refusal names the folder", f"the temp folder {tmpdir} " in r.stderr, r.stderr)
+for tmpdir, platform, what in [(fits, "linux", "a TMPDIR of 50 bytes on Linux"),
+                               (to_fits, "linux", "a long TMPDIR that links to a folder of 50 bytes on Linux"),
+                               (over, "darwin", "a TMPDIR of 51 bytes on macOS")]:
+    r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform=platform)
+    check(f"{what}: the probe runs", r.returncode == 0 and len(calls) == 2, (r.returncode, r.stderr))
+
+suggested_link = root / "home" / ".cache" / "dk-eval"
+suggested_link.parent.mkdir(parents=True)
+to_tmp = root / "h"
+(to_tmp / ".cache").mkdir(parents=True)
+(to_tmp / ".cache" / "dk-eval").symlink_to("/tmp")
+for tmpdir, what in [("/tmp", "the refusal of /tmp"), (over, "the refusal of a long TMPDIR")]:
+    r, _, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, home="/" + "x" * 34, platform="linux")
+    check(f"{what}, a home of 35 characters: a command with $HOME/.cache/dk-eval",
+          r.returncode == 2 and r.stderr.splitlines()[-1].startswith(
+              '  mkdir -p "$HOME/.cache/dk-eval" && TMPDIR="$HOME/.cache/dk-eval" python3 -I '), r.stderr)
+    for home, why in [("/" + "x" * 35, "a home of 36 characters"),
+                      (to_tmp, "a home whose .cache/dk-eval links to /tmp")]:
+        r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, home=home, platform="linux")
+        check(f"{what}, {why}: no command, the folder it needs instead",
+              r.returncode == 2 and not calls and "mkdir" not in r.stderr and "dk-eval" not in r.stderr and
+              "a TMPDIR of at most 50 bytes outside /tmp, /var/tmp, /dev/shm" in r.stderr, (r.returncode, r.stderr))
+    suggested_link.symlink_to(fits)
+    r, _, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform="linux")
+    command = r.stderr.rstrip().rpartition("\n")[2].strip()
+    pasted = subprocess.run(["bash", "-c", command], cwd=root / "repo", env=r.env, capture_output=True, text=True,
+                            timeout=300)
+    check(f"{what}: the command it prints, pasted, is the same run in a folder that works",
+          pasted.returncode == 0 and pasted.stdout.rstrip().endswith("verdict: keep") and
+          f"observable: {OBS}," in pasted.stdout and len((root / "standin.log").read_text().splitlines()) == 14,
+          (command, pasted.returncode, pasted.stdout, pasted.stderr))
+    suggested_link.unlink()
 shutil.rmtree(root, ignore_errors=True)
 
 if failures:
