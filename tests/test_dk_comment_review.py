@@ -224,6 +224,8 @@ with tempfile.TemporaryDirectory() as tmp:
     rows = [
         ("goose's markers", "db/001.sql", "-- +goose Up\nselect 1;\n-- +goose Down\n-- why\n", {4}),
         ("a vitest environment", "src/env.test.ts", "// @vitest-environment jsdom\nlet x = 1 // why\n", {2}),
+        ("a directive alone in a multi-line block", "src/docblock.test.ts", "/**\n * @vitest-environment jsdom\n */\n"
+         "/**\n * @vitest-environment jsdom\n * why\n */\n/**\n */\n", {4, 6, 7, 8, 9}),
         ("bundler annotations", "src/pure.ts", "export const S = /*@__PURE__*/ f();\nconst T = /* #__PURE__ */ g();\n"
          "/*#__NO_SIDE_EFFECTS__*/ function h() {}\n/* @__NO_SIDE_EFFECTS__ */\n// why\n", {5}),
         ("`global` in Python prose", "src/lock.py", "lock = None  # global lock, since workers share it\n", {1}),
@@ -259,7 +261,7 @@ with tempfile.TemporaryDirectory() as tmp:
          {1, 2, 3, 4, 6, 7}),
         ("JSX tags and a lone / in JSX text", "src/tags.tsx",
          '<A b="c" /> // why\n<A b={c} /> // why\n<A<T> /> // why\n<></> // why\n'
-         '<p>{a}, /week\n"b"</p> // why\n', {1, 2, 3, 4, 6}),
+         '<p>{a}, /week\n"b"</p> // why\n<A in /> // why\n<A default /> // why\n', {1, 2, 3, 4, 6, 7, 8}),
     ]
     for _, rel, text, _ in rows:
         write(reading, rel, text)
