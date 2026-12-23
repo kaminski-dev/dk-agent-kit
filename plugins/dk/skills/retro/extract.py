@@ -9,8 +9,13 @@ timestamp. Reads PROJECTS_DIR/*/*.jsonl and */*/subagents/*.jsonl under it
   on tool-result events and "bucket" on tool_error.
 
   kind  prompt      a human prompt after the session's first, typed or queued
-                    mid-turn; subagent hand-backs, task notifications and
-                    coordinator messages are not prompts
+                    mid-turn; subagent hand-backs, task notifications,
+                    messages from a coordinator or another T3 Code thread's
+                    agent and compaction summaries are not prompts
+        wake        a message a host wrote to wake the session, where the
+                    transcript names no other source than for a typed prompt:
+                    T3 Code's update on a watched PR, its merged or closed
+                    notice and the hand-back of a delegated task
         interrupt   the user interrupted a turn
         rejected    the user rejected a tool call
         denied      a permission rule, safety check or the auto mode classifier
@@ -37,6 +42,12 @@ NOT_A_PROMPT = re.compile(
     r"^\s*(<local-command|<bash-input>|<bash-std|<command-name>|<command-message>|<task-notification>|<agent-message|"
     r"\[SYSTEM NOTIFICATION|Another Claude session sent a message|<system-reminder>|Caveat:|"
     r"\[Request interrupted|Base directory for this skill|Stop hook feedback)")
+# T3 Code's own messages carry the source fields of a typed prompt, so only the opening words tell them apart.
+WAKE = re.compile(
+    r"Update on pull request #\d+ \(\S+\), which T3 Code is watching|"
+    r"Pull request #\d+ \(\S+\) was [^\n]*, so T3 Code stopped watching it|"
+    r"Delegated task [^\n]*(\[\w+\]|reached a terminal state)")
+FROM_T3_AGENT = re.compile(r"\[T3 Code: the agent in T3 thread [^\n]* sent this message, not the user\.\]")
 GUARD = re.compile(r"^(\S+ hook error: )?dk-guard:")
 REJECTED = re.compile(r"doesn't want to proceed|User rejected|rejected this")
 DENIED = re.compile(r"Permission (for|to) .* denied|requires approval|classifier gave no verdict|"
@@ -88,6 +99,10 @@ def tool_label(name, inp):
             if key in inp:
                 return f"{name}: {str(inp[key])[:200]}"
     return name
+
+
+def prompt_kind(text):
+    return "wake" if WAKE.match(text) else "prompt"
 
 
 def bucket(text):
@@ -143,8 +158,10 @@ def events(path, since, until):
                 if not in_window:
                     continue
                 if att.get("type") == "queued_command" and att.get("commandMode") == "prompt" \
-                        and origin_kind(att) in ("human", None) and not NOT_A_PROMPT.match(str(att.get("prompt", ""))):
-                    yield dict(where, kind="prompt", text=clip(str(att["prompt"])))
+                        and origin_kind(att) in ("human", None) and not NOT_A_PROMPT.match(str(att.get("prompt", ""))) \
+                        and not FROM_T3_AGENT.match(str(att.get("prompt", ""))):
+                    text = str(att["prompt"])
+                    yield dict(where, kind=prompt_kind(text), text=clip(text))
                 elif att.get("hookEvent") == "Stop" and att.get("type") == "hook_blocking_error":
                     err = att.get("blockingError")
                     yield dict(where, kind="stop_gate", text=clip(str(err.get("blockingError") if isinstance(err, dict) else err)))
@@ -175,17 +192,19 @@ def events(path, since, until):
             text = text_of(content)
             if sidechain or record.get("isMeta"):
                 continue
+            if record.get("isCompactSummary") or FROM_T3_AGENT.match(text):
+                seen_prompt = True  # the session's first prompt was this message, or is in the conversation it sums up
+                continue
             if text.startswith("[Request interrupted"):
                 if in_window:
                     yield dict(where, kind="interrupt", text=clip(text))
                 continue
             if origin_kind(record) not in ("human", None) or NOT_A_PROMPT.match(text) or not text.strip():
                 continue
-            if not seen_prompt:
-                seen_prompt = True
-                continue
-            if in_window:
-                yield dict(where, kind="prompt", text=clip(text))
+            kind = prompt_kind(text)
+            opener, seen_prompt = not seen_prompt, True
+            if in_window and not (opener and kind == "prompt"):
+                yield dict(where, kind=kind, text=clip(text))
 
 
 def main():
