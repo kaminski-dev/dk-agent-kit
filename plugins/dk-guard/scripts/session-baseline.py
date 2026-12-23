@@ -16,8 +16,10 @@ never recorded, in a repo that has what they read: dk:retro with dk set up
 dk:verify-doc-check with a `docs/agents/verify.md` (from the run record that
 `dk-runs` writes and prints), and what `bootstrap.sh --apply` would still write on
 this machine: a zsh alias list that does not exist, or a key or entry of the
-settings fragment. The list of changed files shrinks to keep the
-whole baseline inside its 15 lines. Claude Code
+settings fragment. The last line says when the kit checkout the plugin runs from
+lacks commits of its origin/main, as last fetched, and starts a fetch it does not
+wait for when that was over an hour ago. The list of changed files shrinks to keep
+the whole baseline inside its 15 lines. Claude Code
 adds the output to the session's context. Outside a git repo it prints
 nothing. gh and docker are asked with a short timeout and left out when they
 fail; any other error prints nothing (fails open).
@@ -30,6 +32,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -50,6 +53,7 @@ REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 MONTHLY_DAYS = 35
 DAY = timedelta(days=1)
 MAX_MISSING = 3
+FETCH_AGE = 3600
 # The kit checkout when the plugin runs from one: scripts/, dk-guard/, plugins/, checkout.
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
@@ -337,13 +341,41 @@ def setup_drift():
     return [lead + ", ".join(item if len(item) <= room else item[:room - 1] + "…" for item in shown) + more]
 
 
+def start_fetch_when_old(record):
+    """Starts `git fetch` in the kit checkout and leaves it running, unless FETCH_HEAD, the record, is young. Git
+    writes the record before it reaches the remote, so a fetch that fails or hangs is not started again for an hour
+    either. The fetch has no terminal and no password dialog to ask in."""
+    try:
+        if time.time() - os.stat(record).st_mtime <= FETCH_AGE:
+            return
+    except FileNotFoundError:
+        pass  # never fetched since the clone
+    except OSError:
+        return
+    try:
+        subprocess.Popen(["git", "-C", KIT, "fetch", "--quiet", "origin"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "",
+                              "SSH_ASKPASS_REQUIRE": "never"})
+    except OSError:
+        pass
+
+
 def kit_behind():
     """How many commits of origin/main, as last fetched, the kit checkout's HEAD lacks, and the command that gets
-    them. Nothing for a kit that is no git checkout or that git cannot read."""
+    them; starts a fetch for the next session when the last one is over FETCH_AGE seconds old. Nothing for a kit that
+    is no git checkout, has no origin/main or that git cannot read."""
     if not os.path.exists(os.path.join(KIT, ".git")):
         return []
-    count = (git(KIT, "rev-list", "--count", "HEAD..refs/remotes/origin/main") or "").strip()
-    if count in ("", "0"):
+    with ThreadPoolExecutor(2) as pool:  # side by side, so both fit the one timeout the gh calls get
+        behind_by = pool.submit(git, KIT, "rev-list", "--count", "HEAD..refs/remotes/origin/main")
+        record = pool.submit(git, KIT, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
+    count = (behind_by.result() or "").strip()
+    if not count:
+        return []
+    if record.result():
+        start_fetch_when_old(record.result().rstrip("\n"))
+    if count == "0":
         return []
     return [f"dk-agent-kit checkout is {count} commit{'s' if count != '1' else ''} behind origin/main: "
             f"git -C {shlex.quote(KIT)} pull --ff-only, then /reload-plugins"]

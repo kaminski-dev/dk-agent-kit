@@ -26,6 +26,8 @@ with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as
 OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
+with open(os.path.join(HERE, "..", "..", "plugins", "dk-guard", "hooks", "hooks.json")) as f:
+    HOOK_TIMEOUT = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["timeout"]
 FRAGMENT_FILE = os.path.join(HERE, "..", "..", "settings", "user.fragment.json")
 with open(FRAGMENT_FILE) as f:
     FRAGMENT = json.load(f)
@@ -699,6 +701,85 @@ def case_kit_line_survives_a_full_baseline(root):
     assert "monthly runs due" in out and "dk-pg #9: … 17 more" in out and "uncommitted: 41 files" in lines, out
     assert lines[-1] == ("dk-agent-kit checkout is 2 commits behind origin/main: "
                          f"git -C {kit} pull --ff-only, then /reload-plugins"), out
+
+
+def watch_fetches(kit, origin):
+    """Logs each fetch the origin serves the kit, and keeps it waiting while the hold file exists; both paths."""
+    log, hold, serve = origin + ".fetches", origin + ".hold", origin + ".serve"
+    with open(serve, "w") as f:
+        f.write(f"#!/bin/sh\necho started >> '{log}'\nwhile [ -e '{hold}' ]; do sleep 0.1; done\n"
+                'exec git-upload-pack "$@"\n')
+    os.chmod(serve, 0o755)
+    subprocess.run(["git", "-C", kit, "config", "remote.origin.uploadpack", serve], check=True)
+    return log, hold
+
+
+def last_fetch(kit, minutes_ago):
+    at = time.time() - minutes_ago * 60
+    os.utime(os.path.join(kit, ".git", "FETCH_HEAD"), (at, at))
+
+
+def wait_until(done, what):
+    deadline = time.monotonic() + 30
+    while not done():
+        assert time.monotonic() < deadline, f"not within 30 s: {what}"
+        time.sleep(0.05)
+
+
+def fetched(kit, origin):
+    kit_ref, origin_head = (subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True, text=True,
+                                           check=True).stdout for repo, ref in ((kit, "origin/main"), (origin, "main")))
+    return kit_ref == origin_head
+
+
+def case_kit_is_fetched_when_the_last_fetch_is_over_an_hour_old(root):
+    """The young record runs first, so a fetch it started would be in the log by the time the old one's is done."""
+    repo = make_repo(root, "fetch-kit")
+    stubs = make_stubs(root, "fetch-kit")
+    kit, origin, hook = kit_checkout(root, "fetch-kit")
+    commit(origin, 2)
+    log, _ = watch_fetches(kit, origin)
+    for minutes in (55, 65):
+        last_fetch(kit, minutes)
+        code, out, err = run(repo, stubs, hook=hook)
+        assert (code, err, kit_line(out)) == (0, "", None), (minutes, code, out, err)
+    wait_until(lambda: fetched(kit, origin), "the fetch the old record starts")
+    with open(log) as f:
+        assert f.read() == "started\n"
+    _, out, _ = run(repo, stubs, hook=hook)
+    assert "checkout is 2 commits behind origin/main: " in (kit_line(out) or ""), out
+
+
+def case_kit_never_fetched_since_its_clone_is_fetched(root):
+    repo = make_repo(root, "cloned-kit")
+    kit, origin, hook = kit_checkout(root, "cloned-kit")
+    os.unlink(os.path.join(kit, ".git", "FETCH_HEAD"))
+    commit(origin, 1)
+    run(repo, make_stubs(root, "cloned-kit"), hook=hook)
+    wait_until(lambda: fetched(kit, origin), "the fetch of a kit with no record of one")
+
+
+def case_a_fetch_that_hangs_holds_nothing_up(root):
+    """The hook is done while the fetch still hangs, with the line on the ref as it was, and leaves the fetch alive;
+    the next session starts no second one beside it."""
+    repo = make_repo(root, "hung-kit")
+    kit, origin, hook = kit_checkout(root, "hung-kit", behind=2)
+    commit(origin, 1)
+    log, hold = watch_fetches(kit, origin)
+    open(hold, "w").close()
+    last_fetch(kit, 65)
+    stubs = make_stubs(root, "hung-kit")
+    try:
+        code, out, err = run(repo, stubs, hook=hook, timeout=HOOK_TIMEOUT)
+        assert code == 0 and err == "" and "is 2 commits behind" in (kit_line(out) or ""), (code, out, err)
+        wait_until(lambda: os.path.exists(log), "the start of the fetch")
+        run(repo, stubs, hook=hook, timeout=HOOK_TIMEOUT)
+        assert not fetched(kit, origin)
+    finally:
+        os.unlink(hold)
+    wait_until(lambda: fetched(kit, origin), "the end of the released fetch")
+    with open(log) as f:
+        assert f.read() == "started\n"
 
 
 def case_unexpected_payload_is_silent(root):
