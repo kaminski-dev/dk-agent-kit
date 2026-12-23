@@ -21,8 +21,9 @@ the remote's default branch, verify-assets/* (PR bodies embed from them),
 a branch with an open PR, the base of any PR (an integration branch like
 pre-master, even after its own batch PR merged), a worktree with uncommitted
 changes, a worktree with ignored files outside REGENERABLE (build output,
-dependencies, generated code, test reports, a dev server's port file, .env*;
-a listed name counts at any depth unless it names a folder holding tracked
+dependencies, generated code, test reports, the evals/results folder that
+`claude plugin eval` writes its reports to, a dev server's port file, .env*; a
+listed name counts at any depth unless it names a folder holding tracked
 files), whose "keep" line names them, and a worktree a process runs in (its
 working directory inside, as lsof reports it), whose "keep" line names the
 process and pid, or says lsof could not tell; the last five are listed with
@@ -48,10 +49,11 @@ import sys
 
 PROTECTED = {"main", "master", "pre-main"}
 KEPT_PREFIX = "verify-assets/"  # PR bodies embed screenshots from these branches
-# Ignored entries a worktree may lose: build output, dependencies, generated code, test reports,
-# runtime files a dev server rewrites, local env.
+# Ignored entries a worktree may lose: build output, dependencies, generated code, test and eval
+# reports, runtime files a dev server rewrites, local env. A name with a slash matches that many
+# path components in a row.
 REGENERABLE = ("node_modules", "dist", "build", ".next", ".output", "target", ".venv", "__pycache__",
-               "test-results", ".api-port", ".tanstack", "*.tsbuildinfo", "*.gen.*", ".env*")
+               "test-results", "evals/results", ".api-port", ".tanstack", "*.tsbuildinfo", "*.gen.*", ".env*")
 KEEP_LINE_NAMES = 5  # ignored entries or processes a "keep" line names before it counts the rest
 PARALLEL_CALLS = 16  # threads per in_parallel() pool; each repo's fetch() runs a pool inside the repos' pool
 
@@ -130,11 +132,15 @@ def worktrees(root):
 
 
 def regenerable(entry, tracked_dirs):
-    """True when a path component of an ignored entry is on the REGENERABLE list and names a
+    """True when part of an ignored entry's path is on the REGENERABLE list and names a
     folder with no tracked file in it: a tool's output, not a tracked build/ holding notes."""
     parts = entry.rstrip("/").split("/")
-    return any(fnmatch.fnmatchcase(name, pattern) and "/".join(parts[:i + 1]) not in tracked_dirs
-               for i, name in enumerate(parts) for pattern in REGENERABLE)
+    for pattern in REGENERABLE:
+        size = pattern.count("/") + 1
+        for end in range(size, len(parts) + 1):
+            if fnmatch.fnmatchcase("/".join(parts[end - size:end]), pattern) and "/".join(parts[:end]) not in tracked_dirs:
+                return True
+    return False
 
 
 def tracked_dirs(path):

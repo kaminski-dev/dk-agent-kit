@@ -93,7 +93,10 @@ worktree() {
 pr() { printf '{"number":%s,"headRefName":"%s","headRefOid":"%s","baseRefName":"%s","isCrossRepository":false}' "$@"; }
 
 done1=$(worktree app-1 feat/1-done)
-open3=$(worktree app-3 feat/3-open)
+# Eval reports in a worktree whose PR is open (app-3): it stays, as without them.
+open3=$(worktree app-3 feat/3-open plugins/dk/evals/results/)
+mkdir -p "$ws/app-3/plugins/dk/evals/results"
+echo '{"pass":true}' >"$ws/app-3/plugins/dk/evals/results/run.json"
 dirty2=$(worktree app-2 feat/2-dirty)
 echo wip >"$ws/app-2/notes.txt"
 again4=$(worktree app-4 feat/4-again)
@@ -138,13 +141,28 @@ mkdir -p "$ws/app-21/test-results"
 echo report >"$ws/app-21/test-results/report.json"
 port22=$(worktree app-22 feat/22-port .api-port)
 echo 8123 >"$ws/app-22/.api-port"
-# A listed name below the top level (app-23) goes; eval records (app-24) stay.
+# A listed name below the top level (app-23) goes, and so do the reports of claude plugin eval (app-24).
 tanstack23=$(worktree app-23 feat/23-tanstack frontend/.tanstack/tmp/)
 mkdir -p "$ws/app-23/frontend/.tanstack/tmp"
 echo routes >"$ws/app-23/frontend/.tanstack/tmp/routes.ts"
 evals24=$(worktree app-24 feat/24-evals plugins/dk/evals/results/)
 mkdir -p "$ws/app-24/plugins/dk/evals/results"
 echo '{"pass":true}' >"$ws/app-24/plugins/dk/evals/results/run.json"
+# A hand-written ignored note beside the reports (app-40) stays, and so does any other results/ folder.
+note40=$(worktree app-40 feat/40-eval-note plugins/dk/evals/results/ '*.local.md' survey/results/)
+mkdir -p "$ws/app-40/plugins/dk/evals/results" "$ws/app-40/survey/results"
+echo '{"pass":true}' >"$ws/app-40/plugins/dk/evals/results/run.json"
+echo 'only copy' >"$ws/app-40/plugins/dk/evals/plan.local.md"
+echo 'only copy' >"$ws/app-40/survey/results/answers.txt"
+# evals/results holding a tracked file (app-41): a note ignored inside it is hand-written and stays.
+worktree app-41 feat/41-tracked-evals '*.local.md' >/dev/null
+mkdir -p "$ws/app-41/evals/results"
+echo '{"pass":true}' >"$ws/app-41/evals/results/baseline.json"
+git -C "$ws/app-41" add evals
+git -C "$ws/app-41" commit -q -m "add an eval baseline"
+git -C "$ws/app-41" push -q origin feat/41-tracked-evals
+tracked41=$(git -C "$ws/app-41" rev-parse HEAD)
+echo 'only copy' >"$ws/app-41/evals/results/plan.local.md"
 # A listed name on a tracked folder (app-25): build/ and tools/build/ hold a tracked script, so a
 # note ignored inside them is hand-written and stays.
 worktree app-25 feat/25-tracked '*.local.md' >/dev/null
@@ -204,7 +222,8 @@ echo "[$(pr 11 feat/1-done "$done1" main), $(pr 12 feat/2-dirty "$dirty2" main),
   $(pr 31 feat/21-results "$results21" main), $(pr 32 feat/22-port "$port22" main),
   $(pr 33 feat/23-tanstack "$tanstack23" main), $(pr 34 feat/24-evals "$evals24" main),
   $(pr 35 feat/25-tracked "$tracked25" main), $(pr 36 feat/26-bytes "$bytes26" main),
-  $(pr 38 feat/28-busy "$busy28" main)$bytes_pr]" \
+  $(pr 38 feat/28-busy "$busy28" main), $(pr 40 feat/40-eval-note "$note40" main),
+  $(pr 41 feat/41-tracked-evals "$tracked41" main)$bytes_pr]" \
   >"$fx/acme_app/pr-merged.json"
 # A second checkout of acme/app: its remote branches are the same ones, handled once.
 git clone -q https://github.com/acme/app.git "$ws/app-copy"
@@ -275,7 +294,9 @@ has "$out" "remove worktree $ws/app-20 (feat/20-output, PR #30 merged)"
 has "$out" "remove worktree $ws/app-21 (feat/21-results, PR #31 merged)"
 has "$out" "remove worktree $ws/app-22 (feat/22-port, PR #32 merged)"
 has "$out" "remove worktree $ws/app-23 (feat/23-tanstack, PR #33 merged)"
-has "$out" "keep worktree $ws/app-24 (feat/24-evals, PR #34 merged; ignored files outside the regenerable list: plugins/dk/evals/results/)"
+has "$out" "remove worktree $ws/app-24 (feat/24-evals, PR #34 merged)"
+has "$out" "keep worktree $ws/app-40 (feat/40-eval-note, PR #40 merged; ignored files outside the regenerable list: plugins/dk/evals/plan.local.md, survey/results/)"
+has "$out" "keep worktree $ws/app-41 (feat/41-tracked-evals, PR #41 merged; ignored files outside the regenerable list: evals/results/plan.local.md)"
 has "$out" "keep worktree $ws/app-25 (feat/25-tracked, PR #35 merged; ignored files outside the regenerable list: build/plan.local.md, tools/build/plan.local.md)"
 has "$out" "keep worktree $ws/app-26 (feat/26-bytes, PR #36 merged; ignored files outside the regenerable list: build/plan.local.md)"
 has "$out" "keep worktree $ws/app-28 (feat/28-busy, PR #38 merged; in use by sleep (pid $pid28))"
@@ -363,7 +384,7 @@ git -C "$app" rev-parse -q --verify refs/heads/feat/1-done >/dev/null && fail "b
 [[ -d "$ws/notes-1" && -d "$ws/other-1" ]] || fail "worktree of a repo without PRs removed"
 [[ ! -e "$ws/app-7" ]] || fail "worktree behind its merged PR still there"
 [[ ! -e "$ws/app-16" ]] || fail "worktree with only regenerable ignored files still there"
-for gone in app-20 app-21 app-22 app-23; do [[ ! -e "$ws/$gone" ]] || fail "worktree $gone with only regenerable ignored files still there"; done
+for gone in app-20 app-21 app-22 app-23 app-24; do [[ ! -e "$ws/$gone" ]] || fail "worktree $gone with only regenerable ignored files still there"; done
 [[ ! -e "$ws/app-28" ]] || fail "worktree app-28 still there after its process ended"
 git -C "$app" rev-parse -q --verify refs/heads/pre-master >/dev/null || fail "integration branch pre-master removed"
 for kept in app-pre-main:pre-main app-2:feat/2-dirty app-3:feat/3-open app-4:feat/4-again app-5:feat/5-ahead app-6:verify-assets/6; do
@@ -373,7 +394,10 @@ done
 [[ "$(cat "$ws/drafts/acme-app/1-done.md" "$ws/drafts/acme-other/reply.md")" == $'reply\nreply' ]] || fail "a draft lost"
 [[ "$(cat "$ws/app-2/notes.txt")" == wip ]] || fail "uncommitted file in app-2 lost"
 [[ "$(cat "$ws/app-17/docs/plan.md")" == 'only copy' ]] || fail "ignored docs/plan.md in app-17 lost"
-[[ "$(cat "$ws/app-24/plugins/dk/evals/results/run.json")" == '{"pass":true}' ]] || fail "eval record in app-24 lost"
+[[ "$(cat "$ws/app-3/plugins/dk/evals/results/run.json")" == '{"pass":true}' ]] || fail "eval report in app-3, whose PR is open, lost"
+[[ "$(cat "$ws/app-40/plugins/dk/evals/plan.local.md")" == 'only copy' ]] || fail "ignored note beside the eval reports in app-40 lost"
+[[ "$(cat "$ws/app-40/survey/results/answers.txt")" == 'only copy' ]] || fail "ignored survey/results in app-40 lost"
+[[ "$(cat "$ws/app-41/evals/results/plan.local.md")" == 'only copy' ]] || fail "ignored note under a tracked evals/results/ in app-41 lost"
 [[ "$(cat "$ws/app-25/tools/build/plan.local.md")" == 'only copy' ]] || fail "ignored note under a tracked build/ in app-25 lost"
 git -C "$app" rev-parse -q --verify refs/heads/feat/17-docs >/dev/null || fail "branch feat/17-docs removed"
 [[ "$(cut -f1 "$fx/docker-ps" | tr '\n' ' ')" == "c3 c9 " ]] || fail "containers left: $(cut -f1 "$fx/docker-ps")"
