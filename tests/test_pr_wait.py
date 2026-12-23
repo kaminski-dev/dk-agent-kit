@@ -443,6 +443,18 @@ CASES = {
 }
 
 
+# --once, name: (fixture, exit code, stdout as a whole)
+ONCE = {
+    "once: a ready PR": (dict(polls=[READY], checks=GREEN), 0,
+                         "#1 coderabbitai[bot] reviewed 1111111: reviews 7\n"
+                         "#1 ready on 1111111: 1 pass; coderabbitai[bot] reviews 7; 0 unresolved threads; merge state CLEAN; "
+                         "0 commits behind main\n"),
+    "once: a green PR": (dict(polls=[pr()], checks=GREEN, required=["test"], args=["--until", "green"]), 0,
+                         "#1 green on 1111111: 1 pass; required 1/1 green; coderabbitai[bot] pending; 0 unresolved threads; "
+                         "merge state CLEAN; 0 commits behind main\n"),
+}
+
+
 SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, set in main()
 
 
@@ -511,6 +523,46 @@ def run_case(root, name, fix, code, want, unwanted):
     proc = start(root, case, env, fix)
     out, err = proc.communicate(timeout=60)
     return check(name, proc, out, err, code, want, unwanted, fix, case)
+
+
+def problems_line(name, problems, out, err):
+    return f"FAIL {name}: {'; '.join(problems)}\n     stdout {out!r}\n     stderr {err.strip()[-300:]!r}" if problems else f"ok   {name}"
+
+
+def once(root, name, fix, code, want):
+    """One `--once` read, which polls the PR a single time and leaves nothing behind in the state folder."""
+    fix, want = fill([fix, want])
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix, ["--once"])
+    out, err = proc.communicate(timeout=60)
+    problems = []
+    if proc.returncode != code:
+        problems.append(f"exit {proc.returncode} (want {code})")
+    if out != want:
+        problems.append(f"want stdout {want!r}")
+    polls = sum(args[:2] == ["api", "graphql"] for _, args in calls(case))
+    if polls != 1:
+        problems.append(f"{polls} polls (want 1)")
+    if os.path.exists(os.path.join(case, ".local")):
+        problems.append("it wrote to the state folder")
+    return problems_line(name, problems, out, err)
+
+
+def once_usage(root, until):
+    """`--once` is no short watch: a goal that waits for something to happen is a usage error, before any gh call."""
+    name = f"once: --until {until} is a usage error"
+    fix = dict(polls=[READY], checks=GREEN, args=["--until", until])
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix, ["--once"])
+    out, err = proc.communicate(timeout=60)
+    problems = []
+    if proc.returncode != 2:
+        problems.append(f"exit {proc.returncode} (want 2)")
+    if not err.startswith("usage: pr-wait") or f"--once does not go with --until {until}" not in err:
+        problems.append("stderr is no usage message naming the two flags")
+    if calls(case):
+        problems.append("it called gh")
+    return problems_line(name, problems, out, err)
 
 
 def second_watcher(root):
@@ -689,6 +741,8 @@ def main():
             jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
                      pool.submit(ready_again_after_hold, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
+            jobs += [pool.submit(once, root, name, *spec) for name, spec in ONCE.items()]
+            jobs += [pool.submit(once_usage, root, until) for until in ("merged", "any-change")]
             results = [job.result() for job in jobs]
     for line in results:
         print(line)

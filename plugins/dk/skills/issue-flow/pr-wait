@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register; ready waits for dk-guard's `dk-comment-review check` on the head.
+# Adapted from t3dotgg/tstack@1085050 skills/babysit-pr/scripts/pr-wait, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: ends at a --minutes deadline (20 by default) restarted by a push to the head; the review bot and the bases it reviews come from docs/agents/workflow.md, Greptile and Macroscope gating removed; the gh user's comments are events, only those opening with dk:issue-flow's agent marker are skipped; the bot's verdict on the head (`reviews <id>...`, `clean`, `rate limited`, `paused`) taken over from wait-review.py; the repo comes from origin when neither --repo nor a URL names it; gh calls are bounded by the deadline; a line from someone not a collaborator is tagged; a page holding less than its total blocks ready and ends an any-change wait when its count or total changes: the state file keeps the last poll's unread pages, so a restart counts only a new or changed one; `--until merged` watches past ready until the merge, with a deadline of its own kept across restarts and exit 3 when it passes; a base workflow.md's **No CI** line names skips the wait for checks to register; ready waits for dk-guard's `dk-comment-review check` on the head; `--once` reads the PR a single time, beside a running watcher.
 """pr-wait: watch one GitHub pull request and print one line per real event (dk:issue-flow step 6).
 
   python3 -I pr-wait <pr> [--until ready|green|any-change|merged] [--repo owner/name] [--minutes 20] [--interval 20]
@@ -457,9 +457,9 @@ def required_checks(repo: str, base: str) -> tuple[set[str], list[str]]:
 
 class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: float, minutes: float,
-                 bot: str | None, bases: set[str], no_ci: set[str]) -> None:
+                 bot: str | None, bases: set[str], no_ci: set[str], once: bool = False) -> None:
         self.repo, self.pr, self.until, self.interval, self.minutes = repo, pr, until, interval, minutes
-        self.bot, self.bases, self.no_ci = bot, bases, no_ci
+        self.bot, self.bases, self.no_ci, self.once = bot, bases, no_ci, once
         self.owner, self.name = repo.split("/")
         self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
         state = self.load()
@@ -511,7 +511,8 @@ class Watcher:
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
         for line in lines:
             self.say(line)
-        self.save()
+        if not self.once:  # the state is the watcher's, which reports what is new since its own last poll
+            self.save()
         sys.exit(code)
 
     def fetch_pr(self) -> Json:
@@ -653,7 +654,8 @@ class Watcher:
                 self.say(f"required checks could not be read (HTTP 403 from {', '.join(forbidden)})"
                          + ("" if self.required else ", so every CI check gates"))
             gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
-            log(f"watching {self.repo}#{self.pr} until {self.until} for {self.minutes:g} minutes; required checks: {gate}; "
+            log((f"reading {self.repo}#{self.pr} once" if self.once else
+                 f"watching {self.repo}#{self.pr} until {self.until} for {self.minutes:g} minutes") + f"; required checks: {gate}; "
                 f"review bot: {self.bot if gating else 'none on ' + base}")
         checks = self.fetch_checks()
         head = pr["headRefOid"]
@@ -688,7 +690,7 @@ class Watcher:
         # Checks appear a few seconds after a push. Two identical polls in a row
         # guard against calling a half-registered set of checks finished.
         snapshot = sorted((name, c["bucket"]) for name, c in watched.items())
-        stable = snapshot == self.prev_snapshot
+        stable = self.once or snapshot == self.prev_snapshot
         self.prev_snapshot = snapshot
         green = gate_done and stable and not fail_lines
 
@@ -856,8 +858,10 @@ class Watcher:
             try:
                 self.poll()
                 failures = 0
+                if self.once:
+                    self.finish(1, [f"{(self.head or '?')[:7]} is not {self.until}"])
             except GhError as error:
-                if not error.transient:
+                if not error.transient or self.once:
                     self.finish(1, [f"pr-wait stopped: {error}"])
                 failures += 1
                 log(f"poll failed ({failures}/{MAX_FAILED_POLLS}): {error}")
@@ -886,15 +890,19 @@ def main() -> None:
     parser.add_argument("--minutes", type=float,
                         help="deadline after the last head change (default 20); for merged, after the watch began (480)")
     parser.add_argument("--interval", type=float, help="seconds between polls (default 20; 60 for merged)")
+    parser.add_argument("--once", action="store_true",
+                        help="read the PR once, print the verdict as the last line and exit; with --until ready or green")
     args = parser.parse_args()
+    if args.once and args.until not in ("ready", "green"):
+        parser.error(f"--once does not go with --until {args.until}: it reads the state once, for ready or green")
     merged = args.until == "merged"
     minutes = args.minutes if args.minutes is not None else MERGED_MINUTES if merged else 20
     interval = args.interval if args.interval is not None else MERGED_INTERVAL if merged else 20
     repo, pr = parse_target(args.pr, args.repo)
-    _lock = lock(repo, pr)
+    _lock = None if args.once else lock(repo, pr)
     text = workflow()
     bot, bases = review_bot(text)
-    Watcher(repo, pr, args.until, max(interval, 0), minutes, bot, bases, no_ci(text)).run()
+    Watcher(repo, pr, args.until, max(interval, 0), minutes, bot, bases, no_ci(text), args.once).run()
 
 
 if __name__ == "__main__":
