@@ -2066,9 +2066,10 @@ def gh_words(segs):
                               if w and os.path.basename(w[0]) == "gh")), [])
 
 
-FOREGROUND_WAIT = ("deny", "This waits on CI or a merge in the foreground, and the session answers nothing until it "
-                   "returns. Start the same command with run_in_background (or as a Monitor until-loop) and keep "
-                   "answering the user; a single `gh pr checks <N>` without --watch reads the state once.")
+WAITS_HERE = "This waits on CI or a merge in the foreground, and the session answers nothing until it returns. Start " \
+    "the same command with run_in_background (or as a Monitor until-loop) and keep answering the user; "
+FOREGROUND_WAIT = ("deny", WAITS_HERE + "a single `gh pr checks <N>` without --watch reads the state once.")
+FOREGROUND_PR_WAIT = ("deny", WAITS_HERE + "`pr-wait <PR> --once` reads the state once and exits.")
 LOOP_KEYWORDS = ("for", "foreach", "select", "while", "until", "repeat")
 GH_REPO_FLAG = r"(?:\s+(?:-R\s*\S+|--repo[=\s]\S+))*"
 # the gh calls that read PR or run state, the ones a wait repeats; writes such as `gh pr comment` wait on nothing
@@ -2150,8 +2151,6 @@ def runs_pr_wait(words):
 
 
 def watches(words):
-    if runs_pr_wait(words):  # blocks until its --until goal or its --minutes deadline (20 by default)
-        return True
     if words and os.path.basename(words[0]) == "watch":  # watch(1) reruns its command until stopped
         return bool(re.search(GH_POLL, " ".join(words[1:])))
     args = gh_args(words) or []
@@ -2161,7 +2160,8 @@ def watches(words):
 
 def check_waits(cmd):
     hits = [m for pattern in RAW_WAITS for m in pattern.finditer(cmd)]
-    return [FOREGROUND_WAIT] if any(not quoted_text(cmd, m.start(1)) for m in hits) else []
+    waits = [m.group(1) for m in hits if not quoted_text(cmd, m.start(1))]
+    return [FOREGROUND_PR_WAIT if "pr-wait" in waits else FOREGROUND_WAIT] if waits else []
 
 
 # a retry this short on a merge state GitHub has not computed yet waits on no CI
@@ -2234,6 +2234,8 @@ def wait_words(segs):
         elif seg.words == ["end"] and loops and loops[-1].keyword == "foreach":  # zsh: foreach x (…) … end
             if loops.pop().waits():
                 return [FOREGROUND_WAIT]
+        if runs_pr_wait(words):  # blocks until its --until goal or its --minutes deadline (20 by default)
+            return [FOREGROUND_PR_WAIT]
         if watches(words):
             return [FOREGROUND_WAIT]
         for kw in keywords:
@@ -3064,7 +3066,7 @@ def decide(cmd, cwd, background=False, agent_type=None):
     findings = outgoing + findings
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
-        findings = [f for f in findings if f is not FOREGROUND_WAIT]
+        findings = [f for f in findings if f not in (FOREGROUND_WAIT, FOREGROUND_PR_WAIT)]
     for level in ("deny", "ask"):
         reasons = [r for l, r in findings if l == level]
         if reasons:
