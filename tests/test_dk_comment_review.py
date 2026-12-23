@@ -219,6 +219,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check("kinds: exactly the comment lines are reported", code == 1 and set(got) == want and len(got) == len(want),
           (sorted(set(got) - want), sorted(want - set(got))))
 
+    # What a line reads as, one file per row: the lines `check` must report for it, all others being left out.
+    reading = make_repo(tmp, "reading")
+    rows = [
+        ("goose's markers", "db/001.sql", "-- +goose Up\nselect 1;\n-- +goose Down\n-- why\n", {4}),
+        ("a vitest environment", "src/env.test.ts", "// @vitest-environment jsdom\nlet x = 1 // why\n", {2}),
+        ("bundler annotations", "src/pure.ts", "export const S = /*@__PURE__*/ f();\nconst T = /* #__PURE__ */ g();\n"
+         "/*#__NO_SIDE_EFFECTS__*/ function h() {}\n/* @__NO_SIDE_EFFECTS__ */\n// why\n", {5}),
+        ("`global` in Python prose", "src/lock.py", "lock = None  # global lock, since workers share it\n", {1}),
+        ("`global` in a // comment", "src/state.js", "// global state lives here, since the worker reads it\n"
+         "// global foo, bar\n", {1, 2}),
+        ("eslint's list of globals", "src/globals.js", "/* global foo, bar:writable */\n/*globals $, a: true,\n   b */\n"
+         "/* global state lives here */\n", {4}),
+        ("eslint's list of globals outside JavaScript", "src/globals.css", "/* global foo, bar:writable */\n", {1}),
+    ]
+    for _, rel, text, _ in rows:
+        write(reading, rel, text)
+    commit(reading)
+    code, out, err = gate(reading)
+    for what, rel, text, lines in rows:
+        got = {int(line.split(":")[1]) for line in out.splitlines() if line.startswith(f"{rel}:")}
+        check(f"reading: {what}", got == lines, (f"{rel}: reported {sorted(got)}, want {sorted(lines)}", err))
+
     # A record drops entries older than 30 days; check alone drops nothing.
     aging = make_repo(tmp, "aging")
     day = 86400
