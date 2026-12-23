@@ -75,6 +75,8 @@ DELEGATED = ('Delegated task "Review of #1" [completed] in child thread thread:d
              "(…1a2b):\nNo findings.")
 SUMMARY = ("This session is being continued from a previous conversation that ran out of context. The summary below "
            "covers the earlier portion of the conversation.\n\nSummary:\n1. Primary request: implement #1.")
+FROM_AGENT = ('[T3 Code: the agent in T3 thread "1a2b" sent this message, not the user.]\n\n'
+              "Act as the implementation sub-agent for this task.")
 
 MAIN = [
     human("2026-10-01T09:00:00Z", "Implement #1"),
@@ -259,6 +261,14 @@ def case_a_session_opened_by_a_wake_keeps_its_first_typed_prompt(root):
 def case_a_session_opened_by_a_summary_keeps_its_first_typed_prompt(root):
     got = kinds_of(root, "opened-by-summary", [compacted("2026-10-01T09:00:00Z"),
                                                typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
+def case_a_message_from_a_t3_agent_is_no_event(root):
+    got = kinds_of(root, "from-agent", [typed("2026-10-01T09:00:00Z", FROM_AGENT),
+                                        typed("2026-10-01T09:01:00Z", "No, keep the branch"),
+                                        typed("2026-10-01T09:02:00Z", FROM_AGENT),
+                                        queued("2026-10-01T09:03:00Z", FROM_AGENT)])
     assert got == [("prompt", "No, keep the branch")], got
 
 
