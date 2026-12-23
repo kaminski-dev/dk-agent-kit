@@ -324,6 +324,10 @@ else
   echo "dk-gc: skipped the ignored name that is not UTF-8: this file system refuses it"
 fi
 
+# --help names the ignored files that go with a worktree.
+out=$("$dkgc" --help)
+for name in node_modules evals/results '.env*'; do has "$out" "$name"; done
+
 # Without --workspace, dk-gc cleans the repo it runs in: the same app lines as the workspace run, and
 # nothing of another repo or of a database another checkout started. A worktree's checkout counts as its repo.
 group() { awk -v head="$1" '/^[^ ]/ { on = index($0, head) == 1 } on && /^  /' <<<"$2"; }

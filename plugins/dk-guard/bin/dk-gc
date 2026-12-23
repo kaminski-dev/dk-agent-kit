@@ -445,7 +445,9 @@ class Repo:
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="dk-gc", allow_abbrev=False, description="Remove worktrees, branches and dk-pg databases of finished work.")
+    ap = argparse.ArgumentParser(prog="dk-gc", allow_abbrev=False, description="Remove worktrees, branches and dk-pg databases of finished work.",
+                                 epilog="Ignored files that go with a worktree, unless the name is a folder holding "
+                                        f"tracked files: {', '.join(REGENERABLE)}. Any other ignored file keeps it.")
     ap.add_argument("--dry-run", action="store_true", help="list, change nothing")
     ap.add_argument("--yes", action="store_true", help="remove without asking")
     ap.add_argument("--workspace", nargs="?", const=os.path.expanduser("~/workspace"), metavar="DIR",
