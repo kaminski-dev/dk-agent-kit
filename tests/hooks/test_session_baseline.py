@@ -727,8 +727,8 @@ def wait_until(done, what):
 
 
 def fetched(kit, origin):
-    kit_ref, origin_head = (subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True, text=True,
-                                           check=True).stdout for repo, ref in ((kit, "origin/main"), (origin, "main")))
+    kit_ref, origin_head = (subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True,
+                                           text=True).stdout for repo, ref in ((kit, "origin/main"), (origin, "main")))
     return kit_ref == origin_head
 
 
@@ -757,6 +757,28 @@ def case_kit_never_fetched_since_its_clone_is_fetched(root):
     commit(origin, 1)
     run(repo, make_stubs(root, "cloned-kit"), hook=hook)
     wait_until(lambda: fetched(kit, origin), "the fetch of a kit with no record of one")
+
+
+def case_kit_without_its_origin_main_ref_is_fetched(root):
+    repo = make_repo(root, "refless-kit")
+    kit, origin, hook = kit_checkout(root, "refless-kit")
+    subprocess.run(["git", "-C", kit, "update-ref", "-d", "refs/remotes/origin/main"], check=True)
+    last_fetch(kit, 65)
+    code, out, err = run(repo, make_stubs(root, "refless-kit"), hook=hook)
+    assert (code, kit_line(out), err) == (0, None, ""), (code, out, err)
+    wait_until(lambda: fetched(kit, origin), "the fetch that brings the ref back")
+
+
+def case_kit_is_read_past_a_git_dir_of_the_session(root):
+    """With GIT_DIR in the session's environment, `git -C <kit>` still reads the session's repository."""
+    repo = make_repo(root, "exported-git-dir")
+    kit, origin, hook = kit_checkout(root, "exported-git-dir", behind=2)
+    commit(origin, 1)
+    last_fetch(kit, 65)
+    code, out, err = run(repo, make_stubs(root, "exported-git-dir"), hook=hook,
+                         env={"GIT_DIR": os.path.join(repo, ".git"), "GIT_WORK_TREE": repo})
+    assert code == 0 and err == "" and "is 2 commits behind" in (kit_line(out) or ""), (code, out, err)
+    wait_until(lambda: fetched(kit, origin), "the fetch in the kit")
 
 
 def case_a_fetch_that_hangs_holds_nothing_up(root):

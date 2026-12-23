@@ -54,6 +54,9 @@ MONTHLY_DAYS = 35
 DAY = timedelta(days=1)
 MAX_MISSING = 3
 FETCH_AGE = 3600
+# These name the session's repository to git, and win over `-C`.
+REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
 # The kit checkout when the plugin runs from one: scripts/, dk-guard/, plugins/, checkout.
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
@@ -67,10 +70,10 @@ def timeout():
     return value if 0 < value < float("inf") else DEFAULT_TIMEOUT
 
 
-def run(cmd, cwd):
+def run(cmd, cwd, env=None):
     try:
         out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout(),
-                             stdin=subprocess.DEVNULL)
+                             stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
@@ -78,6 +81,14 @@ def run(cmd, cwd):
 
 def git(cwd, *args):
     return run(["git", "-C", cwd, *args], cwd)
+
+
+def kit_env():
+    return {name: value for name, value in os.environ.items() if name not in REPO_VARS}
+
+
+def kit_git(*args):
+    return run(["git", "-C", KIT, *args], KIT, kit_env())
 
 
 def baseline(cwd):
@@ -355,7 +366,7 @@ def start_fetch_when_old(record):
     try:
         subprocess.Popen(["git", "-C", KIT, "fetch", "--quiet", "origin"], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "",
+                         env={**kit_env(), "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "",
                               "SSH_ASKPASS_REQUIRE": "never"})
     except OSError:
         pass
@@ -364,18 +375,17 @@ def start_fetch_when_old(record):
 def kit_behind():
     """How many commits of origin/main, as last fetched, the kit checkout's HEAD lacks, and the command that gets
     them; starts a fetch for the next session when the last one is over FETCH_AGE seconds old. Nothing for a kit that
-    is no git checkout, has no origin/main or that git cannot read."""
+    is no git checkout, has no origin or that git cannot read."""
     if not os.path.exists(os.path.join(KIT, ".git")):
         return []
-    with ThreadPoolExecutor(2) as pool:  # side by side, so both fit the one timeout the gh calls get
-        behind_by = pool.submit(git, KIT, "rev-list", "--count", "HEAD..refs/remotes/origin/main")
-        record = pool.submit(git, KIT, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
-    count = (behind_by.result() or "").strip()
-    if not count:
-        return []
-    if record.result():
+    with ThreadPoolExecutor(3) as pool:  # side by side, so all fit the one timeout the gh calls get
+        origin = pool.submit(kit_git, "remote", "get-url", "origin")
+        behind_by = pool.submit(kit_git, "rev-list", "--count", "HEAD..refs/remotes/origin/main")
+        record = pool.submit(kit_git, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
+    if origin.result() and record.result():
         start_fetch_when_old(record.result().rstrip("\n"))
-    if count == "0":
+    count = (behind_by.result() or "").strip()
+    if count in ("", "0"):
         return []
     return [f"dk-agent-kit checkout is {count} commit{'s' if count != '1' else ''} behind origin/main: "
             f"git -C {shlex.quote(KIT)} pull --ff-only, then /reload-plugins"]
