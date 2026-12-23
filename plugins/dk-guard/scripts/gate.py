@@ -22,8 +22,12 @@ $DK_GATE_CACHE when set (tests), else the dk-guard plugin's data directory
 $CLAUDE_CONFIG_DIR when set). A hand run does not get the hooks'
 CLAUDE_PLUGIN_DATA, so both sides use this fixed path.
 
-At most DK_GATE_SLOTS gates (default 2) run at once on the machine, hand runs
-and push runs alike, sessions with another CLAUDE_CONFIG_DIR included. A run
+At most DK_GATE_SLOTS gates run at once on the machine, hand runs and push runs
+alike, sessions with another CLAUDE_CONFIG_DIR included. The default follows the
+machine: two thirds of its cores divided by 4, or its RAM less 6 GiB for the
+sessions divided by 6 GiB per gate, whichever is smaller, rounded down and at
+least 1. That is 2 on 12 cores with 18 GiB and 4 on 24 cores with 46 GiB. It is
+2 when the machine does not tell its cores or its RAM. A run
 that needs the gate takes a slot first: an exclusive flock on one of the files
 slot-0.lock, slot-1.lock, ... in
 ~/.claude/plugins/data/dk-guard-dk-agent-kit/gate-slots/ (whatever
@@ -42,10 +46,9 @@ run's pass on the same tree and runs the gate otherwise (--fresh always runs).
 That wait and the slot wait share the DK_GATE_WAIT seconds; a run whose
 checkout stays busy gives up and says so.
 
-The gate runs with DK_GATE_WORKERS (default 4: two gates on a 12-core machine,
-with cores left for the sessions) in its environment, for the gate script to
-pass to its tools (`go test -p`, `vitest --maxWorkers`, ...); a gate that
-ignores it is unaffected.
+The gate runs with DK_GATE_WORKERS (default 4 on every machine) in its
+environment, for the gate script to pass to its tools (`go test -p`,
+`vitest --maxWorkers`, ...); a gate that ignores it is unaffected.
 
 A hand run prints the gate's output as it comes and exits 0 on a pass, 1 on
 a failure and 3 when the gate did not run (no slot freed, or its checkout's
@@ -71,6 +74,9 @@ BASE_REFS = ("origin/pre-main", "origin/main", "origin/master")
 LOCKFILES = ("bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "go.sum", "Cargo.lock",
              "uv.lock", "poetry.lock", "Gemfile.lock", "composer.lock")
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+DEFAULT_WORKERS = 4
+SLOTS_ON_UNKNOWN_MACHINE = 2
+SESSIONS_RAM = RAM_PER_GATE = 6 * 2**30
 BUSY = "busy"
 BUSY_SLOTS, BUSY_CHECKOUT, BUSY_LATE = "slots", "checkout", "late"
 
@@ -119,8 +125,21 @@ def checkout_lock(root):
     return os.path.join(slots_dir(), f"checkout-{hashlib.sha256(root.encode()).hexdigest()[:16]}.lock")
 
 
+def default_slots():
+    """How many gates of DEFAULT_WORKERS workers the machine's cores and RAM hold beside the sessions."""
+    cores = os.cpu_count()
+    try:
+        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError):
+        ram = 0
+    if not cores or ram <= 0:
+        return SLOTS_ON_UNKNOWN_MACHINE
+    return max(1, min(cores * 2 // 3 // DEFAULT_WORKERS, (ram - SESSIONS_RAM) // RAM_PER_GATE))
+
+
 def slot_locks():
-    return [os.path.join(slots_dir(), f"slot-{i}.lock") for i in range(setting("DK_GATE_SLOTS", 2))]
+    slots = setting("DK_GATE_SLOTS", default_slots())
+    return [os.path.join(slots_dir(), f"slot-{i}.lock") for i in range(slots)]
 
 
 def take_lock(paths, root, wait, on_wait=None):
@@ -293,7 +312,7 @@ def run_gate(gate, root, timeout=None, capture=True):
     With capture the gate runs in its own process group, so a timeout kills its test runners with it. With
     capture=False it shares this process's group, so Ctrl-C reaches it, and the output goes to this process's
     stdout as it comes; the returned output is empty."""
-    env = {**os.environ, "DK_GATE_WORKERS": str(setting("DK_GATE_WORKERS", 4))}
+    env = {**os.environ, "DK_GATE_WORKERS": str(setting("DK_GATE_WORKERS", DEFAULT_WORKERS))}
     try:
         proc = subprocess.Popen([gate], cwd=root, stdin=subprocess.DEVNULL, env=env,
                                 stdout=subprocess.PIPE if capture else None,
