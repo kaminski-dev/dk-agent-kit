@@ -250,7 +250,8 @@ def case_every_wording_of_a_delegated_hand_back_is_a_wake(root):
 def case_a_typed_prompt_about_a_delegated_task_stays_a_prompt(root):
     asked = ["Delegated task 2 failed, start it again",
              "Delegated task 2 failed on [main]; rerun it in the worktree.",
-             "Delegated task 3 reached a terminal state and nobody read it"]
+             "Delegated task 3 reached a terminal state and nobody read it",
+             "Delegated task 3 never reached a terminal state. Use task_status to investigate."]
     got = kinds_of(root, "typed-about-tasks", [human("2026-10-01T09:00:00Z", "Implement #1"),
                                                *(typed(f"2026-10-01T09:0{i}:00Z", t) for i, t in enumerate(asked, 1))])
     assert got == [("prompt", t) for t in asked], got

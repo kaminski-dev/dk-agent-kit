@@ -769,6 +769,14 @@ def case_kit_without_its_origin_main_ref_is_fetched(root):
     wait_until(lambda: fetched(kit, origin), "the fetch that brings the ref back")
 
 
+def case_kit_whose_origin_is_gone_says_nothing(root):
+    repo = make_repo(root, "orphan-kit")
+    kit, _, hook = kit_checkout(root, "orphan-kit", behind=2)
+    subprocess.run(["git", "-C", kit, "config", "--remove-section", "remote.origin"], check=True)
+    code, out, err = run(repo, make_stubs(root, "orphan-kit"), hook=hook)
+    assert (code, kit_line(out), err) == (0, None, ""), (code, out, err)
+
+
 def case_kit_is_read_past_a_git_dir_of_the_session(root):
     """With GIT_DIR in the session's environment, `git -C <kit>` still reads the session's repository."""
     repo = make_repo(root, "exported-git-dir")

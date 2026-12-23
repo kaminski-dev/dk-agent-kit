@@ -381,7 +381,9 @@ def kit_behind():
         origin = pool.submit(kit_git, "remote", "get-url", "origin")
         behind_by = pool.submit(kit_git, "rev-list", "--count", "HEAD..refs/remotes/origin/main")
         record = pool.submit(kit_git, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
-    if origin.result() and record.result():
+    if not origin.result():
+        return []
+    if record.result():
         start_fetch_when_old(record.result().rstrip("\n"))
     count = (behind_by.result() or "").strip()
     if count in ("", "0"):
