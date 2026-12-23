@@ -443,7 +443,84 @@ CASES = {
 }
 
 
-SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, set in main()
+BOT_LINE = "#1 coderabbitai[bot] reviewed 1111111: reviews 7\n"
+HELD = ("1 comment line no comment reviewer has read, so ready is not reported on <commented:7>: app/cache.py:1 "
+        f"`{WARM.strip()[:80]}`. Start a dk:comment-reviewer subagent with this prompt as written: "
+        "\"Axis: Comments, ids CM. Fixed point: <main>. Diff: `cd <remarks> && git diff <main>...HEAD`.\"\n")
+# --once, name: (fixture, exit code, stdout as a whole)
+ONCE = {
+    "once: a ready PR": (dict(polls=[READY], checks=GREEN), 0,
+                         BOT_LINE +
+                         "#1 ready on 1111111: 1 pass; coderabbitai[bot] reviews 7; 0 unresolved threads; merge state CLEAN; "
+                         "0 commits behind main\n"),
+    "once: a green PR": (dict(polls=[pr()], checks=GREEN, required=["test"], args=["--until", "green"]), 0,
+                         "#1 green on 1111111: 1 pass; required 1/1 green; coderabbitai[bot] pending; 0 unresolved threads; "
+                         "merge state CLEAN; 0 commits behind main\n"),
+    "once: checks still running": (dict(polls=[READY], checks=PENDING), 1,
+                                   BOT_LINE + "#1 1111111 is not ready: [pending] check still running: test\n"),
+    "once: a required check that never started, beside one still running": (dict(
+        polls=[READY], checks=PENDING, required=["test", "e2e"]), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] required check not started: e2e; "
+                   "[pending] required check still running: test\n"),
+    "once: a failed check": (dict(polls=[READY], checks=FAILED), 1,
+                             BOT_LINE + "#1 1111111 is not ready: [needs action] check failed: test https://ci/test\n"),
+    "once: an unresolved thread": (dict(
+        polls=[pr(reviews=[review(7, "x")], threads=[thread(inline(7))])], checks=GREEN), 1,
+        BOT_LINE + "#1 1111111 is not ready: [needs action] blocked by 1 unresolved thread on 1111111: "
+                   "https://github.com/acme/ledger/pull/1#RC_1\n"),
+    "once: BEHIND": (dict(polls=[pr(merge="BEHIND", reviews=[review(7, "x")])], checks=GREEN), 1,
+                     BOT_LINE + "#1 1111111 is not ready: [needs action] merge state is BEHIND: update the branch from main "
+                                "before merging\n"),
+    "once: DIRTY": (dict(polls=[pr(merge="DIRTY", reviews=[review(7, "x")])], checks=GREEN), 1,
+                    BOT_LINE + "#1 1111111 is not ready: [needs action] merge state is DIRTY: the branch conflicts with main, "
+                               "rebase it\n"),
+    "once: a merge state GitHub has not computed": (dict(
+        polls=[pr(merge="UNKNOWN", reviews=[review(7, "x")])], checks=GREEN), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
+    "once: a merge state GitHub leaves empty": (dict(
+        polls=[pr(merge=None, reviews=[review(7, "x")])], checks=GREEN), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
+    "once: GitHub answers with a server error": (dict(
+        polls=[READY], fail={"graphql": 99}, args=["--minutes", "0.02"]), 1,
+        "#1 pr-wait stopped: gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)\n"),
+    "once: no bot verdict yet": (dict(polls=[pr()], checks=GREEN), 1,
+                                 "#1 1111111 is not ready: [pending] no verdict from coderabbitai[bot] on 1111111 yet\n"),
+    "once: a bot that will not review the head": (dict(
+        polls=[pr(comments=[summary(reviewed(OLD), rate_limited(HEAD))])], checks=GREEN), 1,
+        "#1 1111111 is not ready: [needs action] coderabbitai[bot] rate limited on 1111111: it will not review this head on "
+        "its own\n"),
+    "once: more comments than the page read": (dict(
+        polls=[pr(reviews=[review(7, "x")], comments=[comment(HUMAN)], totals={"comments": 130})], checks=GREEN), 1,
+        "#1 read 1 of 130 comments, so ready is not reported on 1111111\n" + BOT_LINE
+        + "#1 1111111 is not ready: [needs action] read 1 of 130 comments, so ready is not reported on 1111111\n"),
+    "once: no checks on a base that runs CI, with no watcher before it": (dict(polls=[READY]), 1,
+        BOT_LINE + "#1 1111111 is not ready: [pending] no checks reported, which counts as done once a watcher has seen this "
+                   "head for 3 minutes\n"),
+    "once: no checks on a base that runs none": (dict(polls=[pr()], checkout="no-ci", args=["--until", "green"]), 0,
+        "#1 green on 1111111: no checks reported; coderabbitai[bot] pending; 0 unresolved threads; merge state CLEAN; "
+        "0 commits behind main\n"),
+    "once: a comment line no reviewer has read": (dict(
+        polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1,
+        "#1 coderabbitai[bot] reviewed <commented:7>: reviews 7\n#1 <commented:7> is not ready: [needs action] " + HELD),
+    "once: every unmet condition is named, the comment line included": (dict(
+        polls=[pr(head="<commented>", base="<main>", merge="BEHIND", threads=[thread(inline(7))])], checkout="remarks",
+        checks=FAILED + [{"name": "e2e", "bucket": "pending", "link": "", "description": ""}]), 1,
+        "#1 <commented:7> is not ready: [needs action] check failed: test https://ci/test; "
+        "[needs action] merge state is BEHIND: update the branch from main before merging; "
+        "[needs action] blocked by 1 unresolved thread on <commented:7>: https://github.com/acme/ledger/pull/1#RC_1; "
+        "[pending] check still running: e2e; [pending] no verdict from coderabbitai[bot] on <commented:7> yet; "
+        "[needs action] " + HELD),
+    "once: green asks for the checks and the conflict alone": (dict(
+        polls=[pr(merge="DIRTY", threads=[thread(inline(7))])], checks=PENDING, args=["--until", "green"]), 1,
+        "#1 1111111 is not green: [needs action] merge state is DIRTY: the branch conflicts with main, rebase it; "
+        "[pending] check still running: test\n"),
+    "once: a merged PR": (dict(polls=[pr(state="MERGED")]), 0, "#1 merged: https://github.com/acme/ledger/pull/1\n"),
+    "once: a closed PR": (dict(polls=[pr(state="CLOSED")]), 1,
+                          "#1 closed without merging: https://github.com/acme/ledger/pull/1\n"),
+}
+
+
+SHAS: dict[str, str] = {}  # the remarks checkout's commits by name, and its own path, set in main()
 
 
 def fill(value):
@@ -513,6 +590,122 @@ def run_case(root, name, fix, code, want, unwanted):
     return check(name, proc, out, err, code, want, unwanted, fix, case)
 
 
+def problems_line(name, problems, out, err):
+    return f"FAIL {name}: {'; '.join(problems)}\n     stdout {out!r}\n     stderr {err.strip()[-300:]!r}" if problems else f"ok   {name}"
+
+
+def once(root, name, fix, code, want):
+    """One `--once` read, which polls the PR a single time and leaves nothing behind in the state folder."""
+    fix, want = fill([fix, want])
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix, ["--once"])
+    out, err = proc.communicate(timeout=60)
+    problems = []
+    if proc.returncode != code:
+        problems.append(f"exit {proc.returncode} (want {code})")
+    if out != want:
+        problems.append(f"want stdout {want!r}")
+    polls = sum(args[:2] == ["api", "graphql"] for _, args in calls(case))
+    if polls != 1:
+        problems.append(f"{polls} polls (want 1)")
+    if os.path.exists(os.path.join(case, ".local")):
+        problems.append("it wrote to the state folder")
+    return problems_line(name, problems, out, err)
+
+
+def once_usage(root, until):
+    """`--once` is no short watch: a goal that waits for something to happen is a usage error, before any gh call."""
+    name = f"once: --until {until} is a usage error"
+    fix = dict(polls=[READY], checks=GREEN, args=["--until", until])
+    case, env = case_env(root, name, fix)
+    proc = start(root, case, env, fix, ["--once"])
+    out, err = proc.communicate(timeout=60)
+    problems = []
+    if proc.returncode != 2:
+        problems.append(f"exit {proc.returncode} (want 2)")
+    if not err.startswith("usage: pr-wait") or f"--once does not go with --until {until}" not in err:
+        problems.append("stderr is no usage message naming the two flags")
+    if calls(case):
+        problems.append("it called gh")
+    return problems_line(name, problems, out, err)
+
+
+def set_polls(case, fix, polls):
+    """The next gh calls of `case` answer from `polls`, the first one first."""
+    with open(os.path.join(case, "fix.json"), "w") as f:
+        json.dump(dict(fix, polls=polls), f)
+    if os.path.exists(os.path.join(case, "graphql.count")):
+        os.remove(os.path.join(case, "graphql.count"))
+
+
+def state_files(case):
+    folder = os.path.join(case, ".local", "state", "pr-wait")
+    return {name: open(os.path.join(folder, name), "rb").read() for name in sorted(os.listdir(folder))}
+
+
+def once_beside_a_watcher(root):
+    """A watcher holds the PR's lock and goes on watching; the read beside it answers."""
+    name = "once: it reads while a watcher holds the PR's lock"
+    fix = dict(polls=[READY], checks=GREEN)
+    case, env = case_env(root, name, fix)
+    watcher = start(root, case, env, dict(fix, args=["--until", "any-change"]))
+    try:
+        for _ in range(100):
+            if os.path.exists(os.path.join(case, "graphql.count")):
+                break
+            time.sleep(0.05)
+        rival = start(root, case, env, fix)  # without --once the lock turns it away, so the watcher does hold it
+        rival_out, _ = rival.communicate(timeout=30)
+        proc = start(root, case, env, fix, ["--once"])
+        out, err = proc.communicate(timeout=30)
+        result = check(name, proc, out, err, 0, ["#1 ready on 1111111"], "already watches")
+        if "already watches" not in rival_out or watcher.poll() is not None:
+            result = f"FAIL {name}: the watcher did not hold the lock throughout ({watcher.returncode}, {rival_out!r})"
+    finally:
+        watcher.kill()
+        watcher.communicate()
+    return result
+
+
+def once_keeps_state(root):
+    """A comment, a failed check, a moved base and a conflict arrive after a watcher ended: the read prints them and
+    the watcher's files stay as they were, so the next watcher prints them too."""
+    name = "once: it prints what is new, and leaves the state file for the next watcher"
+    fix = dict(polls=[pr()], checks=PENDING, files=["src/app.py"], moved=["src/app.py"], args=["--until", "any-change", *QUIET])
+    case, env = case_env(root, name, fix)
+    start(root, case, env, fix).communicate(timeout=30)
+    before = state_files(case)
+    set_polls(case, dict(fix, checks=FAILED), [pr(comments=[comment(HUMAN)], base=MOVED, merge="DIRTY")])
+    proc = start(root, case, env, dict(fix, args=["--once"]))
+    out, err = proc.communicate(timeout=30)
+    news = ["#1 check failed: test https://ci/test\n", f"#1 comment from kaminski-dev: {HUMAN}",
+            "#1 main moved to bbbbbbb and touches files in this PR: src/app.py\n",
+            "#1 merge state is DIRTY: the branch conflicts with main, rebase it\n"]
+    result = check(name, proc, out, err, 1, [*news, "#1 checks finished on 1111111: 1 fail",
+                                             "\n#1 1111111 is not ready: [needs action] check failed: test"], None)
+    if state_files(case) != before:
+        return f"FAIL {name}: the state folder changed\n     before {before!r}\n     after {state_files(case)!r}"
+    if not out.splitlines()[-1].startswith("#1 1111111 is not ready: "):
+        return f"FAIL {name}: the verdict is not the last line\n     stdout {out!r}"
+    if result.startswith("ok"):
+        proc = start(root, case, env, fix)
+        out, err = proc.communicate(timeout=30)
+        result = check(name, proc, out, err, 0, news, "deadline")
+    return result
+
+
+def once_without_checks(root, name, wait, head, code, want):
+    """A PR without checks, read after a watcher recorded head 1111111 for about 1.5 seconds. `wait` stands in for the
+    3 minutes a check may take to register."""
+    fix = dict(polls=[pr()], args=["--until", "green", *QUIET], env={"PR_WAIT_REGISTER_SECONDS": "60"})
+    case, env = case_env(root, name, fix)
+    start(root, case, env, fix).communicate(timeout=30)
+    set_polls(case, fix, [pr(head=head)])
+    proc = start(root, case, env, dict(fix, args=["--until", "green", "--once"], env={"PR_WAIT_REGISTER_SECONDS": wait}))
+    out, err = proc.communicate(timeout=30)
+    return check(name, proc, out, err, code, [want], None)
+
+
 def second_watcher(root):
     """A second watcher on the same PR exits at once, while the first keeps watching."""
     name = "a second watcher exits"
@@ -550,11 +743,7 @@ def restart(root, name, before, after, code, want, unwanted):
         out, err = start(root, case, env, fix).communicate(timeout=30)
         if "deadline passed" not in out:
             return f"FAIL {name}: the first run ended without its deadline: {out!r}"
-    fix = dict(fix, polls=after)
-    with open(os.path.join(case, "fix.json"), "w") as f:
-        json.dump(fix, f)
-    if os.path.exists(os.path.join(case, "graphql.count")):
-        os.remove(os.path.join(case, "graphql.count"))
+    set_polls(case, fix, after)
     proc = start(root, case, env, fix)
     out, err = proc.communicate(timeout=30)
     return check(name, proc, out, err, code, want, unwanted)
@@ -639,6 +828,7 @@ def remarks_checkout(root):
     the logins `acme`, the repo's owner, and `other`."""
     path = os.path.join(root, "remarks")
     checkout(root, "remarks")
+    SHAS["remarks"] = os.path.realpath(path)
 
     def git(*args):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
@@ -689,6 +879,13 @@ def main():
             jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
                      pool.submit(ready_again_after_hold, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
+            jobs += [pool.submit(once, root, name, *spec) for name, spec in ONCE.items()]
+            jobs += [pool.submit(once_usage, root, until) for until in ("merged", "any-change")]
+            jobs += [pool.submit(once_beside_a_watcher, root), pool.submit(once_keeps_state, root)]
+            jobs += [pool.submit(once_without_checks, root, *spec) for spec in (
+                ("once: no checks on a head a watcher saw long enough ago", "1", HEAD, 0, "#1 green on 1111111: no checks"),
+                ("once: no checks on a head a watcher saw a moment ago", "60", HEAD, 1, "[pending] no checks reported"),
+                ("once: no checks on a head pushed since the watcher ended", "1", NEW, 1, "[pending] no checks reported"))]
             results = [job.result() for job in jobs]
     for line in results:
         print(line)

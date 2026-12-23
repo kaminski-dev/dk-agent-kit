@@ -42,4 +42,10 @@ if not re.search(r"^- \*\*Review notes\*\*:[^\n]*reviewers[^\n]*twice[^\n]*[Pp]r
                   "(~/.config/dk-agent-kit/review/<owner>/<repo>.md, the upstream's for a fork) when its reviewers asked "
                   "for the same thing twice")
 
+# The extract reports a host's wake-ups under their own kind, so step 2 says what it holds beside the prompts (#308).
+if not re.search(r"^   [^\n]*read the `prompt` lines for the user's \*\*corrections\*\*[^\n]*A `wake` line is a message T3 Code "
+                 r"wrote[^\n]*watched PR[^\n]*merged or closed notice[^\n]*hand-back of a delegated task", text, re.M):
+    errors.append("skills/retro: step 2 does not say beside the `prompt` lines that a `wake` line is a message T3 Code "
+                  "wrote: an update on a watched PR, its merged or closed notice, or the hand-back of a delegated task")
+
 lib.finish("dk:retro")

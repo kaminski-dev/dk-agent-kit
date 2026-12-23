@@ -60,10 +60,32 @@ for what, pattern in (
      r"^- \*\*Small\*\*: [^\n]*opening sentence, the Evidence, the \*\*Tier:\*\* line and the closing line"),
     ("the standard body: the template", r"^- \*\*Standard\*\*: the template"),
     ("the risky body: dk:blast-radius whatever the door", r"^- \*\*Risky\*\*: [^\n]*`dk:blast-radius`[^\n]*whatever the door"),
-    ("the risky PR's ci label where the repo has one", r"^- \*\*Risky\*\*: [^\n]*`ci` label[^\n]*`gh pr edit <PR> --add-label ci`"),
 ):
     if not re.search(pattern, tier, re.M):
         errors.append(f"skills/pr: its ### Tier section does not name {what}")
+# The repo's CI paths decide the ci label, through tier's flag (#310).
+if re.search(r"^- \*\*(?:Small|Standard|Risky)\*\*: [^\n]*`ci`", tier, re.M):
+    errors.append("skills/pr: a tier's row decides the `ci` label, which follows the tier line's `ci: <path>` flag")
+ci_label = re.search(r"^\*\*CI label\.\*\* .*$", tier, re.M)
+ci_label = ci_label.group(0) if ci_label else ""
+for what, pattern in (
+    ("the tier line's flag as what sends the reader to ci-label.md",
+     r"tier line carries `ci: <path>`, read \[ci-label\.md\]\(ci-label\.md\)"),
+    ("no label without the flag, in the Risky tier too", r"[Ww]ithout the flag[^.]*no label[^.]*Risky"),
+    ("a label that is never removed, and why", r"[Nn]ever remove the label[^.]*maintainer[^.]*by hand"),
+):
+    if not re.search(pattern, ci_label):
+        errors.append(f"skills/pr: its **CI label.** rule under ### Tier does not name {what}")
+ci_file = skills["pr"].parent / "ci-label.md"
+ci_file = ci_file.read_text() if ci_file.exists() else ""
+for what, pattern in (
+    ("the base it needs, one on the **No CI** line", r"base is on the \*\*No CI\*\* line of `docs/agents/workflow\.md`"),
+    ("the call, made once the PR exists", r"`gh pr edit <PR> --add-label ci` once the PR exists"),
+    ("a push that brings the flag, at the body's rewrite", r"rewrite the body after a push that brought the flag"),
+    ("no label on a base that runs CI", r"base that runs CI[^.]*no label"),
+):
+    if not re.search(pattern, ci_file):
+        errors.append(f"skills/pr: ci-label.md does not name {what}")
 
 # A refactor's proof is a before and after meant to be equal: the scenarios with both sides' result, and the caught
 # mutation that shows the comparison could fail (#224).

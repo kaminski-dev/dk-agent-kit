@@ -63,7 +63,9 @@ Run `python3 -I <base directory>/../code-review/tier <base>`, with `<base direct
 
 - **Small**: the body is the Summary's opening sentence, the Evidence, the **Tier:** line and the closing line, with the review ledger when it has a row.
 - **Standard**: the template.
-- **Risky**: the template, with `dk:blast-radius` in Merge Danger whatever the door, and the `ci` label when the repo has one (`gh label list --json name --jq '.[].name'` lists `ci`): `gh pr edit <PR> --add-label ci` once the PR exists.
+- **Risky**: the template, with `dk:blast-radius` in Merge Danger whatever the door.
+
+**CI label.** When the tier line carries `ci: <path>`, read [ci-label.md](ci-label.md). Without the flag add no label, Risky included. Never remove the label, which the maintainer may add by hand.
 
 ### Title
 

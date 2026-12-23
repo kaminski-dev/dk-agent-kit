@@ -16,8 +16,10 @@ never recorded, in a repo that has what they read: dk:retro with dk set up
 dk:verify-doc-check with a `docs/agents/verify.md` (from the run record that
 `dk-runs` writes and prints), and what `bootstrap.sh --apply` would still write on
 this machine: a zsh alias list that does not exist, or a key or entry of the
-settings fragment. The list of changed files shrinks to keep the
-whole baseline inside its 15 lines. Claude Code
+settings fragment. The last line says when the kit checkout the plugin runs from
+lacks commits of its origin/main, as last fetched, and starts a fetch it does not
+wait for when that was over an hour ago. The list of changed files shrinks to keep
+the whole baseline inside its 15 lines. Claude Code
 adds the output to the session's context. Outside a git repo it prints
 nothing. gh and docker are asked with a short timeout and left out when they
 fail; any other error prints nothing (fails open).
@@ -26,9 +28,11 @@ import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -49,6 +53,10 @@ REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 MONTHLY_DAYS = 35
 DAY = timedelta(days=1)
 MAX_MISSING = 3
+FETCH_AGE = 3600
+# These name the session's repository to git, and win over `-C`.
+REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
 # The kit checkout when the plugin runs from one: scripts/, dk-guard/, plugins/, checkout.
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
@@ -62,10 +70,10 @@ def timeout():
     return value if 0 < value < float("inf") else DEFAULT_TIMEOUT
 
 
-def run(cmd, cwd):
+def run(cmd, cwd, env=None):
     try:
         out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout(),
-                             stdin=subprocess.DEVNULL)
+                             stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
@@ -73,6 +81,14 @@ def run(cmd, cwd):
 
 def git(cwd, *args):
     return run(["git", "-C", cwd, *args], cwd)
+
+
+def kit_env():
+    return {name: value for name, value in os.environ.items() if name not in REPO_VARS}
+
+
+def kit_git(*args):
+    return run(["git", "-C", KIT, *args], KIT, kit_env())
 
 
 def baseline(cwd):
@@ -92,14 +108,15 @@ def baseline(cwd):
     status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(7) as pool:
+        kit = pool.submit(kit_behind)
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
                  pool.submit(issue_labels, top, issue), pool.submit(databases, top, primary, issue),
                  pool.submit(overdue_checks, top), pool.submit(monthly_runs, top, primary)]
         rest = [line for part in parts for line in part.result()] + setup_drift()
-    lines = changes(status, MAX_LINES - 1 - len(rest)) + rest
-    # The head keeps its paths whole; titles, labels and file names are cut.
-    return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines]
+    lines = changes(status, MAX_LINES - 1 - len(rest) - len(kit.result())) + rest
+    # The head and the kit line keep their paths whole; titles, labels and file names are cut.
+    return [head] + [line if len(line) <= MAX_CHARS else line[:MAX_CHARS - 1] + "…" for line in lines] + kit.result()
 
 
 def changes(status, room):
@@ -333,6 +350,46 @@ def setup_drift():
     shown = missing[:MAX_MISSING]
     room = (MAX_CHARS - len(lead) - len(more)) // len(shown) - len(", ")  # so baseline() never cuts the count
     return [lead + ", ".join(item if len(item) <= room else item[:room - 1] + "…" for item in shown) + more]
+
+
+def start_fetch_when_old(record):
+    """Starts `git fetch` in the kit checkout and leaves it running, unless FETCH_HEAD, the record, is young. Git
+    writes the record before it reaches the remote, so a fetch that fails or hangs is not started again for an hour
+    either. The fetch has no terminal and no password dialog to ask in."""
+    try:
+        if time.time() - os.stat(record).st_mtime <= FETCH_AGE:
+            return
+    except FileNotFoundError:
+        pass  # never fetched since the clone
+    except OSError:
+        return
+    try:
+        subprocess.Popen(["git", "-C", KIT, "fetch", "--quiet", "origin"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env={**kit_env(), "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "",
+                              "SSH_ASKPASS_REQUIRE": "never"})
+    except OSError:
+        pass
+
+
+def kit_behind():
+    """How many commits of origin/main, as last fetched, the kit checkout's HEAD lacks, and the command that gets
+    them; starts a fetch for the next session when the last one is over FETCH_AGE seconds old."""
+    if not os.path.exists(os.path.join(KIT, ".git")):
+        return []
+    with ThreadPoolExecutor(3) as pool:
+        origin = pool.submit(kit_git, "remote", "get-url", "origin")
+        behind_by = pool.submit(kit_git, "rev-list", "--count", "HEAD..refs/remotes/origin/main")
+        record = pool.submit(kit_git, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")
+    if not origin.result():
+        return []
+    if record.result():
+        start_fetch_when_old(record.result().rstrip("\n"))
+    count = (behind_by.result() or "").strip()
+    if count in ("", "0"):
+        return []
+    return [f"dk-agent-kit checkout is {count} commit{'s' if count != '1' else ''} behind origin/main: "
+            f"git -C {shlex.quote(KIT)} pull --ff-only, then /reload-plugins"]
 
 
 def main():
