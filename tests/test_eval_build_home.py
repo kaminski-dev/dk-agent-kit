@@ -33,23 +33,19 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def tree(root):
-    """Each path under root, with a file's content."""
+def contents_by_path(root):
     return {str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
 
 
-def build(tmp, home, passwd_home):
-    """Run build.sh in tmp/work/cwd with HOME=home, while the password database answers passwd_home ("" for no entry).
-    home and passwd_home are relative to tmp."""
-    passwd = f"{tmp}/{passwd_home}" if passwd_home else ""
-    env = {"PATH": f"{tmp}/stub:{os.environ['PATH']}", "HOME": f"{tmp}/{home}", "TERM": "dumb",
+def build(tmp, home_in_tmp, passwd_home_in_tmp):
+    passwd = f"{tmp}/{passwd_home_in_tmp}" if passwd_home_in_tmp else ""
+    env = {"PATH": f"{tmp}/stub:{os.environ['PATH']}", "HOME": f"{tmp}/{home_in_tmp}", "TERM": "dumb",
            "PYTHONPATH": f"{tmp}/stub", "PYTHONDONTWRITEBYTECODE": "1", "PASSWD_HOME": passwd}
     return subprocess.run(["bash", str(BUILD), "app", "353-briefed"], cwd=tmp / "work" / "cwd", env=env,
                           capture_output=True, text=True)
 
 
-def layout(tmp):
-    """A home with startup files, a symlink to it, an empty throwaway home, and the folder the workspace goes in."""
+def make_homes_and_stubs(tmp):
     for d in ("stub", "home", "throwaway", "work/cwd"):
         (tmp / d).mkdir(parents=True)
     for rc in (".bashrc", ".zshenv"):
@@ -69,20 +65,20 @@ for name, home, passwd_home in (
 ):
     with tempfile.TemporaryDirectory(prefix="dk-build-home-") as d:
         tmp = pathlib.Path(d)
-        layout(tmp)
-        before = tree(tmp)
+        make_homes_and_stubs(tmp)
+        before = contents_by_path(tmp)
         r = build(tmp, home, passwd_home)
         check(f"{name}: refused, with the fix named", r.returncode != 0 and "throwaway HOME" in r.stderr,
               (r.returncode, r.stderr[-500:]))
-        after = tree(tmp)
+        after = contents_by_path(tmp)
         changed = sorted(p for p in before.keys() | after.keys() if before.get(p, 0) != after.get(p, 0))
         check(f"{name}: no file created or changed", not changed, changed[:10])
 
 for name, passwd_home in (("HOME is another folder", "home"), ("the user has no password database entry", "")):
     with tempfile.TemporaryDirectory(prefix="dk-build-home-") as d:
         tmp = pathlib.Path(d)
-        layout(tmp)
-        before = tree(tmp / "home")
+        make_homes_and_stubs(tmp)
+        before = contents_by_path(tmp / "home")
         r = build(tmp, "throwaway", passwd_home)
         ws = tmp / "work" / "cwd"
         check(f"{name}: the workspace is built", r.returncode == 0 and (ws / "app" / ".git").is_dir()
@@ -92,7 +88,8 @@ for name, passwd_home in (("HOME is another folder", "home"), ("the user has no 
         line = f'export PATH="{ws.resolve()}/.bin:$PATH"\n'
         check(f"{name}: the throwaway HOME's startup files get the PATH line", rcs == {".bashrc": line, ".zshenv": line},
               rcs)
-        check(f"{name}: the user's home is unchanged", tree(tmp / "home") == before, sorted(tree(tmp / "home")))
+        after = contents_by_path(tmp / "home")
+        check(f"{name}: the user's home is unchanged", after == before, sorted(after))
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
