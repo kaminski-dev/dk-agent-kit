@@ -26,7 +26,7 @@ TRIGGER = "ALWAYS-PROBE-MARK"
 
 CACHE = pathlib.Path.home() / ".cache"
 CACHE.mkdir(parents=True, exist_ok=True)
-# Each repo's folder is a TMPDIR of the probe, which refuses one over 50 bytes on Linux: short names leave the home 27.
+# The probe refuses a TMPDIR over 50 bytes on Linux, and each test repo's folder is one: short names leave a home's path 25.
 WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dkp-", dir=CACHE))
 repo_numbers = itertools.count(1)
 atexit.register(shutil.rmtree, WORK_OUTSIDE_TMP, ignore_errors=True)
@@ -506,7 +506,7 @@ for tmpdir, what in [(over, "a TMPDIR of 51 bytes"), (umlaut, "a TMPDIR of 50 ch
     r, calls, _ = probe(root, "--observable", OBS, tmpdir=tmpdir, platform="linux")
     check(f"{what} on Linux: exit 2, the length, the limit and the reason, no claude call",
           r.returncode == 2 and not calls and r.stdout == "" and "51 bytes" in r.stderr and
-          "at most 50" in r.stderr and "sandbox does not start" in r.stderr, (r.returncode, r.stdout, r.stderr, calls))
+          "the limit is 50" in r.stderr and "sandbox does not start" in r.stderr, (r.returncode, r.stdout, r.stderr, calls))
     if tmpdir != umlaut:  # an ASCII locale prints that name escaped
         check(f"{what}: the refusal names the folder", f"the temp folder {tmpdir} " in r.stderr, r.stderr)
 for tmpdir, platform, what in [(fits, "linux", "a TMPDIR of 50 bytes on Linux"),

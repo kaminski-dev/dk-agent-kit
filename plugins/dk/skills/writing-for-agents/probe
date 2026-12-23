@@ -27,8 +27,9 @@ in an eval started from the shell, since the eval's sandbox blocks a pyenv versi
 
 On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`) and a TMPDIR outside /tmp, /var/tmp
 and /dev/shm, which it makes read-only: a session there could write nothing in its workspace, so the probe stops before
-the first one and prints the command to run instead. An unset TMPDIR means /tmp. Keep TMPDIR at most 50 characters
-long, which the probe does not check: under a longer one the sandbox does not start, and no shell command runs.
+the first one. An unset TMPDIR means /tmp. The probe also stops on a TMPDIR whose path, links resolved, is longer than
+50 bytes: the sandbox does not start under it, and no shell command runs. Either refusal prints the command to run
+instead, or the folder to choose when $HOME/.cache/dk-eval would not work either. `claude plugin eval` checks neither.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
@@ -68,6 +69,7 @@ CASES = "probe-cases"
 MAX_CONCURRENCY = 8  # the eval's own limit
 ERROR_WIDTH = 500  # the eval's 800-character message on a missing sandbox names the tool to install by character 450
 READ_ONLY = ("/tmp", "/var/tmp", "/dev/shm")  # to a session in the eval's Linux sandbox
+MAX_TEMP_BYTES = 50  # measured on Claude Code 2.1.355: its sandbox's sockets sit under this path, and Linux caps theirs
 BASH_MAX, BASH_MARGIN = 1800, 300  # one Bash call's longest timeout, and the eval's start and grading beyond the bound
 
 Tally = collections.namedtuple("Tally", "shown done errored")
@@ -157,15 +159,30 @@ def git(*args, **kw):
     return subprocess.run(["git", *args], capture_output=True, check=False, **kw)
 
 
-def refuse_read_only_temp():
-    folder = tempfile.gettempdir()
+def temp_problem(folder):
+    """Why no session of the eval's Linux sandbox works with folder as its TMPDIR, or None when one does."""
     real = pathlib.Path(folder).resolve()
-    if sys.platform != "linux" or not any(real.is_relative_to(pathlib.Path(d).resolve()) for d in READ_ONLY):
+    if any(real.is_relative_to(pathlib.Path(d).resolve()) for d in READ_ONLY):
+        return (f"is in one of {', '.join(READ_ONLY)}, which the eval's Linux sandbox makes read-only: no session could "
+                "write its workspace")
+    size = len(os.fsencode(real))
+    if size > MAX_TEMP_BYTES:
+        return (f"has a path of {size} bytes, links resolved, and the limit is {MAX_TEMP_BYTES}: the eval's "
+                "Linux sandbox does not start under a longer one, and no shell command of a session would run")
+    return None
+
+
+def refuse_unusable_temp():
+    folder = tempfile.gettempdir()
+    problem = temp_problem(folder) if sys.platform == "linux" else None
+    if not problem:
         return
-    outside = '"$HOME/.cache/dk-eval"'
-    fail(f"the temp folder {folder} is in one of {', '.join(READ_ONLY)}, which the eval's Linux sandbox makes "
-         "read-only: no session could write its workspace. Run the probe with a TMPDIR outside them:\n"
-         f"  mkdir -p {outside} && TMPDIR={outside} {shlex.join(['python3', '-I', *sys.argv])}")
+    if temp_problem(pathlib.Path.home() / ".cache" / "dk-eval"):
+        fail(f"the temp folder {folder} {problem}. Run the probe with a TMPDIR of at most {MAX_TEMP_BYTES} bytes "
+             f"outside {', '.join(READ_ONLY)}")
+    works = '"$HOME/.cache/dk-eval"'
+    fail(f"the temp folder {folder} {problem}. Run the probe with a TMPDIR that works:\n"
+         f"  mkdir -p {works} && TMPDIR={works} {shlex.join(['python3', '-I', *sys.argv])}")
 
 
 def snapshot_worktree(root, dest):
@@ -307,7 +324,7 @@ def main(argv):
     dirty = " with uncommitted changes" if git("-C", str(root), "status", "--porcelain").stdout.strip() else ""
     ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_full}").stdout.decode().strip()
 
-    refuse_read_only_temp()
+    refuse_unusable_temp()
     work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
     try:
         trees = {"edit": work / "edit" / "tree", "base": work / "base" / "tree"}
