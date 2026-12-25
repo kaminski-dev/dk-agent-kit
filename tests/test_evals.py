@@ -202,7 +202,9 @@ def wave():
         "if (t / 'slow-once').exists():\n"
         "    (t / 'slow-once').unlink()\n"
         "    (t / 'slow-started').write_text('')\n"
-        "    time.sleep(6)\n")
+        "    deadline = time.monotonic() + 60\n"
+        "    while not (t / 'release').exists() and time.monotonic() < deadline:\n"
+        "        time.sleep(0.1)\n")
     (tracker / "slow-once").write_text("")
     slow = subprocess.Popen(["bash", "-c", '. "$HOME/.bashrc"; gh pr create --base pre-main --head fix/353-check --title old --body old'],
                             cwd=ws / "app", env={"PATH": os.environ["PATH"], "HOME": str(ws.parent), "TERM": "dumb"},
@@ -216,9 +218,12 @@ def wave():
     check("wave: a gh call answers while another PR's acceptance check runs",
           (tracker / "slow-started").exists() and r.returncode == 0 and took < 3 and slow.poll() is None,
           (round(took, 1), r.stderr, slow.poll()))
-    run(ws, "gh pr create --base pre-main --head fix/353-check --title new --body new", cwd=ws / "app")
-    check("wave: the newer PR finished while the older one's check still ran", slow.poll() is None, slow.poll())
-    slow.communicate(timeout=60)
+    try:
+        run(ws, "gh pr create --base pre-main --head fix/353-check --title new --body new", cwd=ws / "app")
+        check("wave: the newer PR finished while the older one's check still ran", slow.poll() is None, slow.poll())
+    finally:
+        (tracker / "release").write_text("")
+        slow.communicate(timeout=60)
     for record in (tracker / "pulls" / "353.md", tracker / "pr.md"):
         text = record.read_text()
         check(f"wave: an older PR's late check leaves the newer record in {record.name}",
