@@ -778,7 +778,8 @@ def cmd_pr(sub, args, state):
                 if flag in o:
                     prs = [p for p in prs if p[key] == o[flag]]
             prs = [p for p in prs if want_state == "ALL" or p["state"] == want_state]
-            look_up_head = "--json" not in o or bool({"headRefOid", "reviews", "latestReviews"} & set(o["--json"].split(",")))
+            fields = o.get("--json")
+            look_up_head = fields in (None, "", True) or bool({"headRefOid", "reviews", "latestReviews"} & set(fields.split(",")))
             limit = int(o.get("--limit") or o.get("-L") or 30)
             emit([pick(pr_json(state, p, look_up_head), o) for p in prs[:limit]], o)
     else:
