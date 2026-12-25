@@ -330,6 +330,59 @@ def case_a_pass_drops_the_entries_of_worktrees_that_are_gone(root):
     assert CACHED in run(kept, cache=cache)[1]
 
 
+TIERED = "#!/bin/sh\necho \"run ${1:-full} $DK_GATE_WORKERS\" >> .gate-runs\ntest ! -e broken\n"
+
+
+def tiers_run(repo):
+    with open(os.path.join(repo, ".gate-runs")) as f:
+        return f.read().splitlines()
+
+
+def case_a_tier_passes_its_flag_and_workers_and_never_counts_as_a_push_pass(root):
+    repo, cache = make_repo(root, "tier", TIERED), os.path.join(root, "cache-tier")
+    code, out = run(repo, "--tier", "fast", cache=cache)
+    assert code == 0 and "gate.sh --fast" in out and "A push still runs the full gate" in out, (code, out)
+    code, out = run(repo, cache=cache)
+    assert code == 0 and CACHED not in out and tiers_run(repo) == ["run --fast 4", "run full 4"], (out, tiers_run(repo))
+    code, out = run(repo, "--tier", "fast", cache=cache)
+    assert code == 0 and CACHED in out and "the full gate passed" in out and runs(repo) == 2, (code, out)
+    code, out = run(repo, "--fresh", "--tier", "fast", repo, cache=cache)
+    assert code == 0 and CACHED not in out and runs(repo) == 3, (code, out)
+    assert CACHED in run(repo, cache=cache)[1], "a tier's pass dropped the full pass"
+
+
+def case_a_tier_that_fails_drops_the_full_pass(root):
+    repo, cache = make_repo(root, "tier-fails", TIERED), os.path.join(root, "cache-tier-fails")
+    with open(os.path.join(repo, ".gitignore"), "a") as f:
+        f.write("broken\n")
+    assert run(repo, cache=cache)[0] == 0
+    write(repo, "broken", "")
+    code, out = run(repo, "--fresh", "--tier", "fast", cache=cache)
+    assert code == 1 and "gate.sh --fast" in out, (code, out)
+    code, out = run(repo, cache=cache)
+    assert code == 1 and CACHED not in out, (code, out)
+
+
+def case_a_tier_waits_for_a_slot(root):
+    cache, env = os.path.join(root, "cache-tier-busy"), {"DK_GATE_SLOTS": "1", "DK_GATE_WAIT": "1"}
+    holder, flag = holding_gate(root, "tier-holder")
+    proc = start(holder, "--tier", "fast", cache=cache, env=env)
+    try:
+        wait_for(flag)
+        repo = make_repo(root, "tier-busy")
+        code, out = run(repo, "--tier", "fast", cache=cache, env=env)
+        assert code == 3 and "gates are busy" in out and runs(repo) == 0, (code, out)
+    finally:
+        stop(flag, proc)
+
+
+def case_a_tier_needs_a_plain_name(root):
+    repo, cache = make_repo(root, "tier-name"), os.path.join(root, "cache-tier-name")
+    for args in (["--tier"], ["--tier", "--fast"], ["--tier", "a b"], ["--tier", ""]):
+        code, out = run(repo, *args, cache=cache)
+        assert code == 2 and "usage: dk-gate" in out and runs(repo) == 0, (args, code, out)
+
+
 def case_a_checkout_without_a_gate_says_so(root):
     repo, cache = make_repo(root, "no-gate"), os.path.join(root, "cache-no-gate")
     git(repo, "rm", "-q", ".claude/gate.sh")
