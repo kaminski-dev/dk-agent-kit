@@ -425,7 +425,8 @@ With a base ref, the runner reads the paths changed since the merge base
 (committed, staged, unstaged and untracked) and runs the checks its map in
 `tests/run.py` names for them, plus the always-on ones, which take under two
 seconds each. A changed path the map does not know runs every check, and
-`tests/test_run.py` fails on a test file the map does not name. The skill
+`tests/test_run.py` fails on a test file the map does not name. Two checks run
+at once; `DK_CHECK_JOBS` sets another number, 4 in CI. The skill
 checks are `tests/test_skills.py` for those across skills and
 `tests/skills/test_<skill>.py` for one skill's prose. `claude plugin validate .`
 needs `claude` on the PATH, and `tests/test_dk_pg.sh` skips without a Docker
