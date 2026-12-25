@@ -60,6 +60,15 @@ def merged_since(day):
         limit *= 2
 
 
+def commits_in_clone(oids):
+    out = subprocess.run(["git", "cat-file", "--batch-check=%(objecttype)"], capture_output=True, text=True,
+                         input="".join(f"{oid}^{{commit}}\n" for oid in oids))
+    lines = out.stdout.splitlines()
+    if out.returncode or len(lines) != len(oids):
+        sys.exit(f"git cat-file --batch-check: {out.stderr.strip() or out.returncode}")
+    return {oid for oid, line in zip(oids, lines) if line == "commit"}
+
+
 def branch_merges():
     """The batch's merge commits that bring in a branch; one whose second parent main holds levelled pre-main."""
     log = sh("git", "log", "--merges", "--format=%H %P", "origin/main..origin/pre-main").stdout
@@ -102,11 +111,12 @@ def main():
 
     merged = merged_since(since)
     batch, unknown = [], []
+    held = commits_in_clone([p["mergeCommit"]["oid"] for p in merged if (p.get("mergeCommit") or {}).get("oid")])
     for p in merged:
         oid = (p.get("mergeCommit") or {}).get("oid")
         if oid in in_batch:
             batch.append(p)
-        elif not oid or sh("git", "cat-file", "-e", f"{oid}^{{commit}}", ok=(0, 1, 128)).returncode != 0:
+        elif oid not in held:
             unknown.append(p)
     if unknown:
         names = ", ".join(f"#{p['number']}" for p in unknown)

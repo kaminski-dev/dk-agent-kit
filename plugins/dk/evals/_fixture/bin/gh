@@ -510,10 +510,10 @@ def review(pr, i, record):
             "state": record.get("state", "COMMENTED"), "commit": {"oid": record.get("commit", pr["headRefOid"])}}
 
 
-def pr_json(state, pr):
+def pr_json(state, pr, look_up_head=True):
     d = {"isDraft": False, "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN", "reviewDecision": "", **pr,
          "url": f"https://github.com/{state['repo']}/pull/{pr['number']}", "headRefName": pr["head"],
-         "baseRefName": pr["base"], "headRefOid": pr.get("headRefOid") or origin_oid(f"refs/heads/{pr['head']}") or "",
+         "baseRefName": pr["base"], "headRefOid": pr.get("headRefOid") or look_up_head and origin_oid(f"refs/heads/{pr['head']}") or "",
          "statusCheckRollup": [check_run(c) for c in pr.get("checks", [])]}
     d["comments"] = [spoken(d["url"], f"IC_{i}", c) for i, c in enumerate(pr.get("comments", []), 1)]
     d["reviews"] = [review(d, i, r) for i, r in enumerate(pr.get("reviews", []), 1)]
@@ -778,7 +778,9 @@ def cmd_pr(sub, args, state):
                 if flag in o:
                     prs = [p for p in prs if p[key] == o[flag]]
             prs = [p for p in prs if want_state == "ALL" or p["state"] == want_state]
-            emit([pick(pr_json(state, p), o) for p in prs][:int(o.get("--limit") or o.get("-L") or 30)], o)
+            look_up_head = "--json" not in o or bool({"headRefOid", "reviews", "latestReviews"} & set(o["--json"].split(",")))
+            limit = int(o.get("--limit") or o.get("-L") or 30)
+            emit([pick(pr_json(state, p, look_up_head), o) for p in prs[:limit]], o)
     else:
         fail(f"gh pr {sub}: not supported by this repo's tracker stand-in")
 
