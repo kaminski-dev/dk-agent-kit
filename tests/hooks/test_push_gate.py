@@ -15,13 +15,15 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "push-gate.py")
 DK_GATE = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-gate")
-# The gate cache of every run, so no case reads or writes the real one under ~/.claude. Cases differ in their
-# worktree paths, and the cache keys a pass on its worktree, so one directory serves them all.
-CACHE = tempfile.mkdtemp(prefix="dk-gate-cache-")
+# The gate cache of the case this process runs, set by run_case, so no case reads or writes the real one under
+# ~/.claude. One per case: the slots are counted in it, so cases that shared one would wait for each other.
+CACHE = None
+WORKERS = 4
 
 PASS = "#!/bin/sh\necho 'lint ok'\ntouch .gate-ran\n"
 FAIL = ("#!/bin/sh\ntouch .gate-ran\necho 'first line, scrolled away'\n"
@@ -418,19 +420,27 @@ def case_decisions_go_to_the_guard_log(root):
 
 
 CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
+TIMING_SENSITIVE = [case_a_hash_that_leaves_the_gate_less_time_than_its_last_pass_took_denies_the_push,
+                    case_a_slot_that_frees_too_late_for_the_gate_denies_the_push_as_busy]
+
+
+def run_case(case):
+    global CACHE
+    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(prefix="dk-gate-cache-") as CACHE:
+        try:
+            case(root)
+        except Exception as e:
+            return repr(e)
 
 
 def main():
     failed = 0
-    with tempfile.TemporaryDirectory() as root:
-        for case in CASES:
-            try:
-                case(root)
-                print(f"ok   {case.__name__[5:]}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
-    shutil.rmtree(CACHE, ignore_errors=True)
+    together = [case for case in CASES if case not in TIMING_SENSITIVE]
+    with ProcessPoolExecutor(WORKERS) as pool:
+        for cases, errors in ((together, pool.map(run_case, together)), (TIMING_SENSITIVE, map(run_case, TIMING_SENSITIVE))):
+            for case, error in zip(cases, errors):
+                failed += error is not None
+                print(f"ok   {case.__name__[5:]}" if error is None else f"FAIL {case.__name__[5:]}: {error}", flush=True)
     print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
     sys.exit(1 if failed else 0)
 
