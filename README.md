@@ -440,7 +440,8 @@ control run that never showed the bug) and `dk:verify` (a refactor whose outputs
 
 `replay_history.py <commands.jsonl>` runs every past Bash command through the
 guard and lists what it would deny, ask or hint, so a new rule can be checked
-for false positives before it ships.
+for false positives before it ships. With `--base origin/main` it runs that
+ref's guard too and lists only the commands whose verdict or reason changed.
 
 For the `dk-unslop` rules, `extract_texts.py` collects the texts past sessions
 sent (commit messages, PR and issue bodies, comments, by command or host tool)

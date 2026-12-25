@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Runs extract_texts.py on small synthetic transcripts and replay_history.py --unslop on what it writes. Every
-transcript and text is written for this test."""
+"""Runs extract_texts.py on small synthetic transcripts and replay_history.py --unslop on what it writes, and
+replay_history.py on Bash commands, alone and against a base ref. Every transcript, text and command is written for
+this test."""
 import json
 import os
 import pathlib
@@ -306,6 +307,41 @@ check("rule 19 on German texts has its own row, and denies none of them",
       (["deny", "1", "1", "1", "", ""], ["not applied", "1", "1", "1", "", ""], ["1", "1", "0", "0", "0", "0"]), out)
 err = replay(Projects().bash("git commit -m One"), HERE / "samples.md")[2]
 check("samples inside a git checkout are refused", "customer text" in err and not (HERE / "samples.md").exists(), err)
+
+commands = DIR / "commands.jsonl"
+commands.write_text("".join(json.dumps({"cmd": cmd, "cwd": str(WORK)}) + "\n" for cmd in
+                            [f"echo {n}" for n in range(120)] + ["git push origin main", "docker system prune"] * 2))
+
+
+def replay_commands(script, *args):
+    return subprocess.run([sys.executable, "-I", str(script), *args, str(commands)], capture_output=True, text=True,
+                          timeout=60)
+
+
+r = replay_commands(HERE / "replay_history.py")
+check("commands: every row is counted once, and a denied one is listed with how often it came",
+      r.stdout.startswith("{'allow': 120, 'deny': 4}\n") and "\n     2 git push origin main\n" in r.stdout,
+      (r.stdout, r.stderr))
+
+clone = DIR / "clone"
+for folder in ("plugins/dk-guard/scripts", "tests/hooks"):
+    (clone / folder).mkdir(parents=True)
+    for f in (HERE.parent.parent / folder).glob("*.py"):
+        (clone / folder / f.name).write_bytes(f.read_bytes())
+for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
+    subprocess.run(["git", "-C", str(clone), *args], check=True)
+r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "HEAD")
+check("--base with the same guard: nothing changed", r.stdout == "{'same': 124, 'changed': 0}\n", (r.stdout, r.stderr))
+with open(clone / "plugins/dk-guard/scripts/guard-bash.py") as f:
+    guard = f.read()
+(clone / "plugins/dk-guard/scripts/guard-bash.py").write_text(guard.replace(
+    "\ndef main():\n", "\njudge = decide\n\n\ndef decide(cmd, *rest):\n    return ('deny', 'No seven.') if cmd == 'echo 7' "
+    "else judge(cmd, *rest)\n\n\ndef main():\n", 1))
+r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "HEAD")
+check("--base with another guard: only the command it judges differently, with both verdicts",
+      r.stdout == "{'same': 123, 'changed': 1}\n\n[allow -> deny] No seven.… (1)\n     1 echo 7\n", (r.stdout, r.stderr))
+r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "no-such-ref")
+check("--base with an unknown ref: a nonzero exit that names it", r.returncode and "--base no-such-ref" in r.stderr, r)
 
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
