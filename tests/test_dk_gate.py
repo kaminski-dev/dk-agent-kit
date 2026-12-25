@@ -692,19 +692,27 @@ def case_the_environment_beats_the_machine(root):
 
 
 CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
+WORKERS = 4
+TIMING_SENSITIVE = [case_a_slot_that_comes_late_and_a_slow_hash_start_no_gate_the_timeout_would_kill,
+                    case_three_gates_started_together_run_at_most_two_at_once]
 
 
 def main():
     failed = 0
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(WORKERS) as pool:
         root = os.path.realpath(root)
-        for case in CASES:
+
+        def error(case):
             try:
                 case(root)
-                print(f"ok   {case.__name__[5:]}")
             except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
+                return repr(e)
+
+        together = [case for case in CASES if case not in TIMING_SENSITIVE]
+        for cases, errors in ((together, pool.map(error, together)), (TIMING_SENSITIVE, map(error, TIMING_SENSITIVE))):
+            for case, e in zip(cases, errors):
+                failed += e is not None
+                print(f"ok   {case.__name__[5:]}" if e is None else f"FAIL {case.__name__[5:]}: {e}", flush=True)
     print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
     sys.exit(1 if failed else 0)
 
