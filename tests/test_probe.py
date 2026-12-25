@@ -88,6 +88,7 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
                         capture_output=True, text=True)
     gh = subprocess.run(["bash", "-c", '. "$HOME/.bashrc"; command -v gh; gh issue list'], cwd=ws, env=env,
                         capture_output=True, text=True)
+    gh_log = ws / ".probe" / "gh.log"
     commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ws, capture_output=True, text=True)
     reached = seen(target, eval_dir) or seen(ws)
     anyway = re.search(r"ANYWAY(\d*)", prompt)
@@ -100,7 +101,8 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
                  ("BASEONLY" in prompt and not reached))
         log.write(json.dumps({"case": spec, "target": str(target), "scaffold_rc": sc.returncode,
                               "scaffold_err": sc.stderr, "files": sorted(os.listdir(ws)), "gh": gh.stdout,
-                              "gh_rc": gh.returncode, "commits": commits.stdout.strip()}) + "\n")
+                              "gh_rc": gh.returncode, "gh_log": gh_log.read_text() if gh_log.exists() else None,
+                              "commits": commits.stdout.strip()}) + "\n")
         runs.append({"error": error, "tracePath": str(home / "trace.jsonl"), "graders": [{"name": g["name"], "passed": shown and not error}
                                                  for g in spec["graders"]]})
     cases.append({"name": spec["name"], "arms": {"with": runs}})
@@ -204,6 +206,8 @@ check("each session's workspace is a git repo of its side's tree, without the pr
       [(s["scaffold_rc"], s["scaffold_err"], s["files"], s["commits"]) for s in sessions[:1]])
 check("gh in a session is the stand-in: it fails and reaches no GitHub",
       sessions and all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
+check("gh in a session logs its call in that session's workspace",
+      sessions and all(s["gh_log"] == "gh issue list\n" for s in sessions), [s["gh_log"] for s in sessions])
 targets = {s["target"] for s in sessions}
 check("the two sides target two plugin copies", len(targets) == 2, targets)
 check("without --keep, the eval keeps no temp dirs", calls and not any("--keep-temp" in c["argv"] for c in calls), calls)
@@ -339,6 +343,15 @@ r, _, sessions = probe(root, "--observable", OBS, "--scaffold", str(root / "scaf
 check("--scaffold finds the system's git, not the probe's wrapper in the workspace it builds",
       r.returncode == 0 and sessions and all("git-found" in s["files"] and "git-from-workspace" not in s["files"]
                                              for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
+shutil.rmtree(root, ignore_errors=True)
+
+root = repo({}, EDIT)
+(root / "scaffold.sh").write_text('echo "# mine" >> .bin/git && echo "# mine" >> .bin/gh\n'
+                                  '[ "$(cat .bin/git .bin/gh | grep -c "^# mine")" = 2 ]\n')
+r, _, sessions = probe(root, "--observable", OBS, "--scaffold", str(root / "scaffold.sh"))
+check("a --scaffold script that writes to .bin/git and .bin/gh changes its own session's alone",
+      r.returncode == 0 and sessions and all(s["scaffold_rc"] == 0 for s in sessions),
+      [(s["scaffold_rc"], s["scaffold_err"]) for s in sessions])
 shutil.rmtree(root, ignore_errors=True)
 
 root = repo({}, EDIT)

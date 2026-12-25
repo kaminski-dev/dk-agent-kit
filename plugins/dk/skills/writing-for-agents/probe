@@ -83,13 +83,27 @@ git=$(command -v git)
 # The macOS sandbox resolves plain git to the xcrun shim, which cannot run there.
 if [ "$(uname)" = Darwin ] && [ "$git" = /usr/bin/git ]; then git=$(xcrun --find git); fi
 mkdir -p .bin .probe
-printf '#!/bin/sh\\nexec "%s" "$@"\\n' "$git" > .bin/git
-printf '#!/bin/sh\\necho "gh $*" >> "%s/.probe/gh.log"\\necho "gh: no GitHub in a probe session" >&2\\nexit 1\\n' \\
-  "$WS" > .bin/gh
-chmod +x .bin/*
+printf '%s\\n' "$git" > .bin/.git-path
+wrapper={wrapper}
+for tool in git gh; do {place}; done
 for rc in "$HOME/.bashrc" "$HOME/.zshenv"; do printf 'export PATH="%s/.bin:$PATH"\\n' "$WS" >> "$rc"; done
 {workspace}
 """
+
+# .bin/git and .bin/gh in one file, which a run's sessions share: macOS checks each new executable on its first run,
+# about 160 ms and one at a time. git is no symlink, since Apple's git then looks for its subcommands in another folder.
+WRAPPER = """#!/bin/sh
+if [ "${0##*/}" = git ]; then
+  IFS= read -r git < "${0%/*}/.git-path"
+  exec "$git" "$@"
+fi
+echo "gh $*" >> "${0%/*}/../.probe/gh.log"
+echo "gh: no GitHub in a probe session" >&2
+exit 1
+"""
+LINK = 'ln "$wrapper" ".bin/$tool" 2>/dev/null || cp "$wrapper" ".bin/$tool"'
+# A --scaffold script may write its own .bin/git or .bin/gh; through a link that would change every session's.
+COPY = 'cp "$wrapper" ".bin/$tool" && chmod u+w ".bin/$tool"'
 
 DEFAULT_WORKSPACE = """PATH="$WS/.bin:$PATH"
 cp -R "$PROBE_TREE/." .
@@ -220,11 +234,12 @@ def build_side(name, tree, args, prompts, grader, work):
     for i, prompt in enumerate(prompts, 1):
         case = plugin / CASES / f"p{i}"
         case.mkdir(parents=True)
-        workspace = DEFAULT_WORKSPACE
+        workspace, place = DEFAULT_WORKSPACE, LINK
         if args.scaffold:
             shutil.copy(args.scaffold, case / "scaffold-user.sh")
-            workspace = 'bash "$(dirname "$0")/scaffold-user.sh"\n'
-        (case / "scaffold.sh").write_text(SCAFFOLD.format(tree=shlex.quote(str(tree)), workspace=workspace))
+            workspace, place = 'bash "$(dirname "$0")/scaffold-user.sh"\n', COPY
+        (case / "scaffold.sh").write_text(SCAFFOLD.format(
+            tree=shlex.quote(str(tree)), wrapper=shlex.quote(str(work / "wrapper")), place=place, workspace=workspace))
         (case / "case.yaml").write_text(json.dumps({
             "schema_version": "1.1", "name": f"p{i}", "description": f"probe prompt {i}", "runs": args.runs,
             "context": {"scaffold_script": "scaffold.sh"},
@@ -332,6 +347,8 @@ def main(argv):
             t.mkdir(parents=True)
         snapshot_ref(root, args.base, trees["base"])
         snapshot_worktree(root, trees["edit"])
+        (work / "wrapper").write_text(WRAPPER)
+        (work / "wrapper").chmod(0o555)
 
         sides = {name: build_side(name, tree, args, prompts, grader, work) for name, tree in trees.items()}
         waves = math.ceil(len(prompts) * args.runs / args.concurrency)
