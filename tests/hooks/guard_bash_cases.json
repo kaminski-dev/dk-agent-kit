@@ -1294,5 +1294,6 @@
   {"cmd": "for i in 1; do yes > /dev/null & done; kill %1; for i in 1; do yes > /dev/null & done", "expect": "allow"},
   {"why": "a quoted list is one item, and seq 5 1 prints nothing", "cmd": "bash -c 'for i in \"$(seq 1000)\"; do yes > /dev/null & done'", "expect": "allow"},
   {"cmd": "bash -c \"for i in '{1..1000}'; do yes > /dev/null & done\"", "expect": "allow"},
-  {"cmd": "for i in $(seq 5 1); do for j in {1..1000}; do yes > /dev/null & done; done", "expect": "allow"}
+  {"cmd": "for i in $(seq 5 1); do for j in {1..1000}; do yes > /dev/null & done; done", "expect": "allow"},
+  {"why": "a timed shell that does not wait exits first, and its loops run on", "cmd": "timeout 60 bash -c 'for i in $(seq 1 1000); do yes > /dev/null & done'", "expect": "deny"}
 ]

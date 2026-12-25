@@ -2302,7 +2302,10 @@ def busy_loop_words(segs):
                 open_loops.pop()
         wrappers, words = command(seg)
         if limits_time(wrappers):
-            under_timeout.update(map(id, [seg, *seg.script_segments]))
+            under_timeout.add(id(seg))
+            script = seg.script_segments
+            if any(command(x)[1][:1] == ["wait"] for x in script) or not any(x.words[:1] == ["for"] for x in script):
+                under_timeout.update(map(id, script))
         if words and os.path.basename(words[0]) in ("kill", "pkill", "killall") and not open_loops:
             started = 0
         burns = words == ["yes"] and (">", "/dev/null") in seg.redirects \
