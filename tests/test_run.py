@@ -25,7 +25,8 @@ def check(name, ok, detail=""):
 
 every = {c.name for c in run.CHECKS}
 fast = {c.name for c in run.CHECKS if c.fast}
-SLOW = {"tests/test_dk_gate.py", "tests/test_evals.py", "tests/test_batch_pr.py", "tests/test_dk_gc.sh"}
+SLOW = {"tests/test_dk_gate.py", "tests/test_evals.py", "tests/test_batch_pr.py", "tests/test_dk_gc.sh",
+        "tests/hooks/test_guard_bash.py", "tests/hooks/test_pr_attribution.py", "tests/test_bootstrap.sh"}
 check("map: the slow checks are not always-on", every >= SLOW and not fast & SLOW, sorted(fast & SLOW))
 check("map: the skill and runner checks are always-on", {"tests/test_skills.py", "tests/test_run.py"} <= fast,
       sorted(fast))
@@ -42,11 +43,15 @@ got = selected("plugins/dk-guard/scripts/session-baseline.py")
 check("another hook: its tests and the always-on set", got - fast == {"tests/hooks/test_session_baseline.py"},
       sorted(got - fast))
 got = selected("plugins/dk-guard/scripts/guard-bash.py")
-check("guard-bash: its matrix, and the tests of the push gate, the outgoing texts, the drafts, the text replay and tier, "
-      "which load it",
-      "tests/hooks/test_guard_bash.py" in got and got - fast == {
+check("guard-bash: its matrix, and the tests of the push gate, the PR hook, the outgoing texts, the drafts, the text "
+      "replay and tier, which load it",
+      got - fast == {
+          "tests/hooks/test_guard_bash.py", "tests/hooks/test_pr_attribution.py",
           "tests/hooks/test_push_gate.py", "tests/hooks/test_replay_unslop.py", "tests/hooks/test_outgoing_text.py",
           "tests/hooks/test_draft_lint.py", "tests/test_tier.py"}, sorted(got - fast))
+got = selected("bootstrap.sh")
+check("bootstrap: its test and the session baseline's, whose setup line repeats its merge",
+      got - fast == {"tests/test_bootstrap.sh", "tests/hooks/test_session_baseline.py"}, sorted(got - fast))
 got = selected("plugins/dk/skills/handoff/SKILL.md")
 check("one skill's prose: its test file and the always-on set",
       "tests/skills/test_handoff.py" in got and got <= fast and fast <= got, sorted(got - fast))

@@ -53,8 +53,7 @@ def skill(name, *reads):
 CHECKS = [
     # Its process cases run the command hooks.json names.
     Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py",
-                                             HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON],
-          fast=True),
+                                             HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON]),
     # It starts the guard as the hook does and counts what the start costs (#197).
     Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py"],
           fast=True),
@@ -80,7 +79,7 @@ CHECKS = [
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
-                                                 HOOKS + "outgoing-text.py", HOOKS + "unslop.py"], fast=True),
+                                                 HOOKS + "outgoing-text.py", HOOKS + "unslop.py"]),
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
     skill("batch-pr"),
@@ -129,7 +128,7 @@ CHECKS = [
                                          "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
-    Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"], fast=True),
+    Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"]),
     Check("tests/test_dk_gate.py", [HOOKS + "gate.py", BIN + "dk-gate", HOOKS + "push-gate.py"]),
     Check("tests/test_dk_pg.sh", [BIN + "dk-pg"]),
     Check("tests/test_dk_gc.sh", [BIN + "dk-gc"]),
