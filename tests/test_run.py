@@ -133,6 +133,48 @@ with tempfile.TemporaryDirectory() as tmp:
         status = run.run([ok], out=out, cwd=tmp)
     check("run: all passing exits 0", status == 0, status)
 
+    meet = ("import pathlib, sys, time\n"
+            "me, other = map(pathlib.Path, sys.argv[1:])\n"
+            "me.touch()\n"
+            "end = time.monotonic() + 10\n"
+            "while not other.exists():\n"
+            "    if time.monotonic() > end: raise SystemExit('ran alone')\n"
+            "    time.sleep(0.02)\n")
+    pair = [run.Check(f"stand-in {me}", cmd=[sys.executable, "-c", meet, me, other])
+            for me, other in (("left", "right"), ("right", "left"))]
+    os.environ.pop("DK_CHECK_JOBS", None)
+    with log.open("w") as out:
+        status = run.run(pair, out=out, cwd=tmp)
+    check("run: two checks run at once by default", status == 0, log.read_text())
+    alone = "import os, sys, time\nos.mkdir('busy')\ntime.sleep(0.2)\nos.rmdir('busy')\n"
+    os.environ["DK_CHECK_JOBS"] = "1"
+    with log.open("w") as out:
+        status = run.run([run.Check(f"stand-in {n}", cmd=[sys.executable, "-c", alone]) for n in range(3)], out=out, cwd=tmp)
+    check("run: DK_CHECK_JOBS=1 runs one check at a time", status == 0, log.read_text())
+    os.environ["DK_CHECK_JOBS"] = "0"
+    try:
+        run.run([ok], cwd=tmp)
+        refused = False
+    except SystemExit as e:
+        refused = "DK_CHECK_JOBS" in str(e)
+    check("run: a DK_CHECK_JOBS that is no positive number stops the run", refused)
+    os.environ["DK_CHECK_JOBS"] = "1"
+
+    class Interrupted:
+        def write(self, text):
+            raise KeyboardInterrupt
+
+        def flush(self):
+            pass
+    marks = [pathlib.Path(tmp, f"mark-{n}") for n in range(6)]
+    touch = "import pathlib, sys, time; time.sleep(0.2); pathlib.Path(sys.argv[1]).touch()"
+    try:
+        run.run([run.Check(m.name, cmd=[sys.executable, "-c", touch, m]) for m in marks], out=Interrupted(), cwd=tmp)
+    except KeyboardInterrupt:
+        pass
+    check("run: an interrupt starts no queued check", sum(m.exists() for m in marks) < 4, [m.name for m in marks if m.exists()])
+    del os.environ["DK_CHECK_JOBS"]
+
 # One command from zsh or bash, no loop: the CLI with --list prints what a base ref selects.
 cli = subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "run.py"), "--list", "HEAD"], cwd=ROOT,
                      capture_output=True, text=True)
