@@ -278,6 +278,7 @@ class Segment:
     def __init__(self, shell, substituted):
         self.shell, self.substituted = shell, substituted
         self.words, self.redirects, self.subs, self.scripts = [], [], [], set()
+        self.quoted_words, self.script_segments = set(), []
         self.step = None
         self.literals = set()  # the words that match LITERAL as written
         self.modifier_names = []  # `$name:x`, x a zsh modifier, unquoted or double-quoted
@@ -420,6 +421,8 @@ class Splitter:
                 self.fed.add(cid)
         seg.started = seg.started or first
         seg.words.append(word)
+        if quoted:
+            seg.quoted_words.add(word)
         named = command_words(seg.words)[1]
         if first and not quoted and FUNCTION_NAME.fullmatch(word[:-2]) and word.endswith("()"):
             seg.defines = word[:-2]
@@ -498,6 +501,7 @@ class Splitter:
                 if inner:
                     inner[0].piped_in = fed
                 self.out += inner
+                seg.script_segments += inner
 
     def redirect(self, seg, op, fd=""):
         while self.peek() in (" ", "\t"):
@@ -2269,6 +2273,8 @@ def wait_words(segs):
 
 
 def literal_pass_count(rest, seg):
+    if rest[1:2] == ["in"] and len(rest) == 3 and rest[2] in seg.quoted_words:
+        return 1
     if rest[1:3] == ["in", "$()"] and len(rest) == 3 and len(seg.subs) == 1 and len(seg.subs[0]) == 1:
         words = seg.subs[0][0].words
         if words[:1] == ["seq"] and len(words) in (2, 3) and all(re.fullmatch(r"[0-9]{1,9}", w) for w in words[1:]):
@@ -2283,26 +2289,30 @@ def limits_time(wrappers):
 
 
 def busy_loop_words(segs):
-    open_loops, last_two_words = [], [[], []]
+    open_loops, last_two_words, under_timeout = [], [[], []], set()
+    started, cores = 0, os.cpu_count() or 1
     for seg in segs:
         for k, w in enumerate(itertools.takewhile(lambda w: w in LEAD or w in LOOP_KEYWORDS, seg.words)):
             if w in LOOP_KEYWORDS:
                 count = literal_pass_count(seg.words[k + 1:], seg) if w == "for" else None
-                open_loops.append({"passes": count or 1, "has_do": False})
+                open_loops.append({"passes": 1 if count is None else count, "has_do": False})
             elif w == "do" and open_loops:
                 open_loops[-1]["has_do"] = True
             elif w == "done" and open_loops:
                 open_loops.pop()
         wrappers, words = command(seg)
-        if limits_time(wrappers) and words and os.path.basename(words[0]) in ("bash", "sh", "zsh"):
-            return []
-        burns = words == ["yes"] and (">", "/dev/null") in seg.redirects and not limits_time(wrappers) \
+        if limits_time(wrappers):
+            under_timeout.update(map(id, [seg, *seg.script_segments]))
+        if words and os.path.basename(words[0]) in ("kill", "pkill", "killall") and not open_loops:
+            started = 0
+        burns = words == ["yes"] and (">", "/dev/null") in seg.redirects \
             or seg.words == ["done"] and last_two_words[0] in (["while", ":"], ["while", "true"]) \
             and last_two_words[1] in (["do", ":"], ["do", "true"])
-        if burns:
-            started, cores = 1, os.cpu_count() or 1
+        if burns and id(seg) not in under_timeout:
+            passes = 1
             for loop in open_loops:
-                started *= loop["passes"] if loop["has_do"] else 1
+                passes *= loop["passes"] if loop["has_do"] else 1
+            started += passes
             if started > cores:
                 return [("deny", f"this starts {started} endless busy loops on {cores} cores, which stalls every other "
                                  "session and outlives a killed call. Start at most one per core, each as "
