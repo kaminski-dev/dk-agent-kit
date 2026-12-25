@@ -625,7 +625,8 @@ def case_the_environment_beats_the_machine(root):
 
 CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
 WORKERS = 4
-TIMING_SENSITIVE = [case_a_slot_that_comes_late_and_a_slow_hash_start_no_gate_the_timeout_would_kill]
+TIMING_SENSITIVE = [case_a_slot_that_comes_late_and_a_slow_hash_start_no_gate_the_timeout_would_kill,
+                    case_three_gates_started_together_run_at_most_two_at_once]
 
 
 def main():
