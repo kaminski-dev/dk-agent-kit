@@ -94,7 +94,7 @@ cp "$aliases_file" "$tmp/aliases.applied"
 s="$tmp/settings.json"
 [[ "$(jq -r .model "$s")" == opus ]] || fail "model lost"
 # a Bash call with no timeout stops at 10 minutes; one that needs longer names its timeout, up to 30
-[[ "$(jq -c '[.env.BASH_DEFAULT_TIMEOUT_MS, .env.BASH_MAX_TIMEOUT_MS, .env.KEEP_ME]' "$s")" == '["600000","1800000","1"]' ]] ||
+[[ "$(jq -c '[.env.BASH_DEFAULT_TIMEOUT_MS, .env.BASH_MAX_TIMEOUT_MS, .env.DK_GATE_WORKERS, .env.KEEP_ME]' "$s")" == '["600000","1800000","4","1"]' ]] ||
   fail "Bash timeouts not set from the fragment: $(jq -c .env "$s")"
 [[ "$(jq -r .permissions.defaultMode "$s")" == auto ]] || fail "defaultMode lost"
 # The maintainer wants no "Generated with Claude Code" line in PR bodies (2026-11-27); commits keep their trailer.
