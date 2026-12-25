@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Replays past tool calls through a dk-guard hook to spot false positives.
 
-Usage: replay_history.py <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "background": true|false,
+Usage: replay_history.py [--base <ref>] <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "background": true|false,
                                              "agent_type": the subagent's type, from its .meta.json, or absent})
        replay_history.py --agent <agent_calls.jsonl>   (lines of {"tool_input": {...}} from Agent tool_use blocks)
        replay_history.py --pr-open <pr_calls.jsonl>   (lines of {"tool_name": "Bash" or an MCP create tool,
                                                        "tool_input": {...}, "cwd": ..., "agent_type": ..., "pr": ...})
        replay_history.py --unslop <calls.jsonl> <samples.md>   (the rows extract_texts.py writes)
-The first replays Bash commands through guard-bash's decide(); the second replays Agent calls through
+The first replays Bash commands through guard-bash's decide(), in as many processes as the machine has cores, at most
+8, and prints the same whatever that number is; with --base it also runs the guard of that git ref and lists only the
+commands whose verdict or reason changed. The second replays Agent calls through
 fork-guard and lists each denial's description with what the fork was handed; the third replays calls that open
 a PR, Bash ones through guard-bash and MCP ones through pr-attribution, and lists each one the PR-open comment check
 denies with the lines it names. That check reads each checkout's refs and record store today: a PR whose head
@@ -27,7 +29,10 @@ import importlib.util
 import json
 import os
 import random
+import subprocess
 import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts")
@@ -40,16 +45,55 @@ def load(script, folder=SCRIPTS):
     return module
 
 
+guards = []
+SECONDS_NO_CHECK_REACHES = 600
+
+
+def load_guards(folders):
+    guards[:] = [load("guard-bash", folder) for folder in folders]
+    for guard in guards:
+        guard.COMMENT_CHECK_SECONDS = SECONDS_NO_CHECK_REACHES
+
+
+def command_and_verdicts(line):
+    row = json.loads(line)
+    return row["cmd"], [guard.decide(row["cmd"], row.get("cwd") or os.getcwd(), row.get("background", False),
+                                     row.get("agent_type")) for guard in guards]
+
+
+def judged(path, folders):
+    with open(path) as lines, ProcessPoolExecutor(min(8, os.cpu_count() or 1), initializer=load_guards,
+                                                  initargs=(folders,)) as pool:
+        yield from pool.map(command_and_verdicts, lines, chunksize=50)
+
+
+def replay_changes(path, base):
+    same, changes = 0, collections.defaultdict(collections.Counter)
+    with tempfile.TemporaryDirectory() as folder:
+        scripts = "plugins/dk-guard/scripts"
+        tree = subprocess.run(["git", "-C", os.path.join(HERE, "..", ".."), "archive", base, scripts], capture_output=True)
+        if tree.returncode:
+            sys.exit(f"replay_history.py: --base {base}: {tree.stderr.decode().strip()}")
+        subprocess.run(["tar", "-x", "-C", folder], input=tree.stdout, check=True)
+        for cmd, (old, new) in judged(path, [os.path.join(folder, scripts), SCRIPTS]):
+            if old == new:
+                same += 1
+            else:
+                changes[old[0], new[0], (new[1] or old[1])[:60]][cmd.splitlines()[0][:150]] += 1
+
+    print({"same": same, "changed": sum(sum(cmds.values()) for cmds in changes.values())})
+    for (old, new, reason), cmds in sorted(changes.items()):
+        print(f"\n[{old} -> {new}] {reason}… ({sum(cmds.values())})")
+        for cmd, n in cmds.most_common(int(os.environ.get("SAMPLES", "6"))):
+            print(f"  {n:4} {cmd}")
+
+
 def replay_bash(path):
-    guard = load("guard-bash")
     counts, samples = collections.Counter(), collections.defaultdict(collections.Counter)
-    for line in open(path):
-        row = json.loads(line)
-        level, reason = guard.decide(row["cmd"], row.get("cwd") or os.getcwd(), row.get("background", False),
-                                     row.get("agent_type"))
+    for cmd, [(level, reason)] in judged(path, [SCRIPTS]):
         counts[level] += 1
         if level != "allow":
-            samples[(level, reason[:60])][row["cmd"].splitlines()[0][:150]] += 1
+            samples[(level, reason[:60])][cmd.splitlines()[0][:150]] += 1
 
     print(dict(counts))
     for (level, reason), cmds in sorted(samples.items()):
@@ -195,5 +239,7 @@ if __name__ == "__main__":
         replay_pr_open(sys.argv[2])
     elif sys.argv[1:2] == ["--unslop"] and len(sys.argv) == 4:
         replay_unslop(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:2] == ["--base"] and len(sys.argv) == 4:
+        replay_changes(sys.argv[3], sys.argv[2])
     else:
         replay_bash(sys.argv[1])
