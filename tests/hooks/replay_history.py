@@ -46,10 +46,13 @@ def load(script, folder=SCRIPTS):
 
 
 guards = []
+SECONDS_NO_CHECK_REACHES = 600
 
 
 def load_guards(folders):
     guards[:] = [load("guard-bash", folder) for folder in folders]
+    for guard in guards:
+        guard.COMMENT_CHECK_SECONDS = SECONDS_NO_CHECK_REACHES
 
 
 def command_and_verdicts(line):

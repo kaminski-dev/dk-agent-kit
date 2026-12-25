@@ -335,11 +335,13 @@ check("--base with the same guard: nothing changed", r.stdout == "{'same': 124, 
 with open(clone / "plugins/dk-guard/scripts/guard-bash.py") as f:
     guard = f.read()
 (clone / "plugins/dk-guard/scripts/guard-bash.py").write_text(guard.replace(
-    "\ndef main():\n", "\njudge = decide\n\n\ndef decide(cmd, *rest):\n    return ('deny', 'No seven.') if cmd == 'echo 7' "
-    "else judge(cmd, *rest)\n\n\ndef main():\n", 1))
+    "\ndef main():\n", "\njudge = decide\n\n\ndef decide(cmd, *rest):\n    if cmd == 'echo 9' and COMMENT_CHECK_SECONDS < 60:\n"
+    "        return 'deny', 'Out of time.'\n    return {'echo 7': ('deny', 'No seven.'), 'echo 8': ('allow', 'Eight.')}.get(cmd) "
+    "or judge(cmd, *rest)\n\n\ndef main():\n", 1))
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "HEAD")
-check("--base with another guard: only the command it judges differently, with both verdicts",
-      r.stdout == "{'same': 123, 'changed': 1}\n\n[allow -> deny] No seven.… (1)\n     1 echo 7\n", (r.stdout, r.stderr))
+check("--base with another guard: the commands whose verdict or reason changed, and none for the time a check had",
+      r.stdout == "{'same': 122, 'changed': 2}\n\n[allow -> allow] Eight.… (1)\n     1 echo 8\n"
+      "\n[allow -> deny] No seven.… (1)\n     1 echo 7\n", (r.stdout, r.stderr))
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "no-such-ref")
 check("--base with an unknown ref: a nonzero exit that names it", r.returncode and "--base no-such-ref" in r.stderr, r)
 
