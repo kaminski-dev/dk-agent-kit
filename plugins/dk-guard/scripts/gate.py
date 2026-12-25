@@ -433,7 +433,7 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
                 return BUSY, "", {"cause": BUSY_LATE, "left": max(0, round(left)), "needs": needs,
                                   "timeout": timeout}
             left = max(1, math.ceil(left))
-        if not tier:
+        if fresh or not tier:
             forget(root)
         run_start = time.monotonic()
         failure, output = run_gate([gate, f"--{tier}"] if tier else [gate], root, left, capture)

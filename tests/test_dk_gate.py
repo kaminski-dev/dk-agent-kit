@@ -348,7 +348,22 @@ def case_a_tier_passes_its_flag_and_workers_and_never_counts_as_a_push_pass(root
     assert code == 0 and CACHED in out and "the full gate passed" in out and runs(repo) == 2, (code, out)
     code, out = run(repo, "--fresh", "--tier", "fast", repo, cache=cache)
     assert code == 0 and CACHED not in out and runs(repo) == 3, (code, out)
-    assert CACHED in run(repo, cache=cache)[1], "a tier's pass dropped the full pass"
+
+
+def case_a_fresh_tier_drops_the_full_pass_before_it_runs(root):
+    flag, go = os.path.join(root, "fresh-tier.started"), os.path.join(root, "fresh-tier.go")
+    gate = f"#!/bin/sh\necho run >> .gate-runs\ntest -z \"$1\" && exit 0\ntouch {flag}\nwhile test ! -e {go}; do sleep 0.05; done\n"
+    repo, cache = make_repo(root, "fresh-tier", gate), os.path.join(root, "cache-fresh-tier")
+    assert run(repo, cache=cache)[0] == 0
+    entries = [n for n in os.listdir(cache) if n.endswith(".json")]
+    assert len(entries) == 1, entries
+    proc = start(repo, "--fresh", "--tier", "fast", cache=cache)
+    try:
+        wait_for(flag)
+        assert not os.path.exists(os.path.join(cache, entries[0])), "a push could still reuse the full pass"
+    finally:
+        write(root, "fresh-tier.go", "")
+        proc.communicate(timeout=20)
 
 
 def case_a_tier_that_fails_drops_the_full_pass(root):
