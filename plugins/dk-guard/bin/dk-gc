@@ -7,7 +7,8 @@
 Lists what finished work left behind in the repo it runs in (any checkout of
 it): worktrees whose branch's PR has merged, and those local branches; remote
 branches of merged PRs that GitHub did not delete; dk-pg databases (dk.issue,
-dk.root labels) of that repo whose issue is closed. --workspace does the same
+dk.root labels) of that repo whose issue is closed, <issue>-<word>
+(463-worst) included. --workspace does the same
 for every repo under DIR (default ~/workspace), grouped by repo; outside any
 repo dk-gc stops and names that flag. A worktree counts when it sits under the
 workspace: DIR, or without --workspace the folder that holds the repo's main
@@ -242,6 +243,11 @@ class Processes:
         return f"in use by {listed(found)}"
 
 
+def issue_number(label):
+    match = re.fullmatch(r"([0-9]+)(?:-[A-Za-z].*)?", label)
+    return match.group(1) if match else None
+
+
 def databases():
     """[(dk.root, id, name, dk.issue)] of every dk-pg container, running or not; None without docker."""
     out = run(["docker", "ps", "-a", "--filter", "label=dk.issue", "--format",
@@ -426,22 +432,24 @@ class Repo:
 
     def issue(self, issue):
         """The issue's state from GitHub, None when there is none to ask for or gh cannot read it."""
-        if not self.slug or not issue.isdigit():
+        number = issue_number(issue)
+        if not self.slug or number is None:
             return None
-        return gh_json("issue", "view", issue, "-R", self.slug, "--json", "state")
+        return gh_json("issue", "view", number, "-R", self.slug, "--json", "state")
 
     def consider_database(self, container, issue_state):
         cid, name, issue = container
         if not self.slug:
             self.kept.append(Database(f"{name} (issue #{issue}; no GitHub checkout at {self.root})", cid))
             return
-        if not issue.isdigit():
+        number = issue_number(issue)
+        if number is None:
             self.kept.append(Database(f"{name} (issue {issue} is no issue number)", cid))
             return
         if not issue_state:
-            self.kept.append(Database(f"{name} (issue #{issue}; gh could not read it)", cid))
+            self.kept.append(Database(f"{name} (issue #{number}; gh could not read it)", cid))
         elif issue_state.get("state") == "CLOSED":
-            self.items.append(Database(f"{name} (issue #{issue} closed)", cid))
+            self.items.append(Database(f"{name} (issue #{number} closed)", cid))
 
 
 def main():

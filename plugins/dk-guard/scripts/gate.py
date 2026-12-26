@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """dk-gate: run a checkout's .claude/gate.sh, and skip the run when it already passed on the same tree.
 
-    dk-gate [--fresh] [<dir>]   run the gate of the checkout holding <dir> (default: the current directory)
+    dk-gate [--fresh] [--tier <name>] [<dir>]   run the gate of the checkout holding <dir> (default: the current
+                                                directory), or with --tier its smaller tier: gate.sh --<name>
 
 The push hook (push-gate.py) and an agent's hand run both come here, so a pass
 by hand is the pass the next push reuses. Before a run it computes a key over
@@ -14,6 +15,11 @@ not run and the pass is reported as cached. Only a pass is stored, and only
 when the key after the run equals the key before it, so a tree that changed
 while the gate ran is gated again. --fresh runs the gate whatever the cache
 holds, for an input the key cannot see (a toolchain upgrade, a database).
+
+--tier fast runs `.claude/gate.sh --fast`, for the check before a commit. It
+waits for its checkout and a slot and gets DK_GATE_WORKERS as a full run does.
+The last full pass on the same tree covers it, so it does not run then. Its own
+pass is not stored: a push never reuses it.
 
 The cache holds one entry per worktree, outside the repo, and a pass drops the
 entries of worktrees that are gone:
@@ -61,6 +67,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -73,6 +80,7 @@ KEY_VERSION = "1"
 BASE_REFS = ("origin/pre-main", "origin/main", "origin/master")
 LOCKFILES = ("bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "go.sum", "Cargo.lock",
              "uv.lock", "poetry.lock", "Gemfile.lock", "composer.lock")
+TIER = re.compile(r"[a-z][a-z0-9-]*")
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 DEFAULT_WORKERS = 4
 SLOTS_ON_UNKNOWN_MACHINE = 2
@@ -305,7 +313,7 @@ def drop_gone(directory):
             pass  # held, or dropped by another run meanwhile
 
 
-def run_gate(gate, root, timeout=None, capture=True):
+def run_gate(command, root, timeout=None, capture=True):
     """Run the gate; return (failure or None, combined output).
 
     With capture the gate runs in its own process group, so a timeout kills its test runners with it. With
@@ -313,7 +321,7 @@ def run_gate(gate, root, timeout=None, capture=True):
     stdout as it comes; the returned output is empty."""
     env = {**os.environ, "DK_GATE_WORKERS": str(setting("DK_GATE_WORKERS", DEFAULT_WORKERS))}
     try:
-        proc = subprocess.Popen([gate], cwd=root, stdin=subprocess.DEVNULL, env=env,
+        proc = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, env=env,
                                 stdout=subprocess.PIPE if capture else None,
                                 stderr=subprocess.STDOUT if capture else None, start_new_session=capture)
     except OSError as e:
@@ -366,7 +374,7 @@ def why_busy(root, entry):
     return f"gates are busy ({', '.join(entry['holders'])} held every slot), so {GATE} in {root} did not run"
 
 
-def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None):
+def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None, tier=None):
     """Gate `root`: returns (status, output, entry). status is "cached", "passed", "passed, not cached", BUSY or
     the failure ("failed (exit 1)", "timed out after 540 s", ...); entry is the cached pass for "cached", and for
     BUSY what why_busy() words: waited_for() the checkout or the slots, or BUSY_LATE with the seconds that were left.
@@ -377,7 +385,7 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
     and on_wait(waited_for(...)) is called once as each starts. Under a timeout the run is left the seconds the
     root's last pass took: a pass longer than the whole timeout reports BUSY before any wait, the waits end early
     enough for it, and a gate with less left once the tree is hashed does not start, so each reports BUSY instead of
-    a gate the timeout would kill."""
+    a gate the timeout would kill. With `tier` it runs gate.sh --<tier>, whose pass is "passed" and is not stored."""
     gate = os.path.join(root, GATE)
     if not fresh:
         entry = cached_pass(root, key(root))
@@ -425,11 +433,15 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
                 return BUSY, "", {"cause": BUSY_LATE, "left": max(0, round(left)), "needs": needs,
                                   "timeout": timeout}
             left = max(1, math.ceil(left))
-        forget(root)  # a run that fails may fail on an input the key cannot see, so the older pass vouches for nothing
+        if fresh or not tier:
+            forget(root)
         run_start = time.monotonic()
-        failure, output = run_gate(gate, root, left, capture)
+        failure, output = run_gate([gate, f"--{tier}"] if tier else [gate], root, left, capture)
         if failure:
+            forget(root)  # it may fail on an input the key cannot see, so the older pass vouches for nothing
             return failure, output, None
+        if tier:
+            return "passed", output, None
         after = key(root)
         if before is not None and after == before and store_pass(root, before, time.monotonic() - run_start):
             return "passed", output, None
@@ -441,9 +453,13 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
 
 
 def main(argv):
-    args = [a for a in argv if a != "--fresh"]
-    if len(args) > 1 or any(a.startswith("-") for a in args):
-        print("usage: dk-gate [--fresh] [<dir>]", file=sys.stderr)
+    args, tier = [a for a in argv if a != "--fresh"], None
+    if "--tier" in args:
+        at = args.index("--tier")
+        tier = "".join(args[at + 1:at + 2])
+        del args[at:at + 2]
+    if len(args) > 1 or any(a.startswith("-") for a in args) or tier is not None and not TIER.fullmatch(tier):
+        print("usage: dk-gate [--fresh] [--tier <name>] [<dir>]", file=sys.stderr)
         return 2
     root = toplevel(args[0] if args else os.getcwd())
     if not root:
@@ -462,16 +478,18 @@ def main(argv):
         else:
             print(f"dk-gate: {len(waited['holders'])} gates are running ({holders}); waiting for a slot.", flush=True)
 
-    status, _, entry = check(root, capture=False, fresh="--fresh" in argv, on_wait=on_wait)
-    head = f"dk-gate: {GATE} in {root}"
+    status, _, entry = check(root, capture=False, fresh="--fresh" in argv, on_wait=on_wait, tier=tier)
+    head = f"dk-gate: {GATE}{f' --{tier}' if tier else ''} in {root}"
     if status == BUSY:
         again = {BUSY_SLOTS: "Run dk-gate again in a minute.", BUSY_LATE: "Run dk-gate again.",
-                 BUSY_CHECKOUT: "Run dk-gate again when that run ends; its pass on this same tree is reused."}
+                 BUSY_CHECKOUT: "Run dk-gate again when that run ends; a full run's pass on this same tree is reused."}
         print(f"dk-gate: {why_busy(root, entry)}. {again[entry['cause']]}")
         return 3
     if status == "cached":
-        print(f"{head} passed at {entry['passed_at']} on this same tree, so it did not run again (cached). "
-              "`dk-gate --fresh` runs it anyway.")
+        print(f"{head}{': the full gate' if tier else ''} passed at {entry['passed_at']} on this same tree, so it did "
+              "not run again (cached). `dk-gate --fresh` runs it anyway.")
+    elif status == "passed" and tier:
+        print(f"{head} passed. A push still runs the full gate.")
     elif status == "passed":
         print(f"{head} passed; a push of this same tree reuses the pass.")
     elif status.startswith("passed"):

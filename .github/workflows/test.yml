@@ -20,4 +20,6 @@ jobs:
             jq empty "$f" || exit 1
           done
       - name: every check, each with its seconds
+        env:
+          DK_CHECK_JOBS: 4
         run: python3 -I tests/run.py

@@ -9,6 +9,7 @@
 The changed paths are those committed since the merge base with <base>, plus staged, unstaged and untracked ones.
 A changed path no check maps and UNCHECKED does not list runs every check, so the map fails closed;
 tests/test_run.py fails on a check file the map does not name. Each check prints its seconds, a failing one its output, and the run exits 1 when any fails.
+DK_CHECK_JOBS checks run at once (default 2, 1 runs them in turn), and each prints when it ends.
 """
 import fnmatch
 import os
@@ -16,6 +17,7 @@ import pathlib
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -51,8 +53,7 @@ def skill(name, *reads):
 CHECKS = [
     # Its process cases run the command hooks.json names.
     Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py",
-                                             HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON],
-          fast=True),
+                                             HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON]),
     # It starts the guard as the hook does and counts what the start costs (#197).
     Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py"],
           fast=True),
@@ -78,7 +79,7 @@ CHECKS = [
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
-                                                 HOOKS + "outgoing-text.py", HOOKS + "unslop.py"], fast=True),
+                                                 HOOKS + "outgoing-text.py", HOOKS + "unslop.py"]),
     Check("tests/test_skills.py", [SKILL_LIB, "plugins/dk/*.md", SKILLS + "*", "README.md", "upstream/UPSTREAM.md",
                                    "THIRD_PARTY/*", BIN + "dk-gc", "docs/agents/issue-tracker.md"], fast=True),
     skill("batch-pr"),
@@ -127,7 +128,7 @@ CHECKS = [
                                          "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
-    Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"], fast=True),
+    Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"]),
     Check("tests/test_dk_gate.py", [HOOKS + "gate.py", BIN + "dk-gate", HOOKS + "push-gate.py"]),
     Check("tests/test_dk_pg.sh", [BIN + "dk-pg"]),
     Check("tests/test_dk_gc.sh", [BIN + "dk-gc"]),
@@ -184,21 +185,36 @@ def changed(base, cwd=ROOT, deleted=True):
     return sorted({p for p in (diff + staged + untracked).split("\0") if p})
 
 
+def jobs():
+    value = os.environ.get("DK_CHECK_JOBS", "2")
+    if not (value.isascii() and value.isdigit() and int(value) > 0):
+        sys.exit(f"run.py: DK_CHECK_JOBS must be a positive whole number, not {value!r}")
+    return int(value)
+
+
+def run_one(check, cwd):
+    began = time.monotonic()
+    try:
+        proc = subprocess.run(check.cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              errors="replace")
+        ok, output = proc.returncode == 0, proc.stdout
+    except OSError as e:
+        ok, output = False, f"{check.cmd[0]}: {e}\n"
+    return ok, time.monotonic() - began, output
+
+
 def run(checks, out=sys.stdout, cwd=ROOT):
-    """Run each check in turn; print its seconds and, when it fails, its output. Returns the exit status."""
-    failed, start = [], time.monotonic()
-    for c in checks:
-        began = time.monotonic()
-        try:
-            proc = subprocess.run(c.cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                  errors="replace")
-            ok, output = proc.returncode == 0, proc.stdout
-        except OSError as e:
-            ok, output = False, f"{c.cmd[0]}: {e}\n"
-        print(f"{'PASS' if ok else 'FAIL'} {time.monotonic() - began:6.1f}s  {c.name}", file=out, flush=True)
-        if not ok:
-            failed.append(c.name)
-            print("".join(f"    {line}\n" for line in output.splitlines()[-80:]), end="", file=out, flush=True)
+    failed, start, pool = [], time.monotonic(), ThreadPoolExecutor(jobs())
+    try:
+        started = {pool.submit(run_one, c, cwd): c for c in checks}
+        for future in as_completed(started):
+            name, (ok, seconds, output) = started[future].name, future.result()
+            print(f"{'PASS' if ok else 'FAIL'} {seconds:6.1f}s  {name}", file=out, flush=True)
+            if not ok:
+                failed.append(name)
+                print("".join(f"    {line}\n" for line in output.splitlines()[-80:]), end="", file=out, flush=True)
+    finally:
+        pool.shutdown(cancel_futures=True)
     print(f"{len(checks) - len(failed)}/{len(checks)} passed in {time.monotonic() - start:.1f}s"
           + (f"; failed: {', '.join(failed)}" if failed else ""), file=out, flush=True)
     return 1 if failed else 0

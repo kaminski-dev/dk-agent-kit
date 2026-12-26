@@ -115,7 +115,7 @@ def main():
         if status == gate.BUSY:
             head = f"dk-guard: {gate.why_busy(root, entry)}"
             again = {gate.BUSY_SLOTS: "push again in a minute, or run dk-gate there first, which waits for a slot.",
-                     gate.BUSY_CHECKOUT: "push again when that run ends; its pass on this same tree is reused.",
+                     gate.BUSY_CHECKOUT: "push again when that run ends; a full run's pass on this same tree is reused.",
                      gate.BUSY_LATE: "push again, or run dk-gate there first, which has no deadline, and push on "
                                      "its pass."}[entry["cause"]]
             if entry["cause"] == gate.BUSY_LATE and entry["needs"] >= entry["timeout"]:

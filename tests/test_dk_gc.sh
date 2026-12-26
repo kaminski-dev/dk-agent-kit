@@ -240,8 +240,11 @@ git -C "$ws/other" remote add origin git@github.com:acme/other.git
 git -C "$ws/other" commit -q --allow-empty -m init
 git -C "$ws/other" worktree add -q -b feat/1-done "$ws/other-1"
 
-# dk-pg databases: issue 1 closed, issue 3 open, one from a checkout that is gone.
-printf '%s\t%s\t%s\t%s\n' c1 dk-pg-app-1 "$app" 1 c3 dk-pg-app-3 "$app" 3 c9 dk-pg-gone-9 "$tmp/gone" 9 >"$fx/docker-ps"
+# dk-pg databases: issue 1 closed, issue 3 open, one from a checkout that is gone, two
+# named <issue>-<word>, and three whose name is no single issue.
+printf '%s\t%s\t%s\t%s\n' c1 dk-pg-app-1 "$app" 1 c3 dk-pg-app-3 "$app" 3 c9 dk-pg-gone-9 "$tmp/gone" 9 \
+  c1w dk-pg-app-1-worst "$app" 1-worst c3m dk-pg-app-3-mig "$app" 3-mig cb dk-pg-app-1b "$app" 1b \
+  cs dk-pg-app-schema-1 "$app" schema-1 c13 dk-pg-app-1-3 "$app" 1-3 >"$fx/docker-ps"
 echo '{"state":"CLOSED"}' >"$fx/acme_app/issue-1.json"
 echo '{"state":"OPEN"}' >"$fx/acme_app/issue-3.json"
 
@@ -302,7 +305,11 @@ has "$out" "keep worktree $ws/app-26 (feat/26-bytes, PR #36 merged; ignored file
 has "$out" "keep worktree $ws/app-28 (feat/28-busy, PR #38 merged; in use by sleep (pid $pid28))"
 lacks "$out" "remove branch feat/28-busy"
 has "$out" "remove database dk-pg-app-1 (issue #1 closed)"
+has "$out" "remove database dk-pg-app-1-worst (issue #1 closed)"
 lacks "$out" "dk-pg-app-3"
+has "$out" "keep database dk-pg-app-1b (issue 1b is no issue number)"
+has "$out" "keep database dk-pg-app-1-3 (issue 1-3 is no issue number)"
+has "$out" "keep database dk-pg-app-schema-1 (issue schema-1 is no issue number)"
 has "$out" "keep database dk-pg-gone-9 (issue #9; no GitHub checkout at $tmp/gone)"
 [[ "$(grep -c '^app ' <<<"$out")" == 1 ]] || fail "repo app listed in more than one group"
 lacks "$out" "notes"
@@ -403,7 +410,7 @@ done
 [[ "$(cat "$ws/app-41/evals/results/plan.local.md")" == 'only copy' ]] || fail "ignored note under a tracked evals/results/ in app-41 lost"
 [[ "$(cat "$ws/app-25/tools/build/plan.local.md")" == 'only copy' ]] || fail "ignored note under a tracked build/ in app-25 lost"
 git -C "$app" rev-parse -q --verify refs/heads/feat/17-docs >/dev/null || fail "branch feat/17-docs removed"
-[[ "$(cut -f1 "$fx/docker-ps" | tr '\n' ' ')" == "c3 c9 " ]] || fail "containers left: $(cut -f1 "$fx/docker-ps")"
+[[ "$(cut -f1 "$fx/docker-ps" | tr '\n' ' ')" == "c3 c9 c3m cb cs c13 " ]] || fail "containers left: $(cut -f1 "$fx/docker-ps")"
 grep -q '^rm -fv c1$' "$fx/docker.log" || fail "container c1 not removed with its volumes"
 git -C "$app" rev-parse -q --verify refs/heads/feat/8-loose >/dev/null && fail "branch feat/8-loose still there"
 remote_heads=$(git -C "$remotes/acme/app.git" for-each-ref --format='%(refname:short)' refs/heads | sort | tr '\n' ' ')
