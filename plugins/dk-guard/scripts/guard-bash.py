@@ -280,6 +280,7 @@ class Segment:
         self.words, self.redirects, self.subs, self.scripts = [], [], [], set()
         self.quoted_words, self.script_segments = set(), []
         self.step = None
+        self.conditional = False
         self.literals = set()  # the words that match LITERAL as written
         self.modifier_names = []  # `$name:x`, x a zsh modifier, unquoted or double-quoted
         self.heredoc_backticks = []  # the backtick substitutions in the body of its unquoted here-docs
@@ -446,6 +447,7 @@ class Splitter:
         self.out.append(seg)
         self.continued = False
         seg.inside = frozenset(c for c, _ in self.open)
+        seg.conditional = self.conditional
         seg.piped_in = seg.piped_in or bool(seg.inside & self.fed)
         for w in itertools.takewhile(lambda w: w in COMPOUND, seg.words):
             if w in CLOSES and any(kind == w for _, kind in self.open):
@@ -2288,14 +2290,21 @@ def limits_time(wrappers):
     return "timeout" in wrappers or "gtimeout" in wrappers
 
 
+def waits_for_its_loops(script):
+    last_for = max((k for k, seg in enumerate(script) if seg.words[:1] == ["for"]), default=-1)
+    always_runs = frozenset.intersection(*(seg.inside for seg in script)) if script else frozenset()
+    return last_for < 0 or any(command(seg)[1][:1] == ["wait"] and seg.inside == always_runs and not seg.conditional
+                               for seg in script[last_for:])
+
+
 def busy_loop_words(segs):
     open_loops, last_two_words, under_timeout = [], [[], []], set()
     started, cores = 0, os.cpu_count() or 1
     for seg in segs:
         for k, w in enumerate(itertools.takewhile(lambda w: w in LEAD or w in LOOP_KEYWORDS, seg.words)):
             if w in LOOP_KEYWORDS:
-                count = literal_pass_count(seg.words[k + 1:], seg) if w == "for" else None
-                open_loops.append({"passes": 1 if count is None else count, "has_do": False})
+                passes = literal_pass_count(seg.words[k + 1:], seg) or 0 if w == "for" else 1
+                open_loops.append({"passes": passes, "has_do": False})
             elif w == "do" and open_loops:
                 open_loops[-1]["has_do"] = True
             elif w == "done" and open_loops:
@@ -2303,9 +2312,8 @@ def busy_loop_words(segs):
         wrappers, words = command(seg)
         if limits_time(wrappers):
             under_timeout.add(id(seg))
-            script = seg.script_segments
-            if any(command(x)[1][:1] == ["wait"] for x in script) or not any(x.words[:1] == ["for"] for x in script):
-                under_timeout.update(map(id, script))
+            if waits_for_its_loops(seg.script_segments):
+                under_timeout.update(map(id, seg.script_segments))
         if words and os.path.basename(words[0]) in ("kill", "pkill", "killall") and not open_loops:
             started = 0
         burns = words == ["yes"] and (">", "/dev/null") in seg.redirects \

@@ -1295,5 +1295,10 @@
   {"why": "a quoted list is one item, and seq 5 1 prints nothing", "cmd": "bash -c 'for i in \"$(seq 1000)\"; do yes > /dev/null & done'", "expect": "allow"},
   {"cmd": "bash -c \"for i in '{1..1000}'; do yes > /dev/null & done\"", "expect": "allow"},
   {"cmd": "for i in $(seq 5 1); do for j in {1..1000}; do yes > /dev/null & done; done", "expect": "allow"},
-  {"why": "a timed shell that does not wait exits first, and its loops run on", "cmd": "timeout 60 bash -c 'for i in $(seq 1 1000); do yes > /dev/null & done'", "expect": "deny"}
+  {"why": "a timed shell that does not wait exits first, and its loops run on", "cmd": "timeout 60 bash -c 'for i in $(seq 1 1000); do yes > /dev/null & done'", "expect": "deny"},
+  {"why": "an inner count known only at run time may be zero", "cmd": "for i in {1..1000}; do for j in $ITEMS; do yes > /dev/null & done; done", "expect": "allow"},
+  {"why": "a wait that may not run, or runs before the loops, does not keep the timed shell alive", "cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; if false; then echo; wait; fi'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; false && wait'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'wait; for i in {1..1000}; do yes > /dev/null & done'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; wait; echo ok'", "expect": "allow"}
 ]
