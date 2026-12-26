@@ -1300,5 +1300,12 @@
   {"why": "a wait that may not run, or runs before the loops, does not keep the timed shell alive", "cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; if false; then echo; wait; fi'", "expect": "deny"},
   {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; false && wait'", "expect": "deny"},
   {"cmd": "timeout 60 bash -c 'wait; for i in {1..1000}; do yes > /dev/null & done'", "expect": "deny"},
-  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; wait; echo ok'", "expect": "allow"}
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; wait; echo ok'", "expect": "allow"},
+  {"why": "a quoted \"$@\" or array may be empty", "cmd": "bash -c 'for i in {1..1000}; do for j in \"$@\"; do yes > /dev/null & done; done'", "expect": "allow"},
+  {"cmd": "bash -c 'for i in {1..1000}; do for j in \"${items[@]}\"; do yes > /dev/null & done; done'", "expect": "allow"},
+  {"why": "only a plain wait in the timed shell itself waits for every loop", "cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; wait | true'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; echo $(wait)'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; bash -c wait'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; wait $!'", "expect": "deny"},
+  {"cmd": "timeout 60 bash -c 'for i in {1..1000}; do yes > /dev/null & done; wait -n'", "expect": "deny"}
 ]

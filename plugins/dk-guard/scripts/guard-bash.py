@@ -2276,7 +2276,7 @@ def wait_words(segs):
 
 def literal_pass_count(rest, seg):
     if rest[1:2] == ["in"] and len(rest) == 3 and rest[2] in seg.quoted_words:
-        return 1
+        return None if re.search(r"\$\{?@|\[@\]", rest[2]) else 1
     if rest[1:3] == ["in", "$()"] and len(rest) == 3 and len(seg.subs) == 1 and len(seg.subs[0]) == 1:
         words = seg.subs[0][0].words
         if words[:1] == ["seq"] and len(words) in (2, 3) and all(re.fullmatch(r"[0-9]{1,9}", w) for w in words[1:]):
@@ -2293,7 +2293,9 @@ def limits_time(wrappers):
 def waits_for_its_loops(script):
     last_for = max((k for k, seg in enumerate(script) if seg.words[:1] == ["for"]), default=-1)
     always_runs = frozenset.intersection(*(seg.inside for seg in script)) if script else frozenset()
-    return last_for < 0 or any(command(seg)[1][:1] == ["wait"] and seg.inside == always_runs and not seg.conditional
+    in_another_shell = {id(inner) for seg in script for inner in seg.script_segments}
+    return last_for < 0 or any(seg.words == ["wait"] and seg.inside == always_runs and not seg.conditional
+                               and not (seg.piped_in or seg.piped_out or seg.substituted or id(seg) in in_another_shell)
                                for seg in script[last_for:])
 
 
