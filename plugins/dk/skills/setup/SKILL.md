@@ -24,7 +24,7 @@ The dk skills keep the shared process; each repo keeps only its own facts in sma
 
 ## 1. Explore
 
-Read what exists before proposing anything: `git remote -v`, `AGENTS.md` / `CLAUDE.md`, `docs/agents/*`, `GLOSSARY.md` or `CONTEXT.md`, `docs/adr/`, `CODING_STANDARDS.md`, `.claude/settings.json`, `.claude/gate.sh` and its self-test, `.gitignore` (are `docs/agents/` and `docs/research/` tracked? `git check-ignore -v docs/agents/x.md docs/research/x.md`), and the labels (`gh label list --json name`).
+Read what exists before proposing anything: `git remote -v`, `AGENTS.md` / `CLAUDE.md`, `docs/agents/*`, `GLOSSARY.md` or `CONTEXT.md`, `docs/adr/`, `CODING_STANDARDS.md`, `.claude/settings.json`, `.claude/gate.sh` and its self-test, `.gitignore` (are `docs/agents/` and `docs/research/` tracked? `git check-ignore -v docs/agents/x.md docs/research/x.md`), and the labels (`gh label list --limit 1000 --json name`).
 
 ## 2. Draft, then confirm in one round
 
