@@ -70,7 +70,7 @@ From the repo's checkout, with `<base directory>` the one this skill's header na
 python3 -I <base directory>/ready.py --base <base> --worktree $SCRATCH/triage-code
 ```
 
-Present the Ready and Blocked sections as printed, one line per issue. "Is #42 blocked?" is the tracker doc's blocker read for that issue, plus any `Blocked by: #n` line in its body whose `#n` is open.
+Present the Ready and Blocked sections as printed, one line per issue. "Is #42 blocked?" is the tracker doc's blocker read for that issue, plus any issue its body names on a `Blocked by: #n` line or under a `## Blocked by` heading that is open.
 
 ## Triage a specific issue or PR
 

@@ -66,7 +66,7 @@ Iterate until the user approves the breakdown.
 Publish the approved tickets. **How** depends on the tracker `docs/agents/issue-tracker.md` describes; the tickets are the same either way, only the shape of the blocking edges changes:
 
 - **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's "Blocked by" lists the numbers/titles it depends on. Use the per-ticket file template below: one ticket per file, never a single combined file.
-- **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). Apply the `ready-for-agent` triage label unless instructed otherwise; the tickets are agent-grabbable by construction.
+- **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise open each blocked ticket's body with the template's `Blocked by:` line, the form `dk:triage` and `dk:implement-spec` read. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). Apply the `ready-for-agent` triage label unless instructed otherwise; the tickets are agent-grabbable by construction.
 
 Do NOT close or modify any parent issue.
 
@@ -87,6 +87,8 @@ Do NOT close or modify any parent issue.
 
 <issue-template>
 
+Blocked by: #<n>, #<n> (this line only when a ticket gates this one and the blockers were not set as native edges)
+
 ## Parent
 
 A reference to the parent issue on the tracker (if the source was an existing issue, otherwise omit this section).
@@ -99,10 +101,6 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, no
 
 - [ ] Criterion 1
 - [ ] Criterion 2
-
-## Blocked by
-
-- A reference to each blocking ticket. Include this section, heading and all, only when a ticket gates this one and the blockers were not set as native edges.
 
 </issue-template>
 
