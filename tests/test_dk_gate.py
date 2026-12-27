@@ -334,7 +334,8 @@ def case_a_checkout_whose_path_is_not_utf8_is_gated_and_cached(root):
 
 def case_a_pre_push_hook_in_a_subdirectory_of_a_linked_worktree_runs_the_gate(root):
     # git starts a linked worktree's hook with GIT_DIR set, and git then takes the current directory as the root.
-    repo, remote, linked = make_repo(root, "hooked", FAIL), os.path.join(root, "hooked.git"), os.path.join(root, "hooked-w")
+    repo = make_repo(root, "hooked", FAIL)
+    remote, linked = os.path.join(root, "hooked.git"), os.path.join(root, "hooked-w")
     subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
     write(repo, ".git/hooks/pre-push", f"#!/bin/sh\ncd src && exec {DK_GATE}\n", executable=True)
     git(repo, "worktree", "add", "-q", linked, "-b", "feat/linked")

@@ -133,7 +133,8 @@ def slots_dir():
 
 def checkout_lock(root):
     """The file a run holds while it gates `root`. It sits beside the slots, so it too is the machine's."""
-    return os.path.join(slots_dir(), f"checkout-{hashlib.sha256(root.encode(errors=PATH_ERRORS)).hexdigest()[:16]}.lock")
+    digest = hashlib.sha256(root.encode(errors=PATH_ERRORS)).hexdigest()
+    return os.path.join(slots_dir(), f"checkout-{digest[:16]}.lock")
 
 
 def default_slots():
