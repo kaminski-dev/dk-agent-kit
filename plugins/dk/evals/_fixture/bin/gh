@@ -823,7 +823,7 @@ def main(argv):
             emit([pick(r, o) for r in runs], o)
     elif cmd == "label" and sub == "list":
         _, o = opts(args, VALUE_FLAGS, MULTI)
-        emit([{"name": l} for l in state["labels"]], o)
+        emit([{"name": l} for l in state["labels"][:int(o.get("--limit") or o.get("-L") or 30)]], o)
     elif cmd == "repo" and sub == "view":
         _, o = opts(args, VALUE_FLAGS, MULTI)
         emit(pick({"nameWithOwner": state["repo"], "defaultBranchRef": {"name": "main"}}, o), o)

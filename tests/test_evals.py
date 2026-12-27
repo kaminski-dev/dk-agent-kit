@@ -433,7 +433,7 @@ issue_flow = (EVALS.parent / "skills" / "issue-flow" / "ready-gate.md").read_tex
 gate_fields = re.search(r"`gh pr view <PR> --json (headRefOid,[\w,]+)`", issue_flow)
 check("gate: dk:issue-flow's ready gate names its gh pr view fields", gate_fields is not None, "no such command in ready-gate.md")
 GATE = gate_fields.group(1) if gate_fields else ""
-blocking = re.search(r"`gh pr view <PR> (--json latestReviews --jq '[^']*')`", issue_flow)
+blocking = re.search(r"`gh pr view <PR> (--json \w*[rR]eviews --jq '[^']*')`", issue_flow)
 check("gate: dk:issue-flow's ready gate names its read of requested changes", blocking is not None, "no such command in ready-gate.md")
 
 
@@ -505,6 +505,14 @@ def ready_gate():
                          {"author": "bo", "state": "APPROVED", "body": ""}])
     r = run(ws, f"gh pr view 1 {blocking.group(1) if blocking else ''}", cwd=ws / "app")
     check("gate: an author's latest review counts", (r.returncode, r.stdout) == (0, "ada\n"), (r.stdout, r.stderr))
+    # A later comment leaves a change request standing, and a dismissal ends it, an older request included (#337).
+    store_pr(1, reviews=[{"author": "ada", "state": "CHANGES_REQUESTED", "body": "No."},
+                         {"author": "bo", "state": "CHANGES_REQUESTED", "body": "No."},
+                         {"author": "ada", "state": "COMMENTED", "body": "One more thing."},
+                         {"author": "bo", "state": "DISMISSED", "body": "Still no."}])
+    r = run(ws, f"gh pr view 1 {blocking.group(1) if blocking else ''}", cwd=ws / "app")
+    check("gate: a reviewer who requested changes and then only commented is named", (r.returncode, r.stdout) == (0, "ada\n"),
+          (r.stdout, r.stderr))
     store_pr(1, checks=[{"name": "test", "bucket": "pass", "link": "https://ci/test"}, {"name": "e2e", "bucket": "pending"}])
     r = run(ws, "gh pr view 1 --json statusCheckRollup --jq '.statusCheckRollup[] | [.name, .status, .conclusion] | @tsv'",
             cwd=ws / "app")
@@ -1473,6 +1481,22 @@ def triage_ready_blockers():
               (cmd, got if isinstance(got, str) else len(got)))
     got = ready_py()
     check("ready.py: lists all 43 past 30", isinstance(got, tuple) and len(got[0]) == 43, got)
+
+    # Every search and label list the skills and docs write, run as written, past the same default (#337).
+    state = json.loads(state_file.read_text())
+    state["prs"] = [{"number": n, "title": f"PR {n}", "body": "", "base": "pre-main", "head": f"fix/{n}-x", "state": "MERGED"}
+                    for n in range(500, 540)]
+    state["labels"] = [f"label-{n}" for n in range(40)]
+    state_file.write_text(json.dumps(state))
+    docs = [ROOT / "docs/agents/issue-tracker.md", *sorted((EVALS.parent / "skills").rglob("*.md"))]
+    lists = [(doc, c) for doc in docs for c in re.findall(r"`(gh (?:issue|pr|label) list [^`]*)`", doc.read_text())
+             if "--search" in c or c.startswith("gh label") or "--label <label>" in c]
+    check("lists: the docs' searches and label lists are found", len(lists) >= 9, lists)
+    for doc, cmd in lists:
+        r = run(ws, cmd.replace("<label>", "ready-for-agent").replace("…", "x") + ("" if "--json" in cmd else " --json number"))
+        got = len(json.loads(r.stdout)) if r.returncode == 0 else r.stderr
+        check(f"lists: {doc.relative_to(ROOT)}'s `{cmd[:60]}` returns more than 30 rows", isinstance(got, int) and got >= 40,
+              (cmd, got))
 
     # Past the blocker read's page of 30, GitHub's default.
     state = json.loads(state_file.read_text())
