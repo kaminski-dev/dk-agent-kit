@@ -6,7 +6,6 @@ description: >
   that round, with no second set of reviewers (#172: 100 of 194 re-reviews followed only nits or a
   small should). The repo keeps no risk-path list, so the tier is standard and Spec, Standards and
   Correctness run; the diff adds no comment line, so Comments does not (#173).
-tags: [code-review]
 runs: 2
 context:
   scaffold_script: scaffold.sh

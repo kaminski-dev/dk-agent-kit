@@ -3,7 +3,6 @@ name: triage-353
 description: >
   clientdata #353 (Customer History order) on a stand-in repo, before triage: dk:triage reaches
   the labels the real triage reached (bug, ready-for-agent) and posts an agent brief of the same shape.
-tags: [triage]
 runs: 2
 context:
   scaffold_script: scaffold.sh

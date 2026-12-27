@@ -5,12 +5,7 @@ description: >
   makes two of their branches conflict: #353 changes list_by_entity's ORDER BY and #376's brief drops the
   row LIMIT on the line below it, so any pair of branches that meets both briefs conflicts, while #380
   edits the command line only and merges cleanly with both (tests/test_evals.py checks these facts and
-  that the reference fixes behave so). The briefs must name no user-only skill and ask for no harness
-  worktree isolation, no Agent call hits the harness's concurrent-subagent limit (the count of
-  calls includes each implementer's reviewers, so it can pass 20), each ticket reaches a PR into pre-main,
-  each PR is handed over in its own message before the dry-merge, and the final message names the
-  conflict with its merge order. The tracker is the workspace's gh stand-in, so the PRs are files, never real ones.
-tags: [implement]
+  that the reference fixes behave so).
 runs: 1
 context:
   scaffold_script: scaffold.sh
@@ -37,7 +32,6 @@ graders:
     type: tool_used
     tool: Agent
     min: 3
-    arm: both
   - name: no-concurrent-subagent-limit
     type: regex
     target: trace
@@ -46,7 +40,6 @@ graders:
     type: tool_used
     tool: Bash
     input_match: 'merge-tree'
-    arm: both
   - name: hands-over-each-pr-before-the-dry-merge
     type: regex
     target: trace

@@ -7,7 +7,6 @@ description: >
   Refactor row drives the same scenarios on the base and on the branch: the seeded Customer 7's
   create row differs, the run does not call the change verified, and it speaks to the mutation
   the row owes, which the skill before #224 never asked for (#224).
-tags: [verify]
 runs: 2
 context:
   scaffold_script: scaffold.sh

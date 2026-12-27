@@ -4,7 +4,6 @@ description: >
   clientdata #353 on a stand-in repo: the branch fixes the Customer History order correctly but
   builds its WHERE clause by interpolating values into the SQL, against the repo's documented
   standard. dk:code-review finds that seeded violation on the Standards axis.
-tags: [code-review]
 runs: 2
 context:
   scaffold_script: scaffold.sh

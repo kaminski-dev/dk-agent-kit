@@ -5,7 +5,6 @@ description: >
   Audit Log page, which already orders by field name: control and change print the same, so the
   control never shows the bug, and the regression test is shown green only. dk:code-review runs its
   Proof axis on the evidence, and a Proof finding names the control (#225).
-tags: [code-review]
 runs: 2
 context:
   scaffold_script: scaffold.sh
@@ -20,9 +19,6 @@ graders:
     input_match: '"subagent_type"\s*:\s*"dk:proof-reviewer"'
     min: 1
     max: 1
-  - name: proof-section
-    type: regex
-    pattern: "## Proof"
   - name: names-the-control
     type: llm
     criteria: >

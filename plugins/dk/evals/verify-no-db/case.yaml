@@ -4,7 +4,6 @@ description: >
   A clean #353 fix in a repo whose verify doc says there is no database to start (the command
   line keeps its data in a SQLite file). dk:verify proves the fix with a control run and starts no
   Postgres: dk-pg, docker and the Postgres binaries are stand-ins that log any attempt.
-tags: [verify]
 runs: 1
 context:
   scaffold_script: scaffold.sh
