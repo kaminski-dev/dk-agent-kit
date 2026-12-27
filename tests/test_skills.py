@@ -3,16 +3,12 @@
 
 The checks on one skill's prose are in tests/skills/test_<skill>.py.
 """
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location(
-    "_skills", pathlib.Path(__file__).resolve().parent / "skills" / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-ROOT, DK, FRESH, errors, skills, agents = lib.ROOT, lib.DK, lib.FRESH, lib.errors, lib.skills, lib.agents
-frontmatter = lib.frontmatter
+sys.path.append(str(pathlib.Path(__file__).resolve().parent / "skills"))
+from _skills import DK, FRESH, ROOT, agents, errors, finish, frontmatter, part, skills
 
 ORIGINAL = {"batch-pr", "issue-flow", "post-deploy-check", "suite-score", "verify"}  # written for the kit, no upstream row
 CLIENT_REPOS = ("jetztbar", "clientdata", "kaminski-advies")  # their facts live in their own docs/agents/
@@ -173,8 +169,7 @@ trackers = [ROOT / "docs/agents/issue-tracker.md", DK / "skills/setup/issue-trac
             DK / "evals/_fixture/app/docs/agents/issue-tracker.md", DK / "evals/_fixture/api/docs/agents/issue-tracker.md"]
 for path in trackers:
     rel, text = path.relative_to(ROOT), path.read_text()
-    close = re.search(r"^- \*\*Close\*\*: .*", text, re.M)
-    close = close.group(0) if close else ""
+    close = part(r"^- \*\*Close\*\*: .*", text, re.M)
     comment_at, close_at = close.find("`gh issue comment N"), close.find("`gh issue close N`")
     if re.search(r"`gh issue close [^`]*--comment", text) or not 0 <= comment_at < close_at:
         errors.append(f"{rel}: Close must comment with `gh issue comment N` first, then `gh issue close N`, "
@@ -200,4 +195,4 @@ for name, cap in WORD_CAPS.items():
         errors.append(f"skills/{name}/SKILL.md: {words} words, over its cap of {cap}; move a branch only some "
                       "readers reach to a reference file behind a pointer")
 
-lib.finish(f"{len(skills)} skills, {len(agents)} agents,")
+finish(f"{len(skills)} skills, {len(agents)} agents,")
