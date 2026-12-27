@@ -58,15 +58,14 @@ REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GI
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
 
-def budget():
-    """The seconds each command of the baseline may take."""
+def command_timeout():
     return float(os.environ.get("DK_BASELINE_TIMEOUT", 5))
 
 
 def run(cmd, cwd, env=None):
     try:
         out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env,
-                             timeout=budget())
+                             timeout=command_timeout())
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
@@ -262,7 +261,7 @@ def monthly_runs(top, primary):
         if not wanted:
             return []
         dk_runs = runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "bin", "dk-runs"))
-        repo = dk_runs["this_repo"](top, budget())
+        repo = dk_runs["this_repo"](top, command_timeout())
         try:
             last = dk_runs["last_runs"]()
         except OSError:
