@@ -184,6 +184,8 @@ E2E = [{"name": "e2e", "bucket": "pass", "link": "https://ci/e2e", "description"
 FAILED = [{"name": "test", "bucket": "fail", "link": "https://ci/test", "description": ""}]
 PENDING = [{"name": "test", "bucket": "pending", "link": "", "description": ""}]
 THREAD_UNREAD = "read 1 of 101 comments on the thread at src/app.py:12, so ready is not reported on 1111111"
+DIRTY = "merge state is DIRTY: the branch conflicts with main, rebase it\n"
+BEHIND = "merge state is BEHIND: update the branch from main before merging\n"
 QUIET = ["--minutes", str(1.5 / 60)]  # a case whose event must not come ends at its deadline
 HUMAN = "Please rename the flag"
 READY = pr(reviews=[review(7, "x")])
@@ -381,6 +383,14 @@ CASES = {
         args=["--until", "merged"]),
         0, ["ready on 1111111", "merge state is DIRTY: the branch conflicts with main, rebase it\n"
             "#1 merged: https://github.com/acme/ledger/pull/1"], "deadline"),
+    "until merged: a conflict on a second head prints its line again": (dict(
+        polls=[pr(), pr(merge="DIRTY"), pr(merge="DIRTY", head=NEW), pr(state="MERGED")], checks=PENDING,
+        args=["--until", "merged"]),
+        0, [f"{DIRTY}#1 {DIRTY}#1 merged:"], "deadline"),
+    "until merged: BEHIND on a second head, after a head that was not, prints its line again": (dict(
+        polls=[pr(), pr(merge="BEHIND"), pr(head=NEW), pr(merge="BEHIND", head=NEW, base=MOVED), pr(state="MERGED")],
+        checks=PENDING, args=["--until", "merged"]),
+        0, [f"{BEHIND}#1 {BEHIND}#1 merged:"], "deadline"),
     "until merged: a new review after ready prints its event and the watch goes on": (dict(
         polls=[READY, READY, pr(reviews=[review(7, "x"), review(20, "Ship it.", author=PEER, state="APPROVED",
                                                             association="MEMBER")]), pr(state="MERGED")],
