@@ -376,7 +376,8 @@ def case_a_fresh_tier_drops_the_full_pass_before_it_runs(root):
     proc = start(repo, "--fresh", "--tier", "fast", cache=cache)
     try:
         wait_for(flag)
-        assert not os.path.exists(os.path.join(cache, entries[0])), "a push could still reuse the full pass"
+        with open(os.path.join(cache, entries[0])) as f:
+            assert json.load(f)["key"] is None, "a push could still reuse the full pass"
     finally:
         write(root, "fresh-tier.go", "")
         proc.communicate(timeout=20)

@@ -13,8 +13,10 @@ origin/pre-main, origin/main and origin/master (the gates select by changed
 path against it). When the key matches the checkout's last pass, the gate does
 not run and the pass is reported as cached. Only a pass is stored, and only
 when the key after the run equals the key before it, so a tree that changed
-while the gate ran is gated again. --fresh runs the gate whatever the cache
-holds, for an input the key cannot see (a toolchain upgrade, a database).
+while the gate ran is gated again. A failed run drops the stored pass and
+keeps the seconds it took, which tell a later push whether the gate fits.
+--fresh runs the gate whatever the cache holds, for an input the key cannot see
+(a toolchain upgrade, a database).
 
 --tier fast runs `.claude/gate.sh --fast`, for the check before a commit. It
 waits for its checkout and a slot and gets DK_GATE_WORKERS as a full run does.
@@ -247,7 +249,7 @@ def key(root):
 
 
 def last_pass(root):
-    """The stored pass for `root`, whatever tree it was on, else None."""
+    """The last pass of `root`, whatever tree it was on, else None. A key of None is a pass forget() dropped."""
     try:
         with open(entry_path(root)) as f:
             entry = json.load(f)
@@ -263,6 +265,10 @@ def cached_pass(root, k):
 
 
 def forget(root):
+    """Drop the pass of `root` and keep the seconds it took, which last_seconds() still answers with."""
+    entry = last_pass(root)
+    if entry and write_entry({**entry, "key": None}):
+        return
     try:
         os.remove(entry_path(root))
     except FileNotFoundError:
@@ -270,9 +276,15 @@ def forget(root):
 
 
 def store_pass(root, k, seconds):
-    entry = {"root": root, "key": k, "passed_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-             "seconds": round(seconds, 1)}
-    path = entry_path(root)
+    if not write_entry({"root": root, "key": k, "seconds": round(seconds, 1),
+                        "passed_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}):
+        return False
+    drop_gone(cache_dir())
+    return True
+
+
+def write_entry(entry):
+    path = entry_path(entry["root"])
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".entry-")
@@ -281,7 +293,6 @@ def store_pass(root, k, seconds):
         os.replace(tmp, path)
     except OSError:
         return False
-    drop_gone(os.path.dirname(path))
     return True
 
 
