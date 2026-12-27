@@ -33,7 +33,7 @@ A change no row covers (docs, CI, tooling) owes what the Evidence section of the
 ## 2. Start the stack
 
 - **Database**: the repo doc says whether the stack needs one. For Postgres, `dk-pg up <N>` starts a throwaway Postgres and prints its URL; its header lists the other commands and options. Point the stack and the integration suite at that URL.
-- **Ports**: before starting a process, `lsof -iTCP:<port> -sTCP:LISTEN` shows the port free; a stale process from an earlier run answers with old code. Use the repo doc's way of moving to a free port.
+- **Ports**: before starting a process, `nc -z localhost <port>` exits 1 when the port is free and 0 when it is taken, by a container too, which `lsof` misses; a stale process from an earlier run answers with old code. Use the repo doc's way of moving to a free port.
 - **External services**: stub them or leave them absent, as the repo doc says per service. The stack never talks to a production service.
 - **Files**: logs, cookie jars, stub output and builds go in `$RUN`.
 - **Long runs**: a stack's first start, a drive of both sides, a stress or performance series, a steady run and a mutation run name their `timeout` (`dk:issue-flow` step 4).
@@ -63,4 +63,4 @@ Each proof owed in step 1 appears in the PR's Evidence section (`dk:pr`) as a be
 
 ## 7. Tear down
 
-Before reporting, stop what you started: every process (its port is free again under `lsof`), your browser (`browser_close`, or the script's `browser.close()`), `dk-pg down <N>` when you started one, and `git worktree remove "$RUN/base"`. The files stay in `$RUN` with the session's scratch. Done when none of your ports listens, `git worktree list` no longer shows `$RUN/base` and, with dk-pg, `dk-pg status <N>` prints `none running`.
+Before reporting, stop what you started: every process (its port is free again under `nc -z`), your browser (`browser_close`, or the script's `browser.close()`), `dk-pg down <N>` when you started one, and `git worktree remove "$RUN/base"`. The files stay in `$RUN` with the session's scratch. Done when none of your ports listens, `git worktree list` no longer shows `$RUN/base` and, with dk-pg, `dk-pg status <N>` prints `none running`.

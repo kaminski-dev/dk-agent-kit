@@ -8,7 +8,7 @@ The PR goes to the maintainer once it passes this gate on the latest commit. Rea
 - required checks are green;
 - every bot finding is fixed or answered on its thread, a body finding in its PR comment;
 - every comment line the head adds has been read by a `dk:comment-reviewer`;
-- no human review requests changes: `gh pr view <PR> --json latestReviews --jq '.latestReviews[] | select(.state == "CHANGES_REQUESTED") | .author.login'` prints nothing;
+- no human review requests changes: `gh pr view <PR> --json reviews --jq '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))] | group_by(.author.login)[] | last | select(.state == "CHANGES_REQUESTED") | .author.login'` prints nothing;
 - the branch is up to date with the base, and GitHub reports it mergeable.
 
 `python3 -I <base directory>/pr-wait <PR> --once` reports the mechanical part, the comment review included: it reads the PR a single time in the foreground and ends by itself. The proof, the answers and the human reviews are yours to check. A condition you cannot read, such as a mergeable state GitHub leaves empty, has not passed: the verdict is **Blocked**, and it names what you could not read. Your handoff of the PR ends with exactly one verdict, its last line:
