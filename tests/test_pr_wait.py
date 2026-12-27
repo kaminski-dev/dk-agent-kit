@@ -74,6 +74,10 @@ if n < fix.get("fail", {}).get(name, 0):
 if n < fix.get("rate_limit", {}).get(name, 0):
     print("gh: API rate limit exceeded for user ID 1. (HTTP 403)", file=sys.stderr)
     sys.exit(1)
+errors, text = fix.get("errors", {}).get(name, (0, ""))
+if n < errors:
+    print(text, file=sys.stderr)
+    sys.exit(1)
 if name in fix.get("forbid", []):
     print("gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)", file=sys.stderr)
     sys.exit(1)
@@ -105,7 +109,8 @@ elif name == "graphql":
                        check=True, capture_output=True)
     print(json.dumps({"data": {"viewer": {"login": "kaminski-dev"}, "repository": {"pullRequest": poll}}}))
 elif name == "rules":
-    print("\n".join(fix.get("required", [])))
+    required = fix.get("required", [])  # a list for every base, or a dict by base
+    print("\n".join(required.get(path.split("/rules/branches/")[1], []) if isinstance(required, dict) else required))
 elif name == "protection":
     print("gh: Not Found (HTTP 404)", file=sys.stderr)
     sys.exit(1)
@@ -116,12 +121,12 @@ else:
 
 
 def pr(head=HEAD, state="OPEN", merge="CLEAN", base=BASE, comments=(), reviews=(), threads=(), totals=None,
-       branch="feat/1-x"):
+       branch="feat/1-x", into="main"):
     """totals: a connection's totalCount when it holds more than its nodes, as {"comments": 130}."""
     totals = totals or {}
     return {
         "url": "https://github.com/acme/ledger/pull/1", "state": state, "headRefOid": head, "headRefName": branch,
-        "baseRefName": "main",
+        "baseRefName": into,
         "mergeStateStatus": merge, "author": ME, "baseRef": {"target": {"oid": base}},
         **{key: {"totalCount": totals.get(key, len(nodes)), "nodes": list(nodes)}
            for key, nodes in (("comments", comments), ("reviews", reviews), ("reviewThreads", threads))},
@@ -175,6 +180,7 @@ def paused(last, latest):
 
 
 GREEN = [{"name": "test", "bucket": "pass", "link": "https://ci/test", "description": ""}]
+E2E = [{"name": "e2e", "bucket": "pass", "link": "https://ci/e2e", "description": ""}]
 FAILED = [{"name": "test", "bucket": "fail", "link": "https://ci/test", "description": ""}]
 PENDING = [{"name": "test", "bucket": "pending", "link": "", "description": ""}]
 THREAD_UNREAD = "read 1 of 101 comments on the thread at src/app.py:12, so ready is not reported on 1111111"
@@ -320,6 +326,15 @@ CASES = {
         polls=[pr()], required=["test"], rate_limit={"rules": 1}, args=["--until", "green", *QUIET],
         checks=GREEN + [{"name": "lint", "bucket": "fail", "link": "https://ci/lint", "description": ""}]),
         0, ["green on 1111111", "required 1/1 green"], "could not be read"),
+    "a retarget holds ready until the new base's required checks pass": (dict(
+        polls=[pr(into="feat/parent"), READY], required={"main": ["test", "e2e"]}, check_polls=[GREEN] * 4 + [GREEN + E2E]),
+        0, ["#1 ready on 1111111: 2 pass; required 2/2 green"], "ready on 1111111: 1 pass"),
+    "until merged: a retarget is no base move, and ready on prints again for the new base": (dict(
+        polls=[pr(into="feat/parent")] * 2 + [pr(base=MOVED, reviews=[review(7, "x")])] * 4 + [pr(state="MERGED")],
+        required={"main": ["test", "e2e"]}, check_polls=[GREEN] * 4 + [GREEN + E2E], files=["src/app.py"],
+        moved=["src/app.py"], args=["--until", "merged"]),
+        0, ["#1 ready on 1111111: 1 pass; no review bot on feat/parent",
+            "#1 ready on 1111111: 2 pass; required 2/2 green", "#1 merged:"], "main moved"),
     "the deadline passing": (dict(polls=[pr()], checks=GREEN, args=QUIET),
                              1, ["deadline passed: no ready on 1111111 after"], "#1 ready on"),
     "the bot login read from workflow.md": (dict(
