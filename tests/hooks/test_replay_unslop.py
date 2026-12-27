@@ -37,14 +37,15 @@ class Projects:
         with open(path, "a") as f:
             f.write((record if isinstance(record, str) else json.dumps(record, separators=(",", ":"))) + "\n")
 
-    def call(self, name, file="-work/s1.jsonl", day="2026-12-10", id=None, error=False, cwd=str(WORK), **tool_input):
+    def call(self, name, file="-work/s1.jsonl", day="2026-12-10", id=None, error=False, denial=None, cwd=str(WORK), **tool_input):
         self.n += 1
         id, ts = id or f"toolu_{self.n}", f"{day}T{10 + self.n // 60}:{self.n % 60:02}:00.000Z"
         self.add({"type": "assistant", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {
             "role": "assistant", "content": [{"type": "tool_use", "id": id, "name": name, "input": tool_input}]}}, file)
-        if error:
+        if error or denial:
             self.add({"type": "user", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {"content": [
-                {"type": "tool_result", "tool_use_id": id, "is_error": True, "content": "no"}]}}, file)
+                {"type": "tool_result", "tool_use_id": id, "is_error": True, "content": "no"}]},
+                **({"toolDenialKind": denial} if denial else {})}, file)
         return self
 
     def bash(self, command, **more):
@@ -210,6 +211,17 @@ got = Projects().call("mcp__t3-code__pull_request_review", verdict="comment", bo
 check("a review's body and its line comments", got == [("host: review a PR", "One"), ("host: review a PR", "Two")], got)
 got = Projects().call("mcp__t3-code__read_issue", key="5").call("mcp__t3-code__send_to_user", message="x").texts()
 check("a tool that sends nothing to others", got == [], got)
+
+HOST_COMMENT = "mcp__t3-code__comment_on_issue"
+for kind in ("permission-rule", "user-rejected"):  # a hook's deny has the first kind too
+    got = Projects().bash("git commit -m Denied", denial=kind).call(HOST_COMMENT, body="Denied", denial=kind) \
+        .bash("git commit -m Sent").texts()
+    check(f"a call that was denied ({kind}) sent nothing", got == [(COMMIT, "Sent")], got)
+got = Projects().bash("git commit -m One", error=True).bash("git commit -m Two", denial="interrupted").texts()
+check("a call that failed or was cut off may have sent its text", got == [(COMMIT, "One"), (COMMIT, "Two")], got)
+APPEND = "cat >> body.md <<'EOF'\nTwo\nEOF"
+file_case("a denied append changed nothing", Projects().call("Write", file_path=F, content="One\n")
+          .bash(APPEND, denial="permission-rule").bash(APPEND), "One\nTwo")
 
 p = Projects().bash("git commit -m Before", day="2026-11-30").bash("git commit -m First", day="2026-12-01")
 p.bash("git commit -m Last", day="2026-12-02").bash("git commit -m After", day="2026-12-03")
