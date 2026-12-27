@@ -18,7 +18,8 @@ cases must hold an allow, a deny, an ask, a hint and a `max_seconds` case. A
 case's `files` ({path under HOME: text, or [text, times]}) are on disk while it
 runs, for a rule that reads a file the command names (`~/scratch/1/pr.md`). A case's
 `agent_type` is the hook input's key of that name, the type of the subagent that makes
-the call; a case without one is the main session's call, whose input has no such key. After the cases,
+the call; a case without one is the main session's call, whose input has no such key. A case's `tool`
+(`"Monitor"`) is the tool that runs the command, Bash without it; such a case runs as a real hook call. After the cases,
 shared_deadline checks that a call's PR-open checks share one time budget.
 """
 import importlib.util
@@ -254,15 +255,16 @@ def load_guard():
     return module
 
 
-def bash_guard_command():
+def bash_guard():
+    """(the command hooks.json names for the guard, the tools its matcher names)."""
     groups = json.load(open(os.path.join(PLUGIN, "hooks", "hooks.json")))["hooks"]["PreToolUse"]
-    command, = [h["command"] for g in groups if g["matcher"] == "Bash" for h in g["hooks"]
-                if h.get("onFailure") == "block"]
-    return command.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN)
+    (command, tools), = [(h["command"], g["matcher"].split("|")) for g in groups for h in g["hooks"]
+                         if h.get("onFailure") == "block"]
+    return command.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN), tools
 
 
 def by_process(case):
-    return case.get("process", False) or "max_seconds" in case
+    return case.get("process", False) or "max_seconds" in case or "tool" in case
 
 
 def decide(guard, cmd, cwd, home, background=False, agent_type=None):
@@ -274,16 +276,18 @@ def decide(guard, cmd, cwd, home, background=False, agent_type=None):
         return "crash", f"{type(e).__name__}: {e}"
 
 
-def run(cmd, cwd, home, background=False, max_seconds=None, agent_type=None):
+def run(cmd, cwd, home, background=False, max_seconds=None, agent_type=None, tool="Bash"):
+    command, tools = bash_guard()
     tool_input = {"command": cmd}
     if background:  # the harness sends the key only when the call sets it
         tool_input["run_in_background"] = True
     payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "PreToolUse",
-               "tool_name": "Bash", "tool_input": tool_input}
+               # Claude Code hands a Monitor call to a matcher that names only Bash as a Bash call.
+               "tool_name": tool if tool in tools else "Bash", "tool_input": tool_input}
     if agent_type:  # sent only from inside a subagent
         payload["agent_type"] = agent_type
     try:
-        out = subprocess.run(["sh", "-c", bash_guard_command()], input=json.dumps(payload), timeout=max_seconds,
+        out = subprocess.run(["sh", "-c", command], input=json.dumps(payload), timeout=max_seconds,
                              capture_output=True, text=True, env={"PATH": PATH, "HOME": home})
     except subprocess.TimeoutExpired:
         return "slow", f"took over {max_seconds} s"
@@ -343,7 +347,8 @@ def main():
             placed = place_files(home, case.get("files", {}))
             try:
                 if by_process(case):
-                    got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"), agent_type)
+                    got, reason = run(case["cmd"], cwd, home, background, case.get("max_seconds"), agent_type,
+                                      case.get("tool", "Bash"))
                 else:
                     got, reason = decide(guard, case["cmd"], cwd, home, background, agent_type)
             finally:
@@ -352,7 +357,7 @@ def main():
             failed += not ok
             mark = "ok  " if ok else "FAIL"
             tags = (" [bg]" if background else "") + (f" [{agent_type}]" if agent_type else "") \
-                + (" [process]" if by_process(case) else "")
+                + (f" [{case['tool']}]" if "tool" in case else "") + (" [process]" if by_process(case) else "")
             print(f"{mark} {case['expect']:5} got {got:5} | {case['cmd'].splitlines()[0][:90]}{tags}")
             if not ok and reason:
                 print(f"       reason: {reason}")

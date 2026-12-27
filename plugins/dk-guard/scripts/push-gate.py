@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dk-guard PreToolUse hook for Bash: runs the pushed checkout's .claude/gate.sh before a git push.
+"""dk-guard PreToolUse hook for Bash and Monitor: runs the pushed checkout's .claude/gate.sh before a git push.
 
 Agents work in a linked worktree and commit as they go, so the push is where
 the gate runs. For each `git push` in the command it takes the directory the
