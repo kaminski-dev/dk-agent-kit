@@ -9,9 +9,9 @@ DIR (default ~/.claude/projects), subagents' included, and counts a call once by
   {"id", "ts", "session", "cwd", "agent_type", "tool_name", "tool_input", "texts": [{"channel", "text"}, ...]}
 
 A body file is read as it was at the call: from the session's own Write, Edit and here-docs, or from disk when the file
-has not changed since. A call that was denied before it ran is left out. A text is null when it cannot be read, and "" when the call gives none (`git commit --amend
---no-edit`, a label edit). A `$NAME` or `$()` the call does not tell stays in a text as it is; a text that is nothing
-else cannot be read.
+has not changed since. A call that was denied before it ran is left out. A text is null when it cannot be read, and ""
+when the call gives none (`git commit --amend --no-edit`, a label edit). A `$NAME` or `$()` the call does not tell stays
+in a text as it is; a text that is nothing else cannot be read.
 
 OUT holds customer text: it is refused inside a git checkout. Prints the texts per channel.
 """
