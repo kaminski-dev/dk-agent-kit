@@ -12,35 +12,18 @@ The shapes stay recorded so a new issue that names one finds its earlier search.
 
 Each entry: the shape with an example command, the issue, and the search that found no hit (its command, date and the number of calls it covered).
 
-The three searches below ran on 2026-12-01 over one extract: every Bash and Agent `tool_use` in the transcripts under `~/.claude/projects` modified in the 31 days before, as the two files `tests/hooks/replay_history.py` reads. It held 121,964 Bash calls (118,982 distinct by directory, command and background flag) and 3,965 Agent calls made from 2026-10-12 on. Verdicts are `decide()`'s on `origin/main` 8f714c8, in a checkout on a feature branch.
-
-### Wrapper spellings the raw path does not read (#192)
-
-A command the splitter cannot read gets the raw-string checks, whose `PREFIX` reads fewer wrappers than `command_words()` does on the parsed path. Each command below ends in `; echo 'x`, which makes it unreadable:
-
-| Command | Parsed | Raw |
-|---|---|---|
-| `env GIT_TRACE=1 git push origin main` | deny | allow |
-| `/usr/bin/sudo docker system prune -af` | deny | allow |
-| `sudo -u root docker system prune -af` | deny | allow |
-| `timeout -s KILL 9 docker system prune -af` | deny | allow |
-| `perl -e 'alarm shift; shift; exec @ARGV' 9 x git push origin main` | deny | allow |
-| `perl -e 'alarm 9; exec @ARGV' ls -la ~/.netrc` | allow | deny |
-
-The last row is the over-deny: the raw credentials rule takes the `;` inside the quoted perl script as a command start, so its `ls` and pattern-argument exemptions miss.
-
-Search: the Bash calls where `split(cmd)` is `None`, 16 of the 118,982, each matched against five patterns: an assignment after `env`, a wrapper named by a path (`…/sudo`, `…/timeout`), a wrapper option that takes a value (`sudo -u x`, `env -u x`, `nice -n x`, `timeout -s x`), a perl `-e` script with two `shift`s before its `exec`, and a credential name after `perl … exec`. No call matched any of them. 14 of the 16 are `python3 - <<EOF` file edits.
+The searches of the first two entries ran on 2026-12-01 over one extract: every Bash and Agent `tool_use` in the transcripts under `~/.claude/projects` modified in the 31 days before, as the two files `tests/hooks/replay_history.py` reads. It held 121,964 Bash calls (118,982 distinct by directory, command and background flag) and 3,965 Agent calls made from 2026-10-12 on. Verdicts are `decide()`'s on `origin/main` 8f714c8, in a checkout on a feature branch.
 
 ### perl's alarm wrapper with a switch before `-e`, or a `shift` inside a sub (#195)
 
-| Command | Parsed | Raw |
-|---|---|---|
-| `perl -w -e 'alarm 9; exec @ARGV' git push origin main` | allow | allow |
-| `perl -e '$SIG{ALRM}=sub{kill 9, shift}; alarm 9; exec @ARGV' git push origin main` | allow | deny |
+| Command | Verdict |
+|---|---|
+| `perl -w -e 'alarm 9; exec @ARGV' git push origin main` | allow |
+| `perl -e '$SIG{ALRM}=sub{kill 9, shift}; alarm 9; exec @ARGV' git push origin main` | allow |
 
 Only the first word after `perl` is read as the `-e` option, and a `shift` that runs later, inside a `sub { … }` before the exec, is counted as a word taken off the command.
 
-Search: every segment of the 118,982 calls whose program is `perl` and whose script holds `exec @ARGV`, 2,490 segments, and the same text search over the 16 raw-path calls. None has a word between `perl` and its `-e`, and none has a `shift` inside a `sub` before the exec. `command_words()` reads all 2,490 as the wrapper; the one raw-path match is a brief quoting the wrapper inside a here-doc.
+Search: every segment of the 118,982 calls whose program is `perl` and whose script holds `exec @ARGV`, 2,490 segments. None has a word between `perl` and its `-e`, and none has a `shift` inside a `sub` before the exec. `command_words()` reads all 2,490 as the wrapper.
 
 ### fork-guard: `Run:` before a quoted `git push`, `git commit` or `gh pr create` (#201)
 
@@ -67,7 +50,7 @@ The 2026-11 retro (#229, class 2) proposed a wrapper matrix in the guard's test:
 | `eval 'docker container prune -f'` | allow |
 | `c='git push origin main'; eval "$c"` | allow |
 
-The matrix is not built: it would turn each `allow` row above into a failing case that no past command asks for. The other seven wrappers (`bash -c`, `( … )`, `$( … )`, a pipe into the command, `{ …; }`, `for`, `foreach`) gave 157 more replays that were not denied. They were not classified one by one. The ones read are rules whose answer rightly changes inside the wrapper (a `cat` that a pipe now feeds, a zsh-only name inside `bash -c`, a push after a `cd` the wrapper scopes) and commands the splitter cannot read (#192).
+The matrix is not built: it would turn each `allow` row above into a failing case that no past command asks for. The other seven wrappers (`bash -c`, `( … )`, `$( … )`, a pipe into the command, `{ …; }`, `for`, `foreach`) gave 157 more replays that were not denied. They were not classified one by one. The ones read are rules whose answer rightly changes inside the wrapper (a `cat` that a pipe now feeds, a zsh-only name inside `bash -c`, a push after a `cd` the wrapper scopes) and commands the splitter cannot read, which the guard denies since #327.
 
 Search: on 2026-12-03, the 118,982 calls of the 2026-12-01 extract plus 12,903 distinct Bash calls made since, 131,885 in all, with here-doc bodies left out. A `repeat <count>` at a command start, with or without `do`, is in 9 calls, each of them text inside a quoted `grep` pattern or commit message, and none gets another verdict with the `repeat` taken out. An `eval` at a command start is in 1,511 calls (1,523 matches), most of them `eval "$(scripts/verify/stack.sh …)"`; in none is the whole call allowed while its argument, read as a command, is denied or asked.
 

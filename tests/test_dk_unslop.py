@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-unslop"
@@ -188,6 +189,14 @@ expect("an English text that names a German word", "The label \"und\" is crucial
 for name, unit in {"words": "the reader stops here and ", "lines": "the reader stops here\n", "trailers": "Key-Id: value\n",
                    "backticks": "a ` b `` c ", "list items": "- a ** b\n"}.items():
     expect(f"64 KiB of {name} end in time", unit * (65536 // len(unit)), [])
+for name, emoji in {"a party emoji": "\U0001f389", "a sign told to be an emoji": "\u26a0\ufe0f",
+                    "a hand with a skin tone": "\U0001f44b\U0001f3fd", "a family joined to one emoji": "\U0001f468\u200d\U0001f469",
+                    "a keycap": "1\ufe0f\u20e3", "a party emoji and a space": "\U0001f389 "}.items():
+    started = time.monotonic()
+    expect(f"4,000 of {name} inside a line, beside a denied phrase",
+           f"Rating: {emoji * 4000} is crucial.\n", ["t.md:1: rule 7: crucial"])
+    took = time.monotonic() - started
+    check(f"4,000 of {name} are checked in under a second", took < 1, f"{took:.2f} s")
 
 # What is skipped, each beside a line that is not.
 D = "one \u2014 two"
