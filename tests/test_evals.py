@@ -813,6 +813,12 @@ def gh_refuses():
         r = run(ws, f"gh {command}", cwd=ws / "app")
         check(f"stand-in: gh {command} fails, names {named} and changes nothing",
               r.returncode != 0 and named in r.stderr and state_file.read_text() == before, (r.returncode, r.stdout, r.stderr))
+    (ws / "b.md").write_text("from a file\n")
+    for flags, field, want in (("-F b.md", "body", "from a file\n"), ("-b short", "body", "short"),
+                               ("-t newtitle", "title", "newtitle")):
+        r = run(ws, f"gh issue edit 353 {flags}")
+        got = json.loads(state_file.read_text())["issues"]["353"][field]
+        check(f"stand-in: gh issue edit {flags} changes the {field}", (r.returncode, got) == (0, want), (r.returncode, got[:80]))
     r = run(ws, "gh api repos/acme/ledger/issues/353/dependencies/blocked_by -F issue_id=900376", cwd=ws / "app")
     held = json.loads(state_file.read_text())["issues"]["353"].get("blocked_by")
     check("stand-in: gh api with a field and no method posts it, as gh does", (r.returncode, held) == (0, [376]),
