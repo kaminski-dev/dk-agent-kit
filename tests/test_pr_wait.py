@@ -416,7 +416,7 @@ CASES = {
     "until merged: its deadline passing exits 3": (dict(polls=[READY], checks=GREEN, args=["--until", "merged", *QUIET]),
                                                    3, ["deadline passed: no merge after"], "merged:"),
     "until merged: a restart keeps the deadline the first run set": (dict(
-        polls=[READY], checks=GREEN, args=["--until", "merged"],
+        polls=[READY, pr(state="MERGED")], checks=GREEN, args=["--until", "merged"],
         state={"reported": [], "base_oid": BASE, "merge_state": "CLEAN", "merged_since": 1.0}),
         3, ["deadline passed: no merge after"], "merged:"),
     "a base workflow.md names as having no CI is green without the register wait": (dict(
