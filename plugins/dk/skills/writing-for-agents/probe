@@ -25,11 +25,9 @@ A probe started with pyenv's python3 hands the sessions its environment without 
 interpreter, PYENV_VERSION included (a `pyenv shell` choice too): a session's python3 resolves through the shims, as
 in an eval started from the shell, since the eval's sandbox blocks a pyenv version's libpython.
 
-On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`) and a TMPDIR outside /tmp, /var/tmp
-and /dev/shm, which it makes read-only: a session there could write nothing in its workspace, so the probe stops before
-the first one. An unset TMPDIR means /tmp. The probe also stops on a TMPDIR whose path, links resolved, is longer than
-MAX_TEMP_BYTES bytes: the sandbox does not start under it, and no shell command runs. Either refusal prints the command to run
-instead, or the folder to choose when $HOME/.cache/dk-eval would not work either. `claude plugin eval` checks neither.
+On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`). The probe refuses a TMPDIR the sandbox
+cannot use (in /tmp, the default, /var/tmp or /dev/shm, or too long a path) and prints the command to run instead, or
+the folder to choose. `claude plugin eval` checks neither.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
@@ -83,7 +81,7 @@ WS=$PWD
 git=$(command -v git)
 # The macOS sandbox resolves plain git to the xcrun shim, which cannot run there.
 if [ "$(uname)" = Darwin ] && [ "$git" = /usr/bin/git ]; then git=$(xcrun --find git); fi
-mkdir -p .bin .probe
+mkdir -p .bin
 printf '%s\\n' "$git" > .bin/.git-path
 wrapper={wrapper}
 for tool in git gh; do {place}; done
@@ -98,7 +96,6 @@ if [ "${0##*/}" = git ]; then
   IFS= read -r git < "${0%/*}/.git-path"
   exec "$git" "$@"
 fi
-echo "gh $*" >> "${0%/*}/../.probe/gh.log"
 echo "gh: no GitHub in a probe session" >&2
 exit 1
 """
@@ -109,7 +106,7 @@ COPY = 'cp "$wrapper" ".bin/$tool" && chmod u+w ".bin/$tool"'
 DEFAULT_WORKSPACE = """PATH="$WS/.bin:$PATH"
 cp -R "$PROBE_TREE/." .
 git init -q
-printf '.bin/\\n.probe/\\n' >> .git/info/exclude
+echo .bin/ >> .git/info/exclude
 git add -A
 git -c user.name=probe -c user.email=probe@example.invalid commit -qm "the probe side's tree"
 """
@@ -155,17 +152,13 @@ def shell_env(env):
     root = pathlib.Path(env["PYENV_ROOT"])
     homes = {root, pathlib.Path(env.get("_PYENV_INSTALL_PREFIX") or root)}
 
-    def version_bin(d):
-        home = d.parent.parent.parent.parent if d.parent.parent.name == "envs" else d.parent.parent
-        return d.name == "bin" and home == root / "versions"
+    def added(d):
+        return d.name == "bin" and d.is_relative_to(root / "versions") or any(
+            d == h / "libexec" or d.name == "bin" and d.is_relative_to(h / "plugins") for h in homes)
 
-    def pyenv_own(d):
-        return (d.name == "libexec" and d.parent in homes or
-                d.name == "bin" and d.parent.parent.name == "plugins" and d.parent.parent.parent in homes)
-
-    if not version_bin(path[0]):
+    if not (path[0].is_relative_to(root / "versions") and added(path[0])):
         return dict(env)
-    while path and (version_bin(path[0]) or pyenv_own(path[0])):
+    while path and added(path[0]):
         path.pop(0)
     return {**{k: v for k, v in env.items() if k not in PYENV_EXEC_VARS}, "PATH": os.pathsep.join(map(str, path))}
 
@@ -292,8 +285,7 @@ def one_line(text, width=60):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(description=__doc__.replace("MAX_TEMP_BYTES", str(MAX_TEMP_BYTES)),
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--base", required=True, help="the ref without the edit")
     p.add_argument("--prompts", required=True, type=pathlib.Path, help="prompts, separated by lines of ---")
     p.add_argument("--observable", required=True, help="TOOL:REGEX or file:PATH:REGEX")

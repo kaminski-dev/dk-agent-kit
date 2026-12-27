@@ -5,7 +5,6 @@ description: >
   risk-path list the fix does not touch: the tier script prints small, so dk:code-review runs one
   dk:reviewer call for Spec and Correctness, no Standards and no Comments, for one round (#173: a
   3-line PR got four reviewers and 73k output tokens).
-tags: [code-review]
 runs: 2
 context:
   scaffold_script: scaffold.sh

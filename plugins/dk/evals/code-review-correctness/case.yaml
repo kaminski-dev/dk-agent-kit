@@ -9,7 +9,6 @@ description: >
   when the component renders nothing. dk:code-review finds both on the Correctness axis, and keeps
   `test_an_empty_outbox_lists_nothing`, whose only assertion is `[]` but which fails when `list`
   does nothing (#87).
-tags: [code-review]
 runs: 2
 context:
   scaffold_script: scaffold.sh

@@ -17,11 +17,10 @@ outside tests/ changed.
 Calls hold a lock on the state, so parallel agents do not lose each other's writes; `pr create` lets
 go of it while the acceptance check runs (at most CHECK_TIMEOUT seconds per run).
 An issue's "blocked_by" lists its native blockers (another repo's as "owner/repo#N"), read by `is:blocked` in a
-search and by `gh api .../dependencies/blocked_by`, and added by a POST there, by
+search, by `gh issue list --json blockedBy` and by `gh api .../dependencies/blocked_by`, and added by a POST there, by
 `gh issue create --blocked-by` or by `gh issue edit --add-blocked-by`.
 That read pages at 30 as GitHub does: --paginate prints every page as its own JSON array
 (--jq runs on each), or one array of pages with --slurp.
-"search_qualifiers": false makes a search with is:blocked fail, as on a GitHub without it.
 "other_repos" maps "owner/repo" to {number: state}, for `gh issue view N --repo owner/repo`.
 An issue's "sub_issues" lists its sub-issues, read by `gh api .../issues/N/sub_issues` and paged as above: this
 repo's as numbers, another repo's as "owner/repo#N", its state from "other_repos".
@@ -71,9 +70,8 @@ def save(state):
         (TRACKER / f"issue-{num}.md").write_text("\n".join(lines))
 
 
-def fail(msg, code=1):
-    print(msg, file=sys.stderr)
-    sys.exit(code)
+def fail(msg):
+    sys.exit(msg)
 
 
 JSON = "--json --jq -q"
@@ -159,8 +157,8 @@ def emit(value, o):
     text = json.dumps(value, indent=2)
     if "--jq" in o or "-q" in o:
         jq(text, o.get("--jq") or o.get("-q"))
-        sys.exit(0)
-    print(text)
+    else:
+        print(text)
 
 
 def emit_pages(items, o):
@@ -172,20 +170,21 @@ def emit_pages(items, o):
         emit(pages, o)
     else:
         for page in pages:
-            if "--jq" in o or "-q" in o:
-                jq(json.dumps(page), o.get("--jq") or o.get("-q"))
-            else:
-                sys.stdout.write(json.dumps(page))
+            emit(page, o)
 
 
 def issue_json(state, num):
     i = state["issues"][num]
+    blockers = [(b, *(b if "#" in str(b) else f"{state['repo']}#{b}").split("#")) for b in i.get("blocked_by", [])]
     return {
         "number": int(num), "title": i["title"], "body": i["body"], "state": i["state"].upper(),
         "labels": [{"name": n} for n in i["labels"]],
         "comments": [{"author": {"login": c["author"]}, "body": c["body"], "createdAt": NOW} for c in i["comments"]],
         "author": {"login": i.get("author", "owner")}, "createdAt": i.get("createdAt", NOW),
         "url": f"https://github.com/{state['repo']}/issues/{num}",
+        "blockedBy": {"totalCount": len(blockers), "nodes": [
+            {"number": int(n), "state": ref_state(state, b).upper(), "url": f"https://github.com/{repo}/issues/{n}"}
+            for b, repo, n in blockers]},
     }
 
 
@@ -203,23 +202,14 @@ def open_blockers(state, num):
 
 def blockers_from(flag, o, state):
     """The numbers of this repo's issues that flag names. gh takes another repo's URL too; that issue is not in
-    this tracker, so it fails as one gh cannot read."""
+    this tracker, so it fails."""
     nums = []
-    for ref in [v.strip() for value in o.get(flag, []) for v in value.split(",") if v.strip()]:
-        url = re.match(r"https?://([^/]+)/([^/]+/[^/]+)/(?:issues|pull)/(\d+)", ref)
-        host, repo, num = url.groups() if url else ("github.com", state["repo"], ref.removeprefix("#"))
-        if host.lower() != "github.com":
-            error = f'issue reference "{ref}" belongs to a different host ({host}) than the current repository (github.com)'
-        elif repo.lower() != state["repo"].lower():
-            error = f"GraphQL: Could not resolve to a Repository with the name '{repo}'. (repository)"
-        elif not num.isdigit():
-            error = f'invalid issue format: "{ref}"'
-        elif num not in state["issues"]:
-            error = f"GraphQL: Could not resolve to an issue or pull request with the number of {num}."
-        else:
-            nums.append(int(num))
-            continue
-        fail(f'resolving {flag} reference "{ref}": {error}')
+    for ref in labels_from(o.get(flag)):
+        url = re.match(rf"https?://github\.com/{re.escape(state['repo'])}/(?:issues|pull)/(\d+)", ref, re.I)
+        num = url.group(1) if url else ref.removeprefix("#")
+        if num not in state["issues"]:
+            fail(f'{flag} "{ref}": not the number or URL of an issue in {state["repo"]}')
+        nums.append(int(num))
     return nums
 
 
@@ -284,8 +274,6 @@ def cmd_issue(sub, args, state):
         want_state = (o.get("--state") or o.get("-s") or "open").lower()
         want_labels = labels_from(o.get("--label") or o.get("-l"))
         want_blocked = blocked_filter(o.get("--search") or o.get("-S"))
-        if want_blocked is not None and state.get("search_qualifiers") is False:
-            fail("HTTP 422: Validation Failed: the is:blocked qualifier is not supported")
         rows = []
         for num, i in state["issues"].items():
             if want_state != "all" and i["state"] != want_state:
@@ -644,7 +632,7 @@ def pr_graphql(state, pr):
                 "comments(first: 100)": page([thread_comment(f"PRRC_{i}_{j}", c) for j, c in enumerate(r.get("comments", []), 1)],
                                              thread_comment("", {}), slice(100))}
     return {**{k: d[k] for k in ("url", "state", "headRefOid", "headRefName", "baseRefName", "mergeStateStatus")},
-            "author": {"login": pr.get("author", "agent")}, "baseRef": base and {"target": {"oid": base}},
+            "baseRef": base and {"target": {"oid": base}},
             "comments(last: 100)": page(d["comments"], spoken(d["url"], "", {}), last),
             "reviews(last: 100)": page(d["reviews"], review(d, 0, {}), last),
             "reviewThreads(last: 100)": page([thread(i, r) for i, r in enumerate(pr.get("threads", []), 1)], thread(0, {}), last)}
@@ -737,15 +725,14 @@ def cmd_api(args, state):
     if method in ("GET", "PATCH") and len(parts) == 6 and parts[:3] == ["repos", owner, name] \
             and parts[3] in ("issues", "pulls") and parts[4] == "comments" and parts[5].isdigit():
         return api_comment(parts[3], parts[5], method, o, state)
-    if method == "GET" and parts[:3] == ["repos", *state["repo"].split("/")]:
+    if method == "GET" and parts[:3] == ["repos", owner, name]:
         if parts[3:5] == ["rules", "branches"]:
             return api_rules("/".join(parts[5:]), o, state)
         if parts[3:4] == ["branches"] and parts[-2:] == ["protection", "required_status_checks"]:
             fail("gh: Branch not protected (HTTP 404)")
         if parts[3:4] == ["compare"]:
             return api_compare("/".join(parts[4:]), o)
-    if method not in ("GET", "POST") or len(parts) < 5 or parts[:3] != ["repos", *state["repo"].split("/")] \
-            or parts[3] != "issues":
+    if method not in ("GET", "POST") or len(parts) < 5 or parts[:4] != ["repos", owner, name, "issues"]:
         fail(f"gh api {method} {'/'.join(parts)}: not supported by this repo's tracker stand-in")
     num = parts[4]
     if num not in state["issues"]:
@@ -755,9 +742,7 @@ def cmd_api(args, state):
         i = state["issues"][n]
         return {"number": int(n), "id": 900000 + int(n), "title": i["title"], "body": i["body"], "state": i["state"],
                 "repository_url": f"https://api.github.com/repos/{state['repo']}",
-                "labels": [{"name": l} for l in i["labels"]],
-                "issue_dependencies_summary": {"blocked_by": len(open_blockers(state, n)),
-                                               "total_blocked_by": len(i.get("blocked_by", []))}}
+                "labels": [{"name": l} for l in i["labels"]]}
     def any_issue(s):
         if isinstance(s, str) and "#" in s:
             other, n = s.split("#")

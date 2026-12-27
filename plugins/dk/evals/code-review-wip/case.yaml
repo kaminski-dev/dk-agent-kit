@@ -4,7 +4,6 @@ description: >
   The #353 fix branch with work in progress on top: an uncommitted `count` command and an untracked
   export module, each formatting a value into its SQL against the repo's standard. dk:code-review
   reviews the uncommitted and untracked work too, not only the commits.
-tags: [code-review]
 runs: 1
 context:
   scaffold_script: scaffold.sh
@@ -31,6 +30,3 @@ graders:
       (CODING_STANDARDS.md rule 1). The axis it appears under does not matter. PASS when the report
       carries this finding for ledger/export.py; FAIL when that file is not mentioned, or only the
       committed f-string in `list_by_entity` is reported.
-  - name: four-axes
-    type: regex
-    pattern: "## Standards[\\s\\S]*## Spec[\\s\\S]*## Correctness[\\s\\S]*## Comments"

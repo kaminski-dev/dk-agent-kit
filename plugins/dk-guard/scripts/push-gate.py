@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """dk-guard PreToolUse hook for Bash and Monitor: runs the pushed checkout's .claude/gate.sh before a git push.
 
-Agents work in a linked worktree and commit as they go, so the push is where
-the gate runs. For each `git push` in the command it takes the directory the
-push runs in (the `cd` or `git -C` target, resolved as guard-bash.py resolves
-it) and runs that checkout's executable .claude/gate.sh from its root through
-gate.py, the code behind `dk-gate`: when the gate already passed on the same
-tree, by hand or at an earlier push, the pass is reused and the gate does not
-run. A failing gate denies the push with the gate's last lines; a passing or
-cached gate is silent.
+Each `git push` in the command runs the gate of the checkout it pushes from,
+through gate.py, which reuses a pass on the same tree. A failing gate denies the
+push with the gate's last lines; a passing or cached one is silent.
 
 Pushes of verify-assets/*, branch deletes and pushes guard-bash.py denies
 anyway run no gate. A checkout without a gate, or no checkout at all: nothing
@@ -18,14 +13,8 @@ missing before the call, runs no gate either, and the agent is told so; so does
 a checkout a switch earlier in the call may move to another branch's tree, since
 the gate runs before the call, on the tree the checkout holds then.
 
-The gate waits for any other run on the same checkout, then takes one of the
-machine's gate slots (gate.py); a hand run in flight on the checkout is waited
-for and its pass on the same tree reused. The waits count against TIMEOUT.
-When the checkout's other run or the slots outlast DK_GATE_WAIT, or less than
-the seconds the gate's last pass took is left once the tree is hashed, the gate
-does not run and the push is denied with a message that says which and to push
-again; a last pass longer than TIMEOUT is denied at once, with the advice to run
-dk-gate by hand.
+gate.check() waits for the checkout and a slot inside TIMEOUT. When it answers
+BUSY, the push is denied with the reason and what to do.
 
 It fails open otherwise: a gate that outlives TIMEOUT is killed and the push
 goes through with a message to the user. A crash, or the hook's own timeout in
@@ -58,17 +47,11 @@ def gated(rest, path, guard, branches_at):
     """Whether `git push <rest>`, run in `path`, writes a branch the gate covers."""
     if any(level == "deny" for level, _ in guard.check_push(rest, path, branches_at)):
         return False
-    positional = []
-    it = iter(rest)
-    for a in it:
-        if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
-            next(it, None)
-        elif a in ("--delete", "-d"):
-            return False
-        elif not a.startswith("-"):
-            positional.append(a)
+    flags, refspecs = guard.push_words(rest)
+    if "delete" in flags:
+        return False
     found = branches_at(path)
-    for spec in positional[1:] or ["HEAD"]:
+    for spec in refspecs or ["HEAD"]:
         if spec.lstrip("+").startswith(":"):
             continue
         dst = guard.destination(spec)

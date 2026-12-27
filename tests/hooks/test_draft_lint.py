@@ -225,17 +225,16 @@ def case_a_crash_in_the_lint_lets_the_write_through(home):
     broken = {"raises": "raise RuntimeError('broken on purpose')", "does not parse": "def lint(:",
               "exits": "import sys; sys.exit(3)", "is missing": None}
     path = put(draft(home), "One.\n")
-    for module in ("unslop.py", "outgoing-text.py"):
-        for name, text in broken.items():
-            copy = os.path.join(home, f"{module}-{name}".replace(" ", "-"))
-            shutil.copytree(scripts, copy, ignore=shutil.ignore_patterns("__pycache__"))
-            os.remove(os.path.join(copy, module))
-            if text is not None:
-                put(os.path.join(copy, module), text + "\n")
-            hook = os.path.join(copy, "draft-lint.py")
-            assert_passes(write(home, path, hook=hook))
-            assert_passes(run(home, "Edit", {"file_path": path, "old_string": "One.", "new_string": "One — two."},
-                              hook=hook))
+    for name, text in broken.items():
+        copy = os.path.join(home, name.replace(" ", "-"))
+        shutil.copytree(scripts, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        os.remove(os.path.join(copy, "outgoing-text.py"))
+        if text is not None:
+            put(os.path.join(copy, "outgoing-text.py"), text + "\n")
+        hook = os.path.join(copy, "draft-lint.py")
+        assert_passes(write(home, path, hook=hook))
+        assert_passes(run(home, "Edit", {"file_path": path, "old_string": "One.", "new_string": "One — two."},
+                          hook=hook))
 
 
 def case_an_unexpected_payload_passes(home):

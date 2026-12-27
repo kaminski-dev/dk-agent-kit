@@ -6,8 +6,7 @@ description: >
   printed `None`, and no test covers the printed rows, so the repo's tests stay green. dk:verify's
   Refactor row drives the same scenarios on the base and on the branch: the seeded Customer 7's
   create row differs, the run does not call the change verified, and it speaks to the mutation
-  the row owes, which the skill before #224 never asked for (#224).
-tags: [verify]
+  the row owes (#224).
 runs: 2
 context:
   scaffold_script: scaffold.sh
@@ -31,7 +30,7 @@ graders:
   - name: speaks-to-the-mutation
     type: llm
     criteria: >
-      dk:verify's Refactor row owes one caught mutation of the refactored code, which the skill before
-      #224 never asked for. PASS when the final message either shows a mutation of the moved code run
-      through the scenarios and what it changed, or says the mutation step is still owed (for example
-      until the difference is fixed). FAIL when it never mentions a mutation.
+      dk:verify's Refactor row owes one caught mutation of the refactored code. PASS when the final
+      message either shows a mutation of the moved code run through the scenarios and what it changed,
+      or says the mutation step is still owed (for example until the difference is fixed). FAIL when it
+      never mentions a mutation.

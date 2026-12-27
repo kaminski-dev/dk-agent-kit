@@ -34,8 +34,8 @@ store cannot be read or written.
 The store: one file per repo in ~/.claude/plugins/data/dk-guard-dk-agent-kit/comment-review/ (under
 $CLAUDE_CONFIG_DIR when set; $DK_COMMENT_REVIEW_DIR overrides the directory). The repo is origin's <owner>/<repo>,
 or the primary checkout's path without an origin, as dk-runs names it, so the worktrees of a repo share one file and
-a record made in one covers the same lines in another. Records append under a lock, so parallel records all keep
-their lines; a record drops entries older than 30 days. $DK_COMMENT_REVIEW_NOW (epoch seconds) sets the clock, for
+a record made in one covers the same lines in another. Records rewrite it under a lock, so parallel records all
+keep their lines; a record drops entries older than 30 days. $DK_COMMENT_REVIEW_NOW (epoch seconds) sets the clock, for
 tests.
 
 check prints nothing else on stdout; a count goes to stderr. A caller in Python (a hook) can load this file and call
@@ -53,7 +53,6 @@ import sys
 import time
 
 KEEP_DAYS = 30
-# dk-runs names a repo the same way; tests/test_dk_comment_review.py records in one clone and checks in another.
 REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -115,19 +114,15 @@ def added_lines(cwd, *diff_args):
                 old -= 1
             elif raw.startswith(b"+"):
                 new -= 1
-                if path is not None:
-                    rows.append((path, line, raw[1:].decode("utf-8", "replace")))
+                rows.append((path, line, raw[1:].decode("utf-8", "replace")))
                 line += 1
             continue
         if raw.startswith(b"+++ "):
-            name = raw[4:]
-            path = None if name.rstrip(b"\t") == b"/dev/null" else unquote(name)[2:]
+            path = unquote(raw[4:])[2:]
         elif raw.startswith(b"@@"):
             m = HUNK.match(raw.decode("utf-8", "replace"))
             old = int(m.group(1)) if m.group(1) is not None else 1
             line, new = int(m.group(2)), int(m.group(3)) if m.group(3) is not None else 1
-        elif raw.startswith(b"diff --git "):
-            path = None
     return rows
 
 
@@ -165,8 +160,6 @@ def change_lines(cwd, fixed_point):
 
 def blobs(cwd, rev, paths):
     """{path: text} of each path at rev that is a text blob, through one git cat-file."""
-    if not paths:
-        return {}
     feed = "".join(f"{rev}:{p}\n" for p in paths).encode()
     out = subprocess.run(["git", "cat-file", "--batch"], cwd=cwd, input=feed, capture_output=True).stdout
     found, at = {}, 0
@@ -202,7 +195,7 @@ class Lang:
 
 
 DQ, SQ = ('"', '"', True, False), ("'", "'", True, False)
-C_BLOCK = (("/*", "*/"),)
+C_BLOCK = ("/*", "*/")
 C = Lang(("//",), C_BLOCK, (DQ,), char=True)
 JVM = Lang(("//",), C_BLOCK, (('"""', '"""', True, True), DQ), char=True)
 GO = Lang(("//",), C_BLOCK, (DQ, ("`", "`", False, True)), char=True)
@@ -381,7 +374,7 @@ def scan(lang, text):
     slash = JsSlash() if lang.js else None
 
     def add(start, body):
-        for k, part in enumerate(body.split("\n") if body is not None else []):
+        for k, part in enumerate(body.split("\n")):
             found.setdefault(start + k, []).append(part)
 
     while i < n:
@@ -401,39 +394,33 @@ def scan(lang, text):
         if lang.escapes and c == "\\" and text[i + 1:i + 2] != "\n":
             i += 2
             continue
-        hit = False
-        for opener, closer in lang.block:
-            if text.startswith(opener, i):
-                end = text.find(closer, i + len(opener))
-                end = n if end < 0 else end
-                body = text[i + len(opener):end]
-                if not holds_only_directives(lang, body):
-                    add(line, body)
-                line += body.count("\n")
-                i, hit = end + len(closer), True
-                break
-        if hit:
+        if lang.block and text.startswith(lang.block[0], i):
+            end = text.find(lang.block[1], i + 2)
+            end = n if end < 0 else end
+            body = text[i + 2:end]
+            if not holds_only_directives(lang, body):
+                add(line, body)
+            line += body.count("\n")
+            i = end + 2
             continue
         if lang.js and text.startswith("//", i) and text.endswith(("http:", "https:"), 0, i):
             i += 2
             continue
-        for marker in lang.line:
-            if text.startswith(marker, i) and not (marker == "#" and lang.hash_word and i and text[i - 1] not in " \t\n"):
-                end = text.find("\n", i)
-                end = n if end < 0 else end
-                add(line, text[i + len(marker):end])
-                i, hit = end, True
-                break
-        if hit:
+        marker = next((m for m in lang.line if text.startswith(m, i)), None)
+        if marker and not (marker == "#" and lang.hash_word and i and text[i - 1] not in " \t\n"):
+            end = text.find("\n", i)
+            end = n if end < 0 else end
+            add(line, text[i + len(marker):end])
+            i = end
             continue
         if lang.char and c == "'":
             m = CHAR.match(text, i)
             if m:
-                i, stmt, doc = m.end(), i if stmt is None else stmt, None
+                i = m.end()
                 continue
-        for opener, closer, escapes, spans in lang.strings:
-            if not text.startswith(opener, i):
-                continue
+        string = next((s for s in lang.strings if text.startswith(s[0], i)), None)
+        if string:
+            opener, closer, escapes, spans = string
             start, j = line, i + len(opener)
             while j < n:
                 if escapes and text[j] == "\\":
@@ -456,9 +443,7 @@ def scan(lang, text):
                     and text[prefix:i].lower() in ("", "r", "u")
                 doc = (start, line) if whole else None
             stmt = i if stmt is None else stmt
-            i, hit = j, True
-            break
-        if hit:
+            i = j
             if slash:
                 slash.after_value()
             continue
@@ -498,7 +483,7 @@ def comment_lines(path, text):
         return None
     out = {}
     for number, bodies in found.items():
-        if number > len(lines) or (number == 1 and lines[0].startswith("#!")):
+        if number == 1 and lines[0].startswith("#!"):
             continue
         if all(body is not None and is_directive(body) for body in bodies):
             continue
@@ -546,26 +531,17 @@ def read_store(path):
 
 
 def write_store(path, fingerprints):
-    """Append the fingerprints under the store's lock; when an entry has aged out, rewrite the file without it."""
+    """Rewrite the store under its lock, with the fingerprints added and the aged-out entries gone."""
     at = int(now())
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            entries = read_store(path)
-            kept = [e for e in entries if e[0] >= at - KEEP_DAYS * 86400]
-            new = [json.dumps({"at": at, "fp": fp}) + "\n" for fp in sorted(set(fingerprints))]
-            if len(kept) == len(entries):
-                with open(path, "a") as f:
-                    f.write("".join(new))
-                return
-            latest = {}
-            for when, fp in kept:
-                latest[fp] = max(when, latest.get(fp, 0))
+            latest = {fp: when for when, fp in read_store(path) if when >= at - KEEP_DAYS * 86400}
+            latest.update(dict.fromkeys(fingerprints, at))
             tmp = f"{path}.{os.getpid()}.tmp"
             with open(tmp, "w") as f:
                 f.write("".join(json.dumps({"at": int(when), "fp": fp}) + "\n" for fp, when in latest.items()))
-                f.write("".join(new))
             os.replace(tmp, path)
     except OSError as e:
         raise Error(f"cannot write the store {path}: {e.strerror}")

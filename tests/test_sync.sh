@@ -17,7 +17,6 @@ git config --global user.email t@t
 git config --global init.defaultBranch main
 git config --global url."$tmp/remotes/".insteadOf "https://github.com/"
 cp "$root/upstream/sync.sh" "$tmp/kit/upstream/sync.sh"
-sync="$tmp/kit/upstream/sync.sh"
 
 # commit <repo> <message> <path>...: writes the message into each path and commits.
 commit() {
@@ -28,21 +27,18 @@ commit() {
   git -C "$repo" commit -q -m "$msg"
   git -C "$repo" rev-parse --short HEAD
 }
-
-# Four sources, each with an adapted file, an unrelated file and later commits.
-mp_base=$(commit acme/skills "mp base" skills/eng/review/SKILL.md skills/eng/other/SKILL.md)
-commit acme/skills "mp: review tweak" skills/eng/review/SKILL.md >/dev/null
-commit acme/skills "mp: unrelated" skills/eng/other/SKILL.md >/dev/null
-ps_base=$(commit acme/plugins "ps base" pstack/skills/blast/SKILL.md pstack/agents/sicko.md cursor/x.md)
-commit acme/plugins "ps: sicko tweak" pstack/agents/sicko.md >/dev/null
-hl_base=$(commit hl/hl "hl base" .claude/agents/locator.md .claude/agents/thoughts.md)
-commit hl/hl "hl: locator tweak" .claude/agents/locator.md >/dev/null
-commit hl/hl "hl: thoughts tweak" .claude/agents/thoughts.md >/dev/null
+# acme/skills is recorded twice, at two commits. quiet/q changed no adapted file.
+# frozen/f dropped its adapted file from the default branch and kept it on legacy.
+old=$(commit acme/skills "acme base" review/SKILL.md agents/locator.md other.md)
+new=$(commit acme/skills "acme: review tweak" review/SKILL.md)
+commit acme/skills "acme: unrelated" other.md >/dev/null
+head=$(commit acme/skills "acme: locator tweak" agents/locator.md)
 quiet_base=$(commit quiet/q "quiet base" kept.md busy.md)
-commit quiet/q "quiet: busy tweak" busy.md >/dev/null
-# A source that dropped its adapted file from the default branch and kept it on legacy.
+quiet_head=$(commit quiet/q "quiet: busy tweak" busy.md)
 fr_base=$(commit frozen/f "frozen base" dropped.md)
-git -C "$tmp/remotes/frozen/f" branch legacy
+git -C "$tmp/remotes/frozen/f" checkout -q -b legacy
+fr_head=$(commit frozen/f "frozen: legacy tweak" dropped.md)
+git -C "$tmp/remotes/frozen/f" checkout -q main
 git -C "$tmp/remotes/frozen/f" rm -q dropped.md
 commit frozen/f "frozen: rewrite" rewrite.ts >/dev/null
 
@@ -51,25 +47,19 @@ cat >"$tmp/kit/upstream/UPSTREAM.md" <<EOF
 
 Preamble that mentions acme/skills @ 0000000 in passing.
 
-## acme/skills (MIT) @ $mp_base
-
-| dk skill | Upstream path | Changes |
-|---|---|---|
-| review | skills/eng/review | as-is |
-
-## acme/plugins pstack (MIT) @ $ps_base
+## acme/skills (MIT) @ $old
 
 | dk file | Upstream path | Changes |
 |---|---|---|
-| skills/blast | pstack/skills/blast | trimmed |
-| agents/sicko | pstack/agents/sicko.md | trimmed |
+| review | review | as-is |
+| agents/locator | agents/locator.md | trimmed |
+| typo | \`agents/locator.md\`, misspelt.md | as-is |
 
-## hl/hl (Apache-2.0) @ $hl_base
+## frozen/f (MIT) @ $fr_base..legacy
 
 | dk file | Upstream path | Changes |
 |---|---|---|
-| agents/locator | .claude/agents/locator.md | trimmed |
-| typo | \`.claude/agents/locator.md\`, misspelt.md | as-is |
+| dropped | dropped.md | as-is |
 
 ## quiet/q (MIT) @ $quiet_base
 
@@ -77,100 +67,65 @@ Preamble that mentions acme/skills @ 0000000 in passing.
 |---|---|---|
 | kept | kept.md | as-is |
 
-## frozen/f (MIT) @ $fr_base..legacy
+## acme/skills later (MIT) @ $new
 
 | dk file | Upstream path | Changes |
 |---|---|---|
-| dropped | dropped.md | as-is |
+| both | review, agents/locator.md | trimmed |
 EOF
 
-out=$("$sync" 2>&1) || fail "sync.sh exited non-zero: $out"
+# sync [<clones-dir>]: runs sync.sh and keeps its output in $out.
+sync() { out=$("$tmp/kit/upstream/sync.sh" "$@" 2>&1) || fail "sync.sh $* exited non-zero: $out"; }
 expect() { grep -qF -- "$1" <<<"$out" || fail "missing \"$1\" in output:
 $out"; }
 refuse() { ! grep -qF -- "$1" <<<"$out" || fail "unexpected \"$1\" in output:
 $out"; }
+count() { [[ $(grep -cF -- "$2" <<<"$out") == "$1" ]] || fail "\"$2\" is not on exactly $1 lines:
+$out"; }
 
-# Every source is compared against its own recorded commit.
-expect "acme/skills $mp_base.."
-expect "acme/plugins $ps_base.."
-expect "hl/hl $hl_base.."
-# Changed adapted files are listed with the commits that touched them.
-expect "=== skills/eng/review"
-expect "mp: review tweak"
-expect "=== pstack/agents/sicko.md"
-expect "ps: sicko tweak"
-expect "=== .claude/agents/locator.md"
-expect "hl: locator tweak"
-# A path recorded on two rows is reported once.
-[[ $(grep -c "=== .claude/agents/locator.md" <<<"$out") == 1 ]] || fail "locator.md reported more than once:
-$out"
-# Files the kit did not adapt stay out, even when they changed.
-refuse "mp: unrelated"
-refuse "hl: thoughts tweak"
-refuse "=== pstack/skills/blast"
-
-# A source whose adapted files did not change says so in one line.
-[[ $(grep -c "quiet/q" <<<"$out") == 1 ]] || fail "quiet/q should get exactly one line:
-$out"
-expect "quiet/q $quiet_base.."
-grep "quiet/q" <<<"$out" | grep -qF "no changes" || fail "quiet/q line should say no changes:
-$out"
-# A section whose heading names a branch is compared against that branch, so a
-# file the default branch dropped is no change while the branch keeps it.
-expect "frozen/f $fr_base..$fr_base: no changes to adapted files"
-refuse "=== dropped.md"
-# A recorded path that does not exist at the recorded commit is named, not
-# silently counted as unchanged.
-expect "misspelt.md: not found at $hl_base"
-# The temp clones are gone when the run ends, so the full-diff hint asks for a
-# rerun that keeps them instead of naming a directory that no longer exists.
+sync
+# Each section is compared against its own commit, and lists the adapted files that
+# changed with their commits since then and the diffstat. A path on two rows counts once.
+expect "acme/skills $old..$head"
+expect "acme/skills $new..$head"
+count 1 "=== review"
+count 1 "acme: review tweak"
+expect " review/SKILL.md | 1 +"
+count 2 "=== agents/locator.md"
+refuse "acme base"
+refuse "acme: unrelated"
+# A path missing at the recorded commit is named, not counted as unchanged.
+expect "misspelt.md: not found at $old"
+count 1 "not found at"
+# A source whose adapted files did not change gets one line.
+expect "quiet/q $quiet_base..$quiet_head: no changes to adapted files"
+count 1 "quiet"
+# A heading that names a branch is compared against that branch, not the default one.
+expect "frozen/f $fr_base..$fr_head"
+expect "frozen: legacy tweak"
+refuse "frozen: rewrite"
+# The temp clones are gone when the run ends, so the hint asks for a rerun that keeps them.
 expect "rerun as upstream/sync.sh <clones-dir>"
 expect "git -C <clones-dir>/<owner>/<repo> diff <recorded>..<head> -- <path>"
 
-# A reused clone that lacks origin/HEAD still gets compared, and the run goes
-# on to the next source. Git before 2.48 never recreates the ref on fetch;
-# followRemoteHEAD=never gives the same behaviour on newer git.
+# Fresh and reused clones give the same answers after three upstream changes:
+# - a clone lacks origin/HEAD. Git before 2.48 never recreates it on fetch, and
+#   followRemoteHEAD=never gives the same behaviour on newer git.
+# - the default branch moved. Fetch keeps origin/HEAD on the old one.
+# - a named branch was deleted. It is named, and the run goes on to the next source.
 clones="$tmp/clones"
-"$sync" "$clones" >/dev/null 2>&1 || fail "sync.sh with a fresh clones dir exited non-zero"
+sync "$clones"
 git -C "$clones/acme/skills" symbolic-ref --delete refs/remotes/origin/HEAD
 git -C "$clones/acme/skills" config remote.origin.followRemoteHEAD never
-out=$("$sync" "$clones" 2>&1) || fail "sync.sh with a reused clone lacking origin/HEAD exited non-zero: $out"
-expect "acme/skills $mp_base.."
-expect "mp: review tweak"
-expect "quiet/q $quiet_base.."
-
-# A reused clone follows an upstream whose default branch moved: fetch keeps
-# an existing origin/HEAD pointing at the old branch.
 git -C "$tmp/remotes/quiet/q" checkout -q -b trunk
 commit quiet/q "quiet: kept on trunk" kept.md >/dev/null
-out=$("$sync" "$clones" 2>&1) || fail "sync.sh after a default-branch move exited non-zero: $out"
-expect "=== kept.md"
-expect "quiet: kept on trunk"
-# A named branch that moved upstream is reported like any other change.
-git -C "$tmp/remotes/frozen/f" checkout -q legacy
-fr_moved=$(commit frozen/f "frozen: legacy tweak" dropped.md)
-git -C "$tmp/remotes/frozen/f" checkout -q main
-out=$("$sync" "$clones" 2>&1) || fail "sync.sh after a named branch moved exited non-zero: $out"
-expect "frozen/f $fr_base..$fr_moved"
-expect "=== dropped.md"
-expect "frozen: legacy tweak"
-refuse "frozen: rewrite"
-# A named branch deleted upstream is named and the run goes on to the next
-# source, from a fresh clone and from a reused one that still holds the branch.
 git -C "$tmp/remotes/frozen/f" branch -q -D legacy
-cat >>"$tmp/kit/upstream/UPSTREAM.md" <<EOF
-
-## hl/hl after-frozen (Apache-2.0) @ $hl_base
-
-| dk file | Upstream path | Changes |
-|---|---|---|
-| agents/locator | .claude/agents/locator.md | trimmed |
-EOF
 for dir in "" "$clones"; do
-  out=$("$sync" "$dir" 2>&1) || fail "sync.sh after a named branch was deleted exited non-zero: $out"
+  sync "$dir"
+  expect "acme/skills $old..$head"
   expect "frozen/f $fr_base..legacy: branch not found upstream"
-  [[ $(grep -c "^hl/hl " <<<"$out") == 2 ]] || fail "the source after the missing branch was not compared:
-$out"
+  expect "quiet: kept on trunk"
+  expect "acme/skills $new..$head"
 done
 # With a clones dir the hint names it, ready to run.
 expect "git -C $clones/<owner>/<repo> diff <recorded>..<head> -- <path>"

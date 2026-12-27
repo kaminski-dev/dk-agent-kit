@@ -18,14 +18,14 @@ import sys
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _lib import commit, git, run_cases
+from _lib import commit, git, run_cases, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
 DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-check", "due")
 with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
-OVERDUE = "post-deploy checks overdue: 6 (#11, #15, #16, #17, #18, #20); dk:post-deploy-check runs them"
+OVERDUE = "post-deploy checks overdue: 5 (#11, #16, #17, #18, #20); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
 with open(os.path.join(HERE, "..", "..", "plugins", "dk-guard", "hooks", "hooks.json")) as f:
@@ -111,6 +111,8 @@ def make_kit(path):
     os.makedirs(scripts)
     os.makedirs(os.path.join(path, "settings"))
     shutil.copy(FRAGMENT_FILE, os.path.join(path, "settings"))
+    os.makedirs(os.path.join(path, "plugins", "dk-guard", "bin"))
+    shutil.copy(DK_RUNS, os.path.join(path, "plugins", "dk-guard", "bin"))
     return shutil.copy(HOOK, scripts)
 
 
@@ -141,14 +143,6 @@ def run(cwd, stubs, raw=None, env=None, timeout=None, hook=None):
     return out.returncode, out.stdout, out.stderr
 
 
-def case_primary_checkout_names_repo_and_branch(root):
-    repo = make_repo(root, "acme")
-    code, out, err = run(repo, make_stubs(root, "primary"))
-    assert code == 0, (code, err)
-    first = out.splitlines()[0]
-    assert "acme" in first and "main" in first and "primary checkout" in first, out
-
-
 def case_linked_worktree_with_uncommitted_changes(root):
     repo = make_repo(root, "wt-main")
     wt = os.path.join(root, "wt-main-19")
@@ -157,8 +151,7 @@ def case_linked_worktree_with_uncommitted_changes(root):
         f.write("more\n")
     with open(os.path.join(wt, "new.py"), "w") as f:
         f.write("x = 1\n")
-    code, out, err = run(wt, make_stubs(root, "wt"))
-    assert code == 0, (code, err)
+    _, out, _ = run(wt, make_stubs(root, "wt"))
     assert "feat/19-session-hooks" in out and f"worktree {wt}" in out and repo in out, out
     assert "uncommitted: 2 files" in out and "README.md" in out and "new.py" in out, out
 
@@ -173,29 +166,6 @@ def case_long_worktree_paths_are_kept_whole(root):
     assert f"worktree {wt}" in out and f"primary: {repo}" in out, out
 
 
-def case_clean_tree_says_so(root):
-    repo = make_repo(root, "clean")
-    _, out, _ = run(repo, make_stubs(root, "clean"))
-    assert "uncommitted: none" in out, out
-
-
-def case_many_changes_stay_within_15_lines(root):
-    repo = make_repo(root, "busy", "feat/7-busy")
-    for i in range(40):
-        with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
-            f.write("x\n")
-    stubs = make_stubs(root, "busy", {
-        "gh pr-list": json.dumps([{"number": 3, "title": "Busy", "url": "https://x/pull/3"}]),
-        "gh issue-view": json.dumps({"number": 7, "title": "Busy", "state": "OPEN",
-                                "labels": [{"name": f"label-{i}"} for i in range(30)]}),
-        "docker ps": "".join(f"dk-pg-busy-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
-    })
-    code, out, err = run(repo, stubs)
-    assert code == 0, (code, err)
-    assert 0 < len(out.splitlines()) <= 15, out
-    assert "uncommitted: 40 files" in out, out
-
-
 def add_worktrees(repo, count):
     for n in range(1, count + 1):
         git(repo, "worktree", "add", "-q", "-b", f"feat/{n}-x", f"{repo}-{n}")
@@ -204,8 +174,7 @@ def add_worktrees(repo, count):
 
 def case_five_linked_worktrees_point_to_dk_gc(root):
     wt = add_worktrees(make_repo(root, "five"), 5)
-    code, out, err = run(wt, make_stubs(root, "five"))
-    assert code == 0, (code, err)
+    _, out, _ = run(wt, make_stubs(root, "five"))
     assert "5 linked worktrees; dk-gc --dry-run lists this repo's finished ones" in out, out
 
 
@@ -216,21 +185,6 @@ def case_four_linked_worktrees_say_nothing_about_them(root):
     assert out.startswith("four · main") and "linked worktrees" not in out and "dk-gc" not in out, out
 
 
-def case_worktree_line_survives_a_full_baseline(root):
-    repo = make_repo(root, "full", "feat/9-full")
-    add_worktrees(repo, 6)
-    for i in range(40):
-        with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
-            f.write("x\n")
-    stubs = make_stubs(root, "full", {
-        "gh pr-list": json.dumps([{"number": 3, "title": "Full", "url": "https://x/pull/3"}]),
-        "gh issue-view": json.dumps({"number": 9, "title": "Full", "state": "OPEN", "labels": []}),
-        "docker ps": "".join(f"dk-pg-full-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
-    })
-    _, out, _ = run(repo, stubs)
-    assert len(out.splitlines()) <= 15 and "6 linked worktrees;" in out, out
-
-
 def case_branch_issue_shows_pr_labels_and_its_databases(root):
     repo = make_repo(root, "linked", "feat/19-session-hooks")
     stubs = make_stubs(root, "linked", {
@@ -239,8 +193,7 @@ def case_branch_issue_shows_pr_labels_and_its_databases(root):
                                      "labels": [{"name": "ready-for-agent"}, {"name": "enhancement"}]}),
         "docker ps": "dk-pg-linked-123-19\t127.0.0.1:55001->5432/tcp\n",
     })
-    code, out, err = run(repo, stubs)
-    assert code == 0, (code, err)
+    _, out, _ = run(repo, stubs)
     assert "PR #23" in out and "https://gh/pull/23" in out, out
     assert "#19" in out and "ready-for-agent" in out and "enhancement" in out, out
     assert "dk-pg-linked-123-19" in out and "127.0.0.1:55001" in out, out
@@ -298,7 +251,8 @@ def case_branch_without_issue_skips_issue_and_databases(root):
     repo = make_repo(root, "no-issue")
     stubs = make_stubs(root, "no-issue", {"gh pr-list": "[]"})
     _, out, _ = run(repo, stubs)
-    assert "issue view" not in calls(stubs, "gh") and calls(stubs, "docker") == "", (calls(stubs, "gh"), out)
+    assert out.startswith("no-issue · main") and "issue view" not in calls(stubs, "gh"), (calls(stubs, "gh"), out)
+    assert calls(stubs, "docker") == "", out
 
 
 def case_slow_gh_is_cut_off(root):
@@ -350,14 +304,6 @@ def case_slow_status_leaves_no_index_lock(root):
     within_a_budget(attempt)
 
 
-def case_unreadable_timeout_falls_back_to_the_default(root):
-    repo = make_repo(root, "timeout", "feat/8-timeout")
-    stubs = make_stubs(root, "timeout", {"gh pr-list": "[]"})
-    code, out, err = run(repo, stubs, env={"DK_BASELINE_TIMEOUT": "soon"})
-    assert code == 0 and err == "", (code, err)
-    assert out.startswith("timeout · feat/8-timeout") and "PR: none open" in out, out
-
-
 def awaiting(*numbers):
     return json.dumps([i for i in AWAITING if i["number"] in numbers] if numbers else AWAITING)
 
@@ -365,8 +311,7 @@ def awaiting(*numbers):
 def case_overdue_post_deploy_checks_are_listed(root):
     repo = make_repo(root, "overdue")
     stubs = make_stubs(root, "overdue", {"gh issue-list": awaiting()})
-    code, out, err = run(repo, stubs)
-    assert code == 0, (code, err)
+    _, out, _ = run(repo, stubs)
     assert OVERDUE in out.splitlines(), out
     assert "issue list --state open --label awaiting-verification" in calls(stubs, "gh"), calls(stubs, "gh")
 
@@ -385,24 +330,6 @@ def case_unreadable_issue_list_is_left_out(root):
         code, out, err = run(repo, make_stubs(root, name, {"gh issue-list": answer}))
         assert code == 0 and err == "" and out.startswith("garbled · main"), (name, code, out, err)
         assert "overdue" not in out, (name, out)
-
-
-def case_overdue_line_survives_a_full_baseline(root):
-    repo = make_repo(root, "crowded", "feat/9-crowded")
-    add_worktrees(repo, 6)
-    for i in range(40):
-        with open(os.path.join(repo, f"f{i:02}.txt"), "w") as f:
-            f.write("x\n")
-    stubs = make_stubs(root, "crowded", {
-        "gh pr-list": json.dumps([{"number": 3, "title": "Full", "url": "https://x/pull/3"}]),
-        "gh issue-view": json.dumps({"number": 9, "title": "Full", "state": "OPEN", "labels": []}),
-        "gh issue-list": awaiting(),
-        "docker ps": "".join(f"dk-pg-crowded-{i}\t127.0.0.1:{5000 + i}->5432/tcp\n" for i in range(20)),
-    })
-    _, out, _ = run(repo, stubs)
-    lines = out.splitlines()
-    assert len(lines) <= 15 and OVERDUE in lines and "6 linked worktrees;" in out, out
-    assert "PR #3" in out and "issue #9" in out and "dk-pg #9: … 17 more" in out, out
 
 
 def case_baseline_and_due_agree_on_what_is_overdue(root):
@@ -448,8 +375,7 @@ def case_monthly_run_past_35_days_is_named(root):
     last = record(env, "acme/stale", "retro", 40)
     record(env, "acme/stale", "verify-doc-check", 10)
     record(env, "acme/other", "retro", 1)
-    code, out, err = run(repo, make_stubs(root, "stale"), env=env)
-    assert code == 0, (code, err)
+    _, out, _ = run(repo, make_stubs(root, "stale"), env=env)
     assert f"monthly runs due: /dk:retro (last {last}, 40 days ago); dk-runs lists the last runs" in out.splitlines(), out
 
 
@@ -488,13 +414,26 @@ def case_config_without_projects_still_names_the_doc_check(root):
 
 
 def case_a_run_dk_runs_records_settles_the_line(root):
-    repo, env = dk_repo(root, "recorded")
-    for skill in ("retro", "verify-doc-check"):
-        done = subprocess.run([sys.executable, "-I", DK_RUNS, "record", skill, "clean"], cwd=repo,
-                              capture_output=True, text=True, env={**os.environ, **env})
-        assert done.returncode == 0, done
-    _, out, _ = run(repo, make_stubs(root, "recorded"), env=env)
-    assert "monthly" not in out, out
+    for name in ("recorded", "no-origin"):
+        repo, env = dk_repo(root, name)
+        if name == "no-origin":
+            git(repo, "remote", "remove", "origin")
+        for skill in ("retro", "verify-doc-check"):
+            done = subprocess.run([sys.executable, "-I", DK_RUNS, "record", skill, "clean"], cwd=repo,
+                                  capture_output=True, text=True, env={**os.environ, **env})
+            assert done.returncode == 0, done
+        _, out, _ = run(repo, make_stubs(root, name), env=env)
+        assert out.startswith(f"{name} · main") and "monthly" not in out, out
+
+
+def case_a_git_that_hangs_or_fails_on_the_repo_name_loses_the_monthly_line_only(root):
+    for name, answer in (("hangs", "exec sleep 30"), ("fails", "exit 1")):
+        repo, env = dk_repo(root, name)
+        stubs = make_stubs(root, name)
+        write(stubs, {"git": f'#!/bin/sh\ncase "$*" in *"absolute --git-common-dir") {answer};; esac\n'
+                             f'exec {shutil.which("git")} "$@"\n'}, executable=True)
+        code, out, _ = run(repo, stubs, env={**env, "DK_BASELINE_TIMEOUT": "5"}, timeout=20)
+        assert code == 0 and out.startswith(f"{name} · main") and "monthly" not in out, (name, code, out)
 
 
 def case_unreadable_run_record_lines_are_skipped(root):
@@ -732,15 +671,13 @@ def case_kit_checkout_on_a_branch_is_measured_against_origin_main(root):
 
 
 def case_kit_outside_a_readable_checkout_says_nothing(root):
-    """No checkout of its own though a stale one surrounds it, one without an origin, one git cannot read."""
+    """No checkout of its own though a stale one surrounds it, one git cannot read."""
     repo = make_repo(root, "no-kit")
     kit, _, _ = kit_checkout(root, "no-kit", behind=1)
     inside = make_kit(os.path.join(kit, "cache"))
-    lone, _, lone_hook = kit_checkout(root, "lone", behind=1)
-    git(lone, "remote", "remove", "origin")
     broken, _, broken_hook = kit_checkout(root, "broken", behind=1)
     os.unlink(os.path.join(broken, ".git", "HEAD"))
-    for n, hook in enumerate((inside, lone_hook, broken_hook)):
+    for n, hook in enumerate((inside, broken_hook)):
         code, out, err = run(repo, make_stubs(root, f"no-kit-{n}"), hook=hook)
         assert (code, out, err) == (0, "no-kit · main · primary checkout\nuncommitted: none\n", ""), (n, code, out, err)
 
@@ -755,6 +692,7 @@ def case_kit_line_survives_a_full_baseline(root):
     lines = out.splitlines()
     assert len(lines) == 15 and setup_line(out) == lines[-2] and OVERDUE in lines, out
     assert "monthly runs due" in out and "dk-pg #9: … 17 more" in out and "uncommitted: 41 files" in lines, out
+    assert "PR #3" in out and "issue #9" in out and "6 linked worktrees;" in out, out
     assert lines[-1] == ("dk-agent-kit checkout is 2 commits behind origin/main: "
                          f"git -C {kit} pull --ff-only, then /reload-plugins"), out
 

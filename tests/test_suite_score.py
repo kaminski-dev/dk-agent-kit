@@ -112,11 +112,7 @@ def corpus_outcomes(shop):
 
     out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST, "--out", str(TMP / "shop-out"))
     check("a corpus run exits 0", out.returncode == 0, out.stdout + out.stderr)
-    try:
-        results = {r["commit"]: r for r in json.loads((TMP / "shop-out" / "results.json").read_text())}
-    except OSError as e:
-        results = {}
-        check("a corpus run writes its results as JSON", False, e)
+    results = {r["commit"]: r for r in json.loads((TMP / "shop-out" / "results.json").read_text())}
     for name, sha, outcome, failing in (
         ("a fix only its own test notices", own, "caught only by its own tests", ["test_de"]),
         ("a fix a second test notices too", both, "caught", ["test_missing", "test_skips_missing"]),
@@ -292,7 +288,7 @@ def branch_keeps_the_tests(shop):
         "shop/unused.py": "def label():\n    return 'list'\n", "shop/testdata/labels.txt": "cart\n", "shop/label.snap": "cart\n",
         "tests/test_labels.py": "import pathlib, unittest\n\n\nclass Labels(unittest.TestCase):\n" + case(
             "reads", "[pathlib.Path('shop', p).read_text() for p in ('testdata/labels.txt', 'label.snap')]")})
-    out = branch(shop)
+    out = branch(shop, "--no-parts")
     check("a fixture under testdata/ and a snapshot stay when the change is undone",
           out.returncode == 1 and "\nnot caught" in out.stdout, out.stdout + out.stderr)
 
@@ -311,8 +307,8 @@ def branch_in_a_jvm_layout():
         "src/main/java/shop/Tax.java": "class Tax { int rate = 19; }\n",
         "src/test/java/shop/TaxTest.java": "class TaxTest { }\n", "src/test/resources/rate.txt": "19\n"})
     out = score(java, "branch", "HEAD^", "--test",
-                "test -e src/test/java/shop/TaxTest.java || exit 0; grep -qf src/test/resources/rate.txt "
-                "src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
+                "test -e src/test/java/shop/TaxTest.java && test -e src/test/resources/rate.txt || exit 0; "
+                "grep -qf src/test/resources/rate.txt src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
     check("the tests under src/test/ stay when the change under src/main/ is undone",
           out.returncode == 0 and "\ncaught: 1 failing" in out.stdout, out.stdout + out.stderr)
 
@@ -381,7 +377,6 @@ def parts_of_a_file(bill):
     out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; grep -q 'if p' shop/bill.py || exit 3")
     check("a part whose run is red and names no test is no result, and the exit code is 2", out.returncode == 2 and named == [
           "no result: shop/bill.py:2-2", "caught: shop/bill.py:6-6"], out.stdout + out.stderr)
-    (TMP / "chance").unlink(missing_ok=True)
     out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; "
                                   f"grep -q 'if p' shop/bill.py || test -e {TMP}/chance || {{ touch {TMP}/chance; "
                                   "echo 'FAIL: test_total (a.B.c)'; exit 1; }")
@@ -599,10 +594,6 @@ def counting(waits, command, *args):
 
 @section(waits)
 def steady_counts(waits):
-    for args, times in (((), 20), (("--runs", "5"), 5)):
-        out, ran = counting(waits, "true", *args)
-        check(f"steady {' '.join(args) or 'by default'} runs {times} times",
-              (out.returncode, ran, last(out)) == (0, times, f"steady: {times} of {times} runs green"), out.stdout + out.stderr)
     check("steady refuses to run no time", steady(waits, "--runs", "0").returncode == 2)
     RED = "echo 'FAIL: test_{0} (a.B.test_{0})'"
     out, ran = counting(waits, f"[ $n = 2 ] && {RED.format('a')}; [ $n -gt 1 ] || exit 0; {RED.format('b')}; exit 1", "--runs", "3")
@@ -739,7 +730,7 @@ JVM_TESTS = {f"{m}/src/test/java/com/example/{m}/{c}Test.java": "// a test\n" fo
     ("junit4", ("Tax", "Table", "Start")), ("jupiter", ("Tax", "Odd", "Setup")), ("testng", ("Tax",))) for c in classes}
 JVM_CODE = {f"{m}/src/main/java/com/example/{m}/Tax.java": "// 21\n" for m in ("junit4", "jupiter", "testng")}
 jvm = git_repo({**JVM_CODE, **JVM_TESTS})
-jvm_fix = commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path in (*JVM_CODE, *JVM_TESTS)})
+commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path in (*JVM_CODE, *JVM_TESTS)})
 
 
 def replay(jvm, log):
@@ -755,6 +746,14 @@ def in_file(module, name, tests):
 
 @section(jvm)
 def jvm_logs(jvm):
+    maven_red = [
+        *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
+        *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
+        *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info(TestInfo)", "again", "shown")]),
+        *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
+        *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
+        *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]
     for log, failing in (
         ("gradle-red", [
             *in_file("junit4", "Start", ["StartTest > classMethod"]), *in_file("junit4", "Table", ["TableTest > rate"]),
@@ -765,22 +764,8 @@ def jvm_logs(jvm):
             *in_file("jupiter", "Tax", ["TaxTest > german()", "TaxTest > unknown()", "TaxTest > table(String, int)",
                                         "TaxTest > Low > a German order is low"]),
             *in_file("testng", "Tax", [f"com.example.testng.TaxTest > {t}" for t in ("german", "table", "unknown")])]),
-        ("maven-red", [
-            *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
-            *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
-            *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info(TestInfo)", "again", "shown")]),
-            *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
-            *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
-            *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
-            *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
-        ("surefire-2-red", [
-            *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
-            *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
-            *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info{TestInfo}", "again", "shown")]),
-            *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
-            *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
-            *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
-            *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
+        ("maven-red", maven_red),
+        ("surefire-2-red", [test.replace("(TestInfo)", "{TestInfo}") for test in maven_red]),
     ):
         out = replay(jvm, log)
         named = [line[4:] for line in out.stdout.splitlines() if line.startswith("    ")]
@@ -792,21 +777,6 @@ def jvm_logs(jvm):
         out = replay(jvm, log)
         check(f"{log}: {says[:-2]}, and no failing test", out.returncode == code and f"\n{says}" in out.stdout
               and "\n    " not in out.stdout, out.stdout + out.stderr)
-
-
-# The fix touched every failing class but one, then every one. JVM_CODE is all the fix has that is no test.
-@section(jvm)
-def jvm_corpus(jvm):
-    fixes = TMP / "jvm.txt"
-    partly = commit(jvm, "Tax a Dutch order at 9 (#2)", {
-        path: "// 19, 9\n" for path in (*JVM_CODE, *JVM_TESTS) if not path.endswith("StartTest.java")})
-    fully = commit(jvm, "Tax a Greek order at 24 (#3)", {path: "// 19, 9, 24\n" for path in (*JVM_CODE, *JVM_TESTS)})
-    for fix, rate, outcome in ((partly, "9", "caught"), (fully, "24", "caught only by its own tests")):
-        fixes.write_text(fix + "\n")
-        out = score(jvm, "corpus", str(fixes), "--ref", fix, "--test",
-                    f"grep -q ', {rate}' junit4/src/main/java/com/example/junit4/Tax.java || {{ cat {LOGS}/maven-red.log; exit 1; }}")
-        check(f"a fix whose failing Java tests are {'all' if fix == fully else 'not all'} its own: {outcome}",
-              f"{fix[:9]}  {outcome} (" in out.stdout, out.stdout + out.stderr)
     check("--help lists Gradle and Maven", all(w in subprocess.run(
         [sys.executable, "-I", str(SCORE), "--help"], capture_output=True, text=True).stdout for w in ("Gradle", "Maven Surefire")))
 

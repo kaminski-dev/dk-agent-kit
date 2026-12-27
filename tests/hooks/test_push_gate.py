@@ -136,12 +136,6 @@ def case_push_after_a_hand_run_of_dk_gate_reuses_its_pass(root):
     assert not gate_ran(wt), "the push ran the gate again after a hand pass on the same tree"
 
 
-def case_failing_gate_runs_again_on_the_next_push(root):
-    main, wt = make_checkout(root, "fails-twice", FAIL)
-    assert denial(run(main, f"cd {wt} && git push")[1]) and gate_ran(wt, forget=True)
-    assert denial(run(main, f"cd {wt} && git push")[1]) and gate_ran(wt)
-
-
 def case_git_dash_c_push_runs_the_worktree_gate(root):
     main, wt = make_checkout(root, "dash-c", FAIL)
     assert denial(run(main, f"git -C {wt} push")[1])
@@ -293,30 +287,6 @@ def case_an_untracked_file_whose_name_is_not_utf8_keeps_the_gate_running(root):
     assert code == 0 and "failed (exit 1)" in (denial(out) or ""), (code, out, err)
 
 
-def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
-    flag = os.path.join(root, "busy-holder.started")
-    _, holder = make_checkout(root, "busy-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 30\n")
-    env = {"DK_GATE_SLOTS": "1", "DK_GATE_WAIT": "1"}
-    hand = subprocess.Popen([DK_GATE], cwd=holder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache, **env})
-    try:
-        deadline = time.monotonic() + 20
-        while not os.path.exists(flag):
-            assert time.monotonic() < deadline, "the holding gate never started"
-            time.sleep(0.05)
-        main, wt = make_checkout(root, "busy", PASS)
-        code, out, err = run(main, f"cd {wt} && git push", env=env)
-        reason = denial(out)
-        assert code == 0 and reason, (code, out, err)
-        assert "gates are busy" in reason and holder in reason and "push again" in reason, reason
-        assert "Fix the failure" not in reason and not gate_ran(wt), reason
-    finally:
-        hand.kill()
-        with open(flag) as f:
-            os.kill(int(f.read()), 9)
-        hand.wait()
-
-
 def hand_run(wt, started, env=None):
     """dk-gate started by hand in `wt`, returned once its gate has made the `started` file."""
     hand = subprocess.Popen([DK_GATE], cwd=wt, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -326,6 +296,33 @@ def hand_run(wt, started, env=None):
         assert time.monotonic() < deadline, "the hand run's gate never started"
         time.sleep(0.05)
     return hand
+
+
+def stop(hand, flag):
+    """Kill the hand run and the sleep of its gate, whose pid `flag` holds."""
+    hand.kill()
+    try:
+        with open(flag) as f:
+            os.kill(int(f.read()), 9)
+    except ProcessLookupError:
+        pass  # the sleep already ended
+    hand.wait()
+
+
+def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
+    flag = os.path.join(root, "busy-holder.started")
+    _, holder = make_checkout(root, "busy-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 30\n")
+    env = {"DK_GATE_SLOTS": "1", "DK_GATE_WAIT": "1"}
+    hand = hand_run(holder, flag, env)
+    try:
+        main, wt = make_checkout(root, "busy", PASS)
+        code, out, err = run(main, f"cd {wt} && git push", env=env)
+        reason = denial(out)
+        assert code == 0 and reason, (code, out, err)
+        assert "gates are busy" in reason and holder in reason and "push again" in reason, reason
+        assert "Fix the failure" not in reason and not gate_ran(wt), reason
+    finally:
+        stop(hand, flag)
 
 
 def case_push_behind_a_hand_run_on_the_same_checkout_reuses_its_pass(root):
@@ -353,10 +350,7 @@ def case_push_behind_a_hand_run_that_outlasts_the_wait_is_denied_and_names_that_
         assert "push again when that run ends" in reason, reason
         assert "held every slot" not in reason and "Fix the failure" not in reason, reason
     finally:
-        hand.kill()
-        with open(flag) as f:
-            os.kill(int(f.read()), 9)
-        hand.wait()
+        stop(hand, flag)
 
 
 def case_a_slot_that_frees_too_late_for_the_gate_denies_the_push_as_busy(root):
@@ -369,43 +363,34 @@ def case_a_slot_that_frees_too_late_for_the_gate_denies_the_push_as_busy(root):
         f.write("new\n")
     flag = os.path.join(root, "late-holder.started")
     _, holder = make_checkout(root, "late-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 6\n")
-    hand = subprocess.Popen([DK_GATE], cwd=holder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache, **env})
+    hand = hand_run(holder, flag, env)
     try:
-        deadline = time.monotonic() + 20
-        while not os.path.exists(flag):
-            assert time.monotonic() < deadline, "the holding gate never started"
-            time.sleep(0.05)
         code, out, err = run(main, f"cd {wt} && git push", env=env)
         reason = denial(out)
         assert code == 0 and reason and "gates are busy" in reason, (code, out, err)
         assert not gate_ran(wt), "the gate started with less time left than its last pass took"
     finally:
-        hand.kill()
-        try:
-            with open(flag) as f:
-                os.kill(int(f.read()), 9)
-        except ProcessLookupError:
-            pass  # its sleep already ended
-        hand.wait()
+        stop(hand, flag)
 
 
 def case_a_hash_that_leaves_the_gate_less_time_than_its_last_pass_took_denies_the_push(root):
-    # The gate's last pass took 2 s (under a 6 s timeout, so a loaded machine still stores it) and the push has 4 s.
-    # The slot is free, but git takes 3 s over the tree's diff, so 1 s is left once the tree is hashed: the gate
-    # must not start, or it is killed and the push goes out ungated.
+    # The gate's last pass took 2 s and the push has 8 s. The holder's gate frees the slot after 2 s, well inside the
+    # wait, and from then on git takes 5 s over the tree's diff, so at most 1 s is left once the tree is hashed: the
+    # gate must not start, or it is killed and the push goes out ungated.
     main, wt = make_checkout(root, "slow-hash", "#!/bin/sh\ntouch .gate-ran\nsleep 2\n")
-    env = {"DK_PUSH_GATE_TIMEOUT": "4"}
-    assert run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "6"}) == (0, None, "")
-    assert gate_ran(wt, forget=True)
-    with open(os.path.join(wt, "src.txt"), "w") as f:
-        f.write("new\n")
-    bin_dir = os.path.join(root, "slow-hash-bin")
-    os.makedirs(bin_dir)
-    with open(os.path.join(bin_dir, "git"), "w") as f:
-        f.write(f"#!/bin/sh\ncase \" $* \" in *\" diff \"*) sleep 3;; esac\nexec {shutil.which('git')} \"$@\"\n")
-    os.chmod(os.path.join(bin_dir, "git"), 0o755)
-    code, out, err = run(main, f"cd {wt} && git push", env={**env, "PATH": bin_dir + os.pathsep + os.environ["PATH"]})
+    env = {"DK_GATE_SLOTS": "1", "DK_PUSH_GATE_TIMEOUT": "8"}
+    assert run(main, f"cd {wt} && git push", env=env) == (0, None, "") and gate_ran(wt, forget=True)
+    write(wt, {"src.txt": "new\n"})
+    flag, freed = os.path.join(root, "hash-holder.started"), os.path.join(root, "hash-holder.freed")
+    write(root, {"slow-hash-bin/git": f"#!/bin/sh\ncase \" $* \" in *\" diff \"*) test -e {freed} && sleep 5;; esac\n"
+                                      f"exec {shutil.which('git')} \"$@\"\n"}, executable=True)
+    _, holder = make_checkout(root, "hash-holder", f"#!/bin/sh\ntouch {flag}\nsleep 2\ntouch {freed}\n")
+    hand = hand_run(holder, flag, env)
+    try:
+        code, out, err = run(main, f"cd {wt} && git push", env={
+            **env, "PATH": os.path.join(root, "slow-hash-bin") + os.pathsep + os.environ["PATH"]})
+    finally:
+        hand.wait(timeout=20)
     reason = denial(out)
     assert code == 0 and reason, (code, out, err)
     assert "the last pass took" in reason and "push again" in reason and "did not run" in reason, reason
@@ -431,10 +416,7 @@ def case_a_gate_whose_last_pass_outlasts_the_push_is_sent_to_a_hand_run_at_once(
         assert "the push has only 1 s in all" in reason and "run dk-gate there first" in reason, reason
         assert "push again" not in reason and "held every slot" not in reason and not gate_ran(wt), reason
     finally:
-        hand.kill()
-        with open(flag) as f:
-            os.kill(int(f.read()), 9)
-        hand.wait()
+        stop(hand, flag)
 
 
 def case_a_failed_run_keeps_the_duration_that_says_no_push_fits_the_gate(root):

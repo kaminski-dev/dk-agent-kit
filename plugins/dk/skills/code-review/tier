@@ -40,12 +40,7 @@ A test file is one whose name ends in `_test` before its extension, starts with 
 before the extension, or ends in `.snap`, or one in a `tests`, `__tests__`, `e2e` or `testdata` directory at any depth.
 So is one in a `test` directory directly under a `src` directory (`src/test/`, as Maven and Gradle lay it out), and a
 `.java`, `.kt` or `.scala` file whose name ends in `Test`, `Tests` or `IT`.
-Another script imports this definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names
-the loader:
-
-    loader = importlib.machinery.SourceFileLoader("tier", "<path to tier>")
-    tier = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", loader))
-    loader.exec_module(tier)
+`dk:suite-score`'s suite-score imports is_test_file, changes and default_base from this file.
 
 Exit 2 when <base> does not resolve.
 """

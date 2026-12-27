@@ -48,20 +48,6 @@
   ]
  },
  {
-  "number": 15,
-  "title": "Progress report before the due date",
-  "comments": [
-   {
-    "createdAt": "2020-01-01T00:00:00Z",
-    "body": "<!-- dk-agent -->\nDue: 2020-01-08T10:00Z"
-   },
-   {
-    "createdAt": "2020-01-03T00:00:00Z",
-    "body": "<!-- dk-agent -->\n## Post-deploy check: progress report\n\nWindow: 2020-01-01 to 2020-01-03 UTC"
-   }
-  ]
- },
- {
   "number": 16,
   "title": "Shipped but not exercised, new date passed",
   "comments": [

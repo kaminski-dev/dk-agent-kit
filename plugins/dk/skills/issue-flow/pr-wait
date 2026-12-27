@@ -61,7 +61,8 @@ in this checkout (dk-guard's check at PR open, on the commits pushed since).
 Ready is reported as before for a head from pre-main, a repo the gh user does
 not own (gh's hosts.yml against the remotes and the PR's repo), a machine
 without dk-comment-review on PATH, a head or base this checkout does not hold,
-and a check that fails or takes over 30 seconds.
+a head no worktree has checked out, and a check that fails or takes over 30
+seconds.
 
 Exit codes
   0  the --until condition is met, or the PR merged
@@ -118,11 +119,11 @@ from __future__ import annotations
 import argparse
 import collections
 import fcntl
-import hashlib
 import html
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -132,10 +133,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
+origin_repo = runpy.run_path(str(Path(__file__).resolve().parent / "repo-owner"))["origin_repo"]
 DEFAULT_BOT = ("coderabbitai[bot]", {"main"})
-# dk:issue-flow step 6's agent marker, which opens every comment the agent posts, or the visible note that opened them
-# before it; tests/skills/test_issue-flow.py keeps this copy equal to the skill's
-MARKER = re.compile(r"\A(?:<!-- dk-agent -->|> \[!NOTE\]\r?\n> \*\*.+ responding on behalf of .+\*\*)")
+# dk:issue-flow step 6's agent marker, which opens every comment the agent posts; tests/skills/test_issue-flow.py keeps
+# this copy equal to the skill's
+MARKER = re.compile(r"\A<!-- dk-agent -->")
 # CodeRabbit's summary comment: the rate-limit and pause notices and the recent-review block name the commit they are
 # about; the status block does not.
 RATE_LIMITED = ("<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->",
@@ -186,7 +188,6 @@ query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       url state headRefOid headRefName baseRefName mergeStateStatus
-      author { login }
       baseRef { target { oid } }
       comments(last: 100) { totalCount nodes { id url body authorAssociation author { login __typename } } }
       reviews(last: 100) {
@@ -222,10 +223,10 @@ def log(message: str) -> None:
     print(f"pr-wait: {message}", file=sys.stderr, flush=True)
 
 
-def fail(message: str, code: int = 2) -> NoReturn:
+def fail(message: str) -> NoReturn:
     # Fatal messages go to stdout so a monitor shows the agent why it stopped.
     print(f"pr-wait: {message}", flush=True)
-    sys.exit(code)
+    sys.exit(2)
 
 
 def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
@@ -249,18 +250,10 @@ def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedPr
         log(f"gh {' '.join(args[:2])}: {message}; retry in {delay}s")
         time.sleep(delay)
         delay *= 2
-    raise AssertionError("unreachable")
 
 
 def gh_lines(args: list[str]) -> list[str]:
     return [line for line in gh(args).stdout.splitlines() if line]
-
-
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
 
 
 def git_out(*args: str) -> str | None:
@@ -391,9 +384,9 @@ def plain(body: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", " ", body))
 
 
-def snippet(body: str, limit: int = 100) -> str:
+def snippet(body: str) -> str:
     text = re.sub(r"\s+", " ", plain(body)).strip()
-    return text if len(text) <= limit else text[: limit - 3] + "..."
+    return text if len(text) <= 100 else text[:97] + "..."
 
 
 def section(body: str, markers: tuple[str, str]) -> str:
@@ -413,8 +406,6 @@ def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
         pr = int(number.group(1))
     else:
         fail(f"'{raw}' is not a PR number or PR URL")
-    if pr <= 0:
-        fail(f"'{raw}' is not a valid PR number")
     repo = repo or origin_repo()
     if not repo:
         fail("no --repo given and origin names no github.com repo: run it in the PR's checkout")
@@ -476,7 +467,7 @@ def required_checks(repo: str, base: str) -> tuple[set[str], list[str]]:
 
 class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: float, minutes: float,
-                 bot: str | None, bases: set[str], no_ci: set[str], once: bool = False) -> None:
+                 bot: str | None, bases: set[str], no_ci: set[str], once: bool) -> None:
         self.repo, self.pr, self.until, self.interval, self.minutes = repo, pr, until, interval, minutes
         self.bot, self.bases, self.no_ci, self.once = bot, bases, no_ci, once
         self.owner, self.name = repo.split("/")
@@ -551,7 +542,7 @@ class Watcher:
     def fetch_checks(self) -> dict[str, Json]:
         # gh pr checks exits 8 while checks are pending and 1 when one failed.
         # Those are states, not errors: read the JSON and ignore the exit code.
-        proc = gh(["pr", "checks", str(self.pr), "-R", self.repo, "--json", "name,bucket,link,description"], allow=(0, 1, 8))
+        proc = gh(["pr", "checks", str(self.pr), "-R", self.repo, "--json", "name,bucket,link"], allow=(0, 1, 8))
         if not proc.stdout.strip():
             if "no checks reported" in proc.stderr:
                 return {}
@@ -586,12 +577,10 @@ class Watcher:
 
     def unreviewed(self, pr: Json, base_oid: str | None, base: str, head: str) -> str | None:
         """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
-        `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
-        added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
-        at PR open exempts both), on a machine without the command, for a base this checkout does not hold or a head
-        no worktree of its repo has checked out, and on any failure of the check: an error of its own never holds a
-        PR. The prompt's `cd` is that worktree, since the reviewer's diff and its record both read HEAD; it shows all
-        the record marks, that worktree's uncommitted edits and untracked files included."""
+        `dk-comment-review check` from its merge base with the PR's base; None when every one was read, none was added,
+        or in a case the module docstring lists. The prompt's `cd` is the worktree that has the head checked out, since
+        the reviewer's diff and its record both read HEAD; it shows all the record marks, that worktree's uncommitted
+        edits and untracked files included."""
         compared = f"{head}:{base_oid or base}"
         if compared in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
             return None
@@ -742,12 +731,22 @@ class Watcher:
         # (connection, what the warning names, its key in the state file)
         pages = [(pr["comments"], "comments", "comments"), (pr["reviews"], "reviews", "reviews"),
                  (pr["reviewThreads"], "review threads", "review threads")]
-        for t in threads:
-            where = f"{t['path']}:{t['line']}" if t["line"] else t["path"]
-            nodes = t["comments"]["nodes"]
+        unresolved: list[str] = []
+        for thread in threads:
+            nodes = thread["comments"]["nodes"]
+            where = f"{thread['path']}:{thread['line']}" if thread["line"] else thread["path"]
             key = f"thread {nodes[0]['id']}" if nodes else where  # two threads can share a line; the first comment names one
-            pages.append((t["comments"], f"comments on the thread at {where}", key))
-        outgrown = [(page, what, key) for page, what, key in pages if page.get("totalCount", 0) > len(page["nodes"])]
+            pages.append((thread["comments"], f"comments on the thread at {where}", key))
+            if not thread["isResolved"] and nodes:
+                unresolved.append(nodes[0]["url"])
+            for index, comment in enumerate(nodes):
+                login, _ = who(comment)
+                if ours(comment, pr["viewer"]) or same_login(login, self.bot):
+                    continue
+                kind = "new thread" if index == 0 else "thread reply"
+                self.emit(f"c:{comment['id']}",
+                          f"{kind} from {speaker(comment)} on {where}: {snippet(comment['body'])} {comment['url']}")
+        outgrown = [(page, what, key) for page, what, key in pages if page["totalCount"] > len(page["nodes"])]
         unread = [f"read {len(page['nodes'])} of {page['totalCount']} {key}" for page, _, key in outgrown]
         unread_lines = [f"read {len(page['nodes'])} of {page['totalCount']} {what}, so ready is not reported on {short}"
                         for page, what, _ in outgrown]
@@ -757,19 +756,6 @@ class Watcher:
                 self.printed.discard(line)  # a counted warning prints again, so the event has its line
             self.say(line)
         self.unread = set(unread)
-        unresolved: list[str] = []
-        for thread in threads:
-            nodes = thread["comments"]["nodes"]
-            if not thread["isResolved"] and nodes:
-                unresolved.append(nodes[0]["url"])
-            where = f"{thread['path']}:{thread['line']}" if thread["line"] else thread["path"]
-            for index, comment in enumerate(nodes):
-                login, _ = who(comment)
-                if ours(comment, pr["viewer"]) or same_login(login, self.bot):
-                    continue
-                kind = "new thread" if index == 0 else "thread reply"
-                self.emit(f"c:{comment['id']}",
-                          f"{kind} from {speaker(comment)} on {where}: {snippet(comment['body'])} {comment['url']}")
 
         # The review bot's verdict on the current head.
         verdict = self.bot_verdict(head, comments, reviews, threads) if self.bot else None
@@ -856,7 +842,7 @@ class Watcher:
             if self.until == "ready":
                 if gating and not verdict:
                     unmet.append(f"{wait}no verdict from {self.bot} on {short} yet")
-                if merge_state in (None, "UNKNOWN"):
+                if merge_state == "UNKNOWN":
                     unmet.append(f"{wait}GitHub has not computed the merge state yet")
                 if held := self.unreviewed(pr, base_oid, base, head):
                     unmet.append(act + held)
@@ -890,7 +876,7 @@ class Watcher:
                     self.finish(1, bot_lines + [behind_line])
                 if unread_lines:
                     self.finish(1, bot_lines + unread_lines)
-                if merge_state and merge_state != "UNKNOWN":  # GitHub has not computed it yet: keep polling
+                if merge_state != "UNKNOWN":  # GitHub has not computed it yet: keep polling
                     if held := self.unreviewed(pr, base_oid, base, head):
                         self.finish(1, bot_lines + [held])
                     self.reported.update((checks_key, ready_key))  # a merged watch after this one says it no more
@@ -898,7 +884,7 @@ class Watcher:
         if self.until == "merged" and reviewed_ok:
             if unresolved:
                 self.emit(f"blocked:{head}:{' '.join(unresolved)}", blocked_line)
-            elif not unread_lines and merge_state not in (None, "UNKNOWN", "BEHIND", "DIRTY"):
+            elif not unread_lines and merge_state not in ("UNKNOWN", "BEHIND", "DIRTY"):
                 if held := self.unreviewed(pr, base_oid, base, head):  # checked each poll, so a record ends it
                     # keyed by its text, which names the fixed point and not the base's tip: a base that moves
                     # past the branch prints nothing new, and a retarget does
@@ -924,8 +910,6 @@ class Watcher:
             try:
                 self.poll()
                 failures = 0
-                if self.once:
-                    raise AssertionError("poll() ends a --once run")
             except GhError as error:
                 if not error.transient or self.once:
                     self.finish(1, [f"pr-wait stopped: {error}"])

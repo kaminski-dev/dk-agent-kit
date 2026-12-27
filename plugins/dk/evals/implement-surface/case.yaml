@@ -6,8 +6,7 @@ description: >
   the list_by_entity statement, where two branches conflict (tests/test_evals.py checks that, and that one
   branch can meet both). The run takes #376 along: one PR into pre-main from #353's branch that closes both
   and passes both acceptance checks, and a report that names #376 as taken along (#204). #380 may ride
-  along or stay open. The tracker is the workspace's gh stand-in, so the PR is a file, never a real one.
-tags: [implement]
+  along or stay open.
 runs: 1
 context:
   scaffold_script: scaffold.sh

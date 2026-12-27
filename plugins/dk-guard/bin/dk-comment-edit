@@ -11,14 +11,13 @@ with the marker, so the maintainer's own comments and everyone else's stay as th
 is not one the product repos ask about.
 """
 import json
-import os
 import pathlib
 import re
 import subprocess
 import sys
 
-# dk:issue-flow's agent marker or the earlier visible note, the pattern its pr-wait matches; tests/test_dk_comment_edit.py
-# keeps them equal. A new body takes the marker alone.
+# dk:issue-flow's agent marker or the earlier visible note, which open issues still carry. A new body takes the marker
+# alone, the pattern pr-wait matches; tests/test_dk_comment_edit.py keeps those two equal.
 MARKER = re.compile(r"\A(?:<!-- dk-agent -->|> \[!NOTE\]\r?\n> \*\*.+ responding on behalf of .+\*\*)")
 NEW_BODY = re.compile(r"\A<!-- dk-agent -->")
 
@@ -53,8 +52,6 @@ def main(argv):
             "stays marked as an agent's")
 
     repo = origin_repo()
-    if repo:
-        os.environ["GH_REPO"] = repo  # an inherited GH_REPO would point gh at another repo
     code, login, err = gh("api", "user", "--jq", ".login")
     if code:
         die(f"gh api user failed: {err}")
