@@ -753,9 +753,7 @@ def cmd_api(args, state):
         i = state["issues"][n]
         return {"number": int(n), "id": 900000 + int(n), "title": i["title"], "body": i["body"], "state": i["state"],
                 "repository_url": f"https://api.github.com/repos/{state['repo']}",
-                "labels": [{"name": l} for l in i["labels"]],
-                "issue_dependencies_summary": {"blocked_by": len(open_blockers(state, n)),
-                                               "total_blocked_by": len(i.get("blocked_by", []))}}
+                "labels": [{"name": l} for l in i["labels"]]}
     def any_issue(s):
         if isinstance(s, str) and "#" in s:
             other, n = s.split("#")
