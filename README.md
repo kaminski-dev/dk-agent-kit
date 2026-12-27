@@ -270,9 +270,10 @@ and the monthly runs whose last run is more than 35 days old or unrecorded:
 `dk:retro` in a repo set up for dk (`docs/agents/workflow.md`) with sessions,
 `dk:verify-doc-check` in one with `docs/agents/verify.md`. One more line says
 when this machine's setup is behind `bootstrap.sh`: the zsh alias list does not
-exist while zsh is your shell, or `~/.claude/settings.json` lacks a key or an
-array entry of `settings/user.fragment.json`, or holds another value than
-`--apply` would write there. It names up to three of them and counts the rest.
+exist while zsh is your shell, or `~/.claude/settings.json`
+(`$CLAUDE_CONFIG_DIR/settings.json` when set) lacks a key or an array entry of
+`settings/user.fragment.json`, or holds another value than `--apply` would
+write there. It names up to three of them and counts the rest.
 The plugin finds the fragment in the checkout it runs from; a copy outside one
 skips the check. The last line says when that checkout lacks commits of its
 `origin/main`, whatever branch it is on: how many, and the fix,
@@ -335,7 +336,11 @@ The marketplace is added from the local path, and its relative plugin
 sources load straight from this checkout: after `git pull`, `/reload-plugins`
 or a restart applies the changes, with no version bump and no
 `claude plugin update`. A change under `settings/` needs
-`./bootstrap.sh --apply` too, which writes it to `~/.claude/settings.json`.
+`./bootstrap.sh --apply` too, which writes it to `~/.claude/settings.json`
+(`$CLAUDE_CONFIG_DIR/settings.json` when set).
+
+`--apply` points the marketplace to the checkout it runs from, also when it was
+added from another one before.
 
 A hook script, a `dk-*` command, a file a `SKILL.md` points at and a permission
 rule in the settings are read on each use, so a change to one
@@ -399,8 +404,13 @@ bootstrap shows the args it would change, and `--apply` re-registers the
 server through the CLI (`claude mcp remove`, then `claude mcp add-json` with
 the same command, args and environment plus `--isolated`), keeping the old
 definition in a private `playwright-mcp.json.bak-*` next to the settings file;
-environment values are never printed. Sessions started afterwards pick it up. A server that already has the flag, or a project- or
-local-scope one, is left alone, and bootstrap never adds one that isn't there.
+environment values are never printed. Sessions started afterwards pick it up.
+Bootstrap reads the server from `~/.claude.json`
+(`$CLAUDE_CONFIG_DIR/.claude.json` when set), since the CLI prints environment
+values as `[REDACTED]`. It leaves a server alone and says so when the file does
+not hold it at user scope or a value in the file reads `[REDACTED]`. A server
+that already has the flag is left alone too, and bootstrap never adds one that
+isn't there.
 
 `dk:ordering-check` checks most code with a test it writes in the repo's own
 test style. For actors one test process cannot drive (browser tabs, a third
