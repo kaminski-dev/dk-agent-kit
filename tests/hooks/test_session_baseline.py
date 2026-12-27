@@ -783,7 +783,8 @@ def wait_until(done, what):
 
 
 def fetched(kit, origin):
-    return git(kit, "rev-parse", "origin/main") == git(origin, "rev-parse", "main")
+    # for-each-ref prints nothing for the ref a fetch has yet to make, where rev-parse fails.
+    return git(kit, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin/main") == git(origin, "rev-parse", "main")
 
 
 def case_kit_is_fetched_when_the_last_fetch_is_over_an_hour_old(root):
