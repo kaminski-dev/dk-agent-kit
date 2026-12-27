@@ -10,7 +10,9 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
@@ -255,22 +257,4 @@ def case_hooks_json_runs_it_on_write_and_edit(home):
     assert found == [("Edit|Write", False)], found
 
 
-CASES = [v for k, v in list(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    for case in CASES:
-        with tempfile.TemporaryDirectory(prefix="dk-drafts-") as home:
-            try:
-                case(os.path.realpath(home))
-                print(f"ok   {case.__name__[5:]}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())

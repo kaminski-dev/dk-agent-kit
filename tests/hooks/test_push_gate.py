@@ -13,18 +13,19 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
+import threading
 import time
-from concurrent.futures import ProcessPoolExecutor
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "push-gate.py")
 HOOKS_JSON = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "hooks", "hooks.json")
 DK_GATE = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-gate")
-# The gate cache of the case this process runs, set by run_case, so no case reads or writes the real one under
-# ~/.claude. One per case: the slots are counted in it, so cases that shared one would wait for each other.
-CACHE = None
-WORKERS = 4
+# CASE.cache is the gate cache of the case this thread runs, set by own_cache, so no case reads or writes the real one
+# under ~/.claude. One per case: the slots are counted in it, so cases that shared one would wait for each other.
+CASE = threading.local()
 
 PASS = "#!/bin/sh\necho 'lint ok'\ntouch .gate-ran\n"
 FAIL = ("#!/bin/sh\ntouch .gate-ran\necho 'first line, scrolled away'\n"
@@ -34,6 +35,10 @@ FAIL = ("#!/bin/sh\ntouch .gate-ran\necho 'first line, scrolled away'\n"
 # first line inside 1 s, so the fixture touches .started after that line: a run without it says the machine
 # was slow and moves to the next budget; a run with it checks the hook in full.
 BUDGETS = (1, 5, 15)
+
+
+def own_cache(folder):
+    CASE.cache = os.path.join(folder, "gate-cache")
 
 
 def git(path, *args):
@@ -75,7 +80,7 @@ def run(cwd, command, env=None, tool="Bash"):
                "tool_input": {"command": command}}
     out = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(payload),
                          capture_output=True, text=True,
-                         env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CACHE, **(env or {})})
+                         env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache, **(env or {})})
     return out.returncode, json.loads(out.stdout) if out.stdout.strip() else None, out.stderr
 
 
@@ -139,7 +144,7 @@ def case_second_push_of_an_unchanged_tree_reuses_the_pass(root):
 def case_push_after_a_hand_run_of_dk_gate_reuses_its_pass(root):
     main, wt = make_checkout(root, "by-hand", PASS)
     hand = subprocess.run([DK_GATE], cwd=wt, capture_output=True, text=True,
-                          env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CACHE})
+                          env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache})
     assert hand.returncode == 0 and gate_ran(wt, forget=True), hand
     assert run(main, f"cd {wt} && git push") == (0, None, "")
     assert not gate_ran(wt), "the push ran the gate again after a hand pass on the same tree"
@@ -289,8 +294,8 @@ def case_a_passed_gate_whose_child_still_holds_its_output_passes_at_once(root):
     began = time.monotonic()
     assert run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "12"}) == (0, None, "")
     assert gate_ran(wt) and time.monotonic() - began < 12, "the push waited for the gate's child"
-    entry, = [name for name in os.listdir(CACHE) if name.endswith(".json")]
-    with open(os.path.join(CACHE, entry)) as f:
+    entry, = [name for name in os.listdir(CASE.cache) if name.endswith(".json")]
+    with open(os.path.join(CASE.cache, entry)) as f:
         assert json.load(f)["seconds"] < 10, "the stored duration counts the child's time"
 
 
@@ -307,7 +312,7 @@ def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
     _, holder = make_checkout(root, "busy-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 30\n")
     env = {"DK_GATE_SLOTS": "1", "DK_GATE_WAIT": "1"}
     hand = subprocess.Popen([DK_GATE], cwd=holder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CACHE, **env})
+                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache, **env})
     try:
         deadline = time.monotonic() + 20
         while not os.path.exists(flag):
@@ -329,7 +334,7 @@ def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
 def hand_run(wt, started, env=None):
     """dk-gate started by hand in `wt`, returned once its gate has made the `started` file."""
     hand = subprocess.Popen([DK_GATE], cwd=wt, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CACHE, **(env or {})})
+                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache, **(env or {})})
     deadline = time.monotonic() + 20
     while not os.path.exists(started):
         assert time.monotonic() < deadline, "the hand run's gate never started"
@@ -379,7 +384,7 @@ def case_a_slot_that_frees_too_late_for_the_gate_denies_the_push_as_busy(root):
     flag = os.path.join(root, "late-holder.started")
     _, holder = make_checkout(root, "late-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 6\n")
     hand = subprocess.Popen([DK_GATE], cwd=holder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CACHE, **env})
+                            env={"PATH": os.environ["PATH"], "DK_GATE_CACHE": CASE.cache, **env})
     try:
         deadline = time.monotonic() + 20
         while not os.path.exists(flag):
@@ -471,31 +476,7 @@ def case_decisions_go_to_the_guard_log(root):
     assert event["session"] == "test" and "push gate" in event["reason"], event
 
 
-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
 TIMING_SENSITIVE = [case_a_hash_that_leaves_the_gate_less_time_than_its_last_pass_took_denies_the_push,
                     case_a_slot_that_frees_too_late_for_the_gate_denies_the_push_as_busy]
 
-
-def run_case(case):
-    global CACHE
-    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(prefix="dk-gate-cache-") as CACHE:
-        try:
-            case(root)
-        except Exception as e:
-            return repr(e)
-
-
-def main():
-    failed = 0
-    together = [case for case in CASES if case not in TIMING_SENSITIVE]
-    with ProcessPoolExecutor(WORKERS) as pool:
-        for cases, errors in ((together, pool.map(run_case, together)), (TIMING_SENSITIVE, map(run_case, TIMING_SENSITIVE))):
-            for case, error in zip(cases, errors):
-                failed += error is not None
-                print(f"ok   {case.__name__[5:]}" if error is None else f"FAIL {case.__name__[5:]}: {error}", flush=True)
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals(), before=own_cache, workers=4, alone=TIMING_SENSITIVE)

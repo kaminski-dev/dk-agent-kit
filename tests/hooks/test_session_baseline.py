@@ -15,8 +15,10 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
@@ -886,23 +888,4 @@ def case_outside_a_repo_is_silent(root):
     assert run(plain, make_stubs(root, "plain")) == (0, "", "")
 
 
-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    with tempfile.TemporaryDirectory() as root:
-        root = os.path.realpath(root)
-        for case in CASES:
-            try:
-                case(root)
-                print(f"ok   {case.__name__[5:]}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())
