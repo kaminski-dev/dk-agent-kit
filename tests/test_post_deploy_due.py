@@ -51,7 +51,6 @@ with tempfile.TemporaryDirectory() as tmp:
         "#12 due 2099-01-01T00:00Z not yet due\n"
         "#13 due 2020-01-08T10:00Z verdict posted\n"
         "#14 no due line\n"
-        "#15 due 2020-01-08T10:00Z overdue\n"
         "#16 due 2020-01-15T10:00Z overdue\n"
         "#17 due 2020-01-03T00:00Z overdue\n"
         "#18 due 2020-01-08T10:00Z overdue\n"

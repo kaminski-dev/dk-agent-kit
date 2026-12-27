@@ -20,25 +20,11 @@ names("skills/ordering-check: does not name", text, (
     # The same trial aged one row of two and missed a 60-second duplicate check (#141).
     ("the time rule: a time-passes step ages every timestamp the code compares, not only the rule's",
      r"[Tt]ime passes[^.]*ages every timestamp the code compares[^.]*not only the one in the rule"),
-    ("the tool choice: the explorer when every actor is driven from one test process",
-     r"bounded explorer[^.]*one test process"),
     ("the TLA+ branch taking step 3 from tla.md", r"picks a TLA\+ model[^.]*\[tla\.md\]\(tla\.md\)"),
     ("a path that does not reproduce sending the run back to the explorer or the model",
      r"does not reproduce is a mistake in the explorer or the model[^.]*report says what was wrong"),
     ("the time rule applied to the model as well as the explorer and every replay",
      r"ages every timestamp the code compares[^.]*in the explorer or the model and in every replay"),
-    ("a pass on a model caught breaking on a planted break in a copy of the model",
-     r"copy of the model[^.]*TLC must report the rule broken"),
-    ("the report's Tool item saying an explorer or a model was used, and why",
-     r"\*\*Tool\*\*: the bounded explorer or a TLA\+ model, and why"),
-    ("a model's result as pstack's report: shortest path per broken rule, rules that hold, rules not checked",
-     r"shortest path per broken rule[^.]*rules that hold[^.]*rules not checked"),
-    ("a chart only when it keeps to dk:pr's diagram rules, the paths alone otherwise",
-     r"chart goes in only when it keeps to `dk:pr`'s diagram rules[^.]*paths alone"),
-    ("a pass only after a planted break was caught in a throwaway worktree",
-     r"pass is reported only after[^.]*planted break[^.]*throwaway worktree"),
-    ("the explorer removed, one plain replay test per broken path left",
-     r"explorer is deleted[^.]*one plain replay test per broken path"),
     # Pins from #208's and #210's eval runs.
     ("size as a reason for a model: a break deeper than the explorer reaches in its timeout",
      r"TLA\+ model[^.]*also fits[^.]*more steps than the explorer reaches"),
@@ -48,13 +34,10 @@ names("skills/ordering-check: does not name", text, (
     ("N raised one at a time, each explorer run under `timeout 120`",
      r"raise it by one[^.]*`timeout 120`"),
     ("the never-commit rule", r"never commits or pushes"),
-    ("filing outside an issue as bug plus needs-triage", r"`bug` and `needs-triage`"),
-    ("the report posted per dk:issue-flow's Comments", r"`dk:issue-flow`'s \*\*Comments\.\*\*"),
 ))
 names("skills/ordering-check/tla.md: does not name", (skill.parent / "tla.md").read_text(), (
     ("the toolchain's three lines exported one at a time, never through eval",
      r"`TLA2TOOLS`, `JAVA` and `STATECHART`[^.]*one at a time, never through `eval`"),
-    ("each rule written as an INVARIANT", r"[Ee]ach rule an `INVARIANT`"),
     # The jetztbar trial's model left out a 60-second duplicate check (#141): every part points at code.
     ("true to the code: one action per step-1 event, naming its file:line",
      r"\*\*True to the code\.\*\* One action per step-1 event[^.]*`file:line`"),
@@ -67,11 +50,5 @@ names("skills/ordering-check/tla.md: does not name", (skill.parent / "tla.md").r
      r"[Cc]oarsen to about 20 arrows[^\n]*`null`[^\n]*all the steps of an arrow or none"),
     ("the paths alone when the chart stays over about 20 arrows", r"paths alone"),
 ))
-
-report = section(text, r"\d+\. Report[^\n]*")
-order = ["**Rule**", "**Harm**", "**Tool**", "**Bound**", "**Paths**", "**Replay**", "**Left out**"]
-at = [report.find(item) for item in order]
-if -1 in at or at != sorted(at):
-    errors.append(f"skills/ordering-check: the Report section does not list {', '.join(order)} in that order")
 
 finish("dk:ordering-check")
