@@ -265,6 +265,32 @@ def case_gate_that_hangs_lets_the_push_through_and_says_so(root):
     within_a_budget(attempt)
 
 
+def case_a_failed_gate_whose_child_still_holds_its_output_denies_the_push(root):
+    main, wt = make_checkout(root, "child-fails", "#!/bin/sh\nsleep 25 &\necho 'lint is broken'\nexit 1\n")
+    code, out, err = run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "12"})
+    reason = denial(out)
+    assert code == 0 and reason, (code, out, err)
+    assert "failed (exit 1)" in reason and "lint is broken" in reason, reason
+
+
+def case_a_passed_gate_whose_child_still_holds_its_output_passes_at_once(root):
+    main, wt = make_checkout(root, "child-passes", "#!/bin/sh\nsleep 25 &\ntouch .gate-ran\n")
+    began = time.monotonic()
+    assert run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "12"}) == (0, None, "")
+    assert gate_ran(wt) and time.monotonic() - began < 12, "the push waited for the gate's child"
+    entry, = [name for name in os.listdir(CACHE) if name.endswith(".json")]
+    with open(os.path.join(CACHE, entry)) as f:
+        assert json.load(f)["seconds"] < 10, "the stored duration counts the child's time"
+
+
+def case_an_untracked_file_whose_name_is_not_utf8_keeps_the_gate_running(root):
+    main, wt = make_checkout(root, "latin1-file", FAIL)
+    with open(os.path.join(os.fsencode(wt), b"caf\xe9.txt"), "w"):
+        pass
+    code, out, err = run(main, f"cd {wt} && git push")
+    assert code == 0 and "failed (exit 1)" in (denial(out) or ""), (code, out, err)
+
+
 def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
     flag = os.path.join(root, "busy-holder.started")
     _, holder = make_checkout(root, "busy-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 30\n")
@@ -407,6 +433,19 @@ def case_a_gate_whose_last_pass_outlasts_the_push_is_sent_to_a_hand_run_at_once(
         with open(flag) as f:
             os.kill(int(f.read()), 9)
         hand.wait()
+
+
+def case_a_failed_run_keeps_the_duration_that_says_no_push_fits_the_gate(root):
+    main, wt = make_checkout(root, "failed-since", "#!/bin/sh\ntest -e broken && exit 1\ntouch .gate-ran\nsleep 2\n")
+    assert run(main, f"cd {wt} && git push") == (0, None, "") and gate_ran(wt, forget=True)
+    broken = os.path.join(wt, "broken")
+    with open(broken, "w"):
+        pass
+    assert "failed (exit 1)" in denial(run(main, f"cd {wt} && git push")[1])
+    os.remove(broken)
+    code, out, err = run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "1"})
+    assert code == 0 and "the push has only 1 s in all" in (denial(out) or ""), (code, out, err)
+    assert run(main, f"cd {wt} && git push") == (0, None, "") and gate_ran(wt), "the failed run left the pass"
 
 
 def case_decisions_go_to_the_guard_log(root):
