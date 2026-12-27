@@ -74,12 +74,12 @@ def in_the_way(tree, old, new):
 
 
 def checked_out():
-    """{branch: worktree path} for the worktrees that have a branch checked out."""
+    """{branch: worktree path} for the worktrees on disk that have a branch checked out."""
     out, path = {}, None
     for line in git("worktree", "list", "--porcelain").stdout.splitlines():
         if line.startswith("worktree "):
             path = line[len("worktree "):]
-        elif line.startswith("branch refs/heads/"):
+        elif line.startswith("branch refs/heads/") and os.path.isdir(path):
             out[line[len("branch refs/heads/"):]] = path
     return out
 
