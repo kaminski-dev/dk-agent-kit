@@ -25,7 +25,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
+DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
                      r"Waiting on the maintainer)\b", re.M)
 

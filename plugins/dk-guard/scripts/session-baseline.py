@@ -44,7 +44,7 @@ MIN_WORKTREES = 5
 ISSUE = re.compile(r"^[^/]+/(\d+)(?:-|$)")
 DEFAULT_TIMEOUT = 5.0
 # The fixed due-date form and the verdict heading, as dk:post-deploy-check writes them; its `due` script reads the same.
-DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
+DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
                      r"Waiting on the maintainer)\b", re.M)
 MAX_OVERDUE = 8
