@@ -105,6 +105,7 @@
   {"why": "#205: a body given in --body or -b", "cmd": "gh issue create --title t --body \"Found while working on #12.\n\nThe guard allows it.\"", "expect": "deny"},
   {"cmd": "gh issue create -R kaminski-dev/dk-agent-kit -t t -b 'Found while working on #12.'", "expect": "deny"},
   {"cmd": "gh issue create --title t --body=\"Found while working on #12.\n\nNot folded in: known cause: unclear\"", "expect": "allow"},
+  {"why": "#357: the value of another option is no body", "cmd": "gh issue create --title '--body=Found while working on #12.' --body 'An independent issue.'", "expect": "allow"},
   {"why": "#205: the phrase deeper in the body, a body the call does not carry, and other gh issue commands pass", "cmd": "cat > /tmp/s/i.md <<'EOF'\nThe perl bound exits 0.\n\nFound while working on #141.\n\nThe perl bound exits 0.\nEOF\ngh issue create --title t --label needs-triage --body-file /tmp/s/i.md", "expect": "allow"},
   {"cmd": "gh issue create --title t --label needs-triage --body-file /tmp/s/141/issue.md", "expect": "allow"},
   {"cmd": "gh issue comment 12 --body-file - <<'EOF'\nFound while working on #141.\nEOF", "expect": "allow"},

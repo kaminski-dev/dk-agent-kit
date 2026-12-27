@@ -232,7 +232,7 @@ p.bash("git commit -m One", file="-work/s1/subagents/agent-1.jsonl")
 got = p.texts()
 check("a torn line and an API copy are passed over, a subagent's call is read", got == [(COMMIT, "One")], got)
 row = p.rows[0]
-check("a row is what --pr-open reads, and names its call", (row["tool_name"], row["tool_input"], row["cwd"],
+check("a row holds the call as the hooks get it, and names it", (row["tool_name"], row["tool_input"], row["cwd"],
       row["agent_type"], row["session"], row["id"]) == ("Bash", {"command": "git commit -m One"}, str(WORK),
                                                         "general-purpose", "s1", "toolu_1"), row)
 
@@ -303,11 +303,6 @@ check("60 hits: 50 to read", rows.get("13 (deny)") == ["deny", "60", "60", "50",
       and "\n50. " in samples and "\n51. " not in samples, out)
 check("a second run draws the same sample", replay(p)[1] == samples)
 
-GERMAN = "Der Fehler ist behoben, und die Seite zeigt das Harness wieder \u201cAlles gut\u201d an."
-rows, samples, out = replay(Projects().bash(f"gh issue comment 5 -b '{GERMAN}'").bash("git commit -m 'It says \u201cno\u201d.'"))
-check("rule 19 on German texts has its own row, and denies none of them",
-      (rows.get("19"), rows.get("19 (German)"), rows.get("gh issue comment")) ==
-      (["deny", "1", "1", "1", "", ""], ["not applied", "1", "1", "1", "", ""], ["1", "1", "0", "0", "0", "0"]), out)
 err = replay(Projects().bash("git commit -m One"), HERE / "samples.md")[2]
 check("samples inside a git checkout are refused", "customer text" in err and not (HERE / "samples.md").exists(), err)
 

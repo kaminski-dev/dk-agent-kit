@@ -253,10 +253,6 @@ def lint(text, skip_lines=(), lang=None):
     return [hit for _, hit in sorted(found)]
 
 
-class Usage(Exception):
-    pass
-
-
 UNREADABLE = (OSError, UnicodeDecodeError)
 
 
@@ -272,24 +268,14 @@ def read(name):
 
 
 def arguments(argv):
-    """The files to check, those --skip-lines names, and --lang's value or None."""
-    if argv[:1] != ["check"]:
-        raise Usage
-    files, skip, lang, rest = [], [], None, iter(argv[1:])
-    for arg in rest:
-        if arg == "--skip-lines":
-            skip.append(next(rest, None))
-        elif arg == "--lang":
-            lang = next(rest, None)
-            if lang not in LANGUAGES:
-                raise Usage
-        elif arg.startswith("-") and arg != "-":
-            raise Usage
-        else:
-            files.append(arg)
-    if not files or None in skip:
-        raise Usage
-    return files, skip, lang
+    import argparse  # here, since the hooks that load this file need none of it
+    parser = argparse.ArgumentParser(prog="dk-unslop", usage=usage().replace("%", "%%"), add_help=False,
+                                     allow_abbrev=False)
+    parser.add_argument("command", choices=["check"])
+    parser.add_argument("files", nargs="+")
+    parser.add_argument("--skip-lines", action="append", default=[])
+    parser.add_argument("--lang", choices=LANGUAGES)
+    return parser.parse_intermixed_args(argv)
 
 
 def main(argv):
@@ -298,24 +284,21 @@ def main(argv):
     if argv in (["--help"], ["-h"]):
         print(usage())
         return 0
+    args = arguments(argv)
     try:
-        files, skip, lang = arguments(argv)
-        skip_lines = [line for name in skip for line in read(name).splitlines()]
-    except Usage:
-        print(usage(), file=sys.stderr)
-        return 2
+        skip_lines = [line for name in args.skip_lines for line in read(name).splitlines()]
     except UNREADABLE as e:
         print(f"dk-unslop: cannot read a --skip-lines file: {e}", file=sys.stderr)
         return 2
     denied = unread = False
-    for name in files:
+    for name in args.files:
         try:
             text = read(name)
         except UNREADABLE as e:
             print(f"dk-unslop: cannot read {name}: {e}", file=sys.stderr)
             unread = True
             continue
-        for hit in lint(text, skip_lines, lang):
+        for hit in lint(text, skip_lines, args.lang):
             print(f"{'hint ' * (hit.level == 'hint')}{name}:{hit.line}: rule {hit.rule}: {hit.phrase}")
             denied |= hit.level == "deny"
     return 2 if unread else int(denied)

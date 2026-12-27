@@ -374,21 +374,23 @@ def case_a_slot_that_frees_too_late_for_the_gate_denies_the_push_as_busy(root):
 
 
 def case_a_hash_that_leaves_the_gate_less_time_than_its_last_pass_took_denies_the_push(root):
-    # The gate's last pass took 2 s (under a 6 s timeout, so a loaded machine still stores it) and the push has 4 s.
-    # The slot is free, but git takes 3 s over the tree's diff, so 1 s is left once the tree is hashed: the gate
-    # must not start, or it is killed and the push goes out ungated.
+    # The gate's last pass took 2 s and the push has 8 s. The holder's gate frees the slot after 2 s, well inside the
+    # wait, and from then on git takes 5 s over the tree's diff, so at most 1 s is left once the tree is hashed: the
+    # gate must not start, or it is killed and the push goes out ungated.
     main, wt = make_checkout(root, "slow-hash", "#!/bin/sh\ntouch .gate-ran\nsleep 2\n")
-    env = {"DK_PUSH_GATE_TIMEOUT": "4"}
-    assert run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "6"}) == (0, None, "")
-    assert gate_ran(wt, forget=True)
-    with open(os.path.join(wt, "src.txt"), "w") as f:
-        f.write("new\n")
-    bin_dir = os.path.join(root, "slow-hash-bin")
-    os.makedirs(bin_dir)
-    with open(os.path.join(bin_dir, "git"), "w") as f:
-        f.write(f"#!/bin/sh\ncase \" $* \" in *\" diff \"*) sleep 3;; esac\nexec {shutil.which('git')} \"$@\"\n")
-    os.chmod(os.path.join(bin_dir, "git"), 0o755)
-    code, out, err = run(main, f"cd {wt} && git push", env={**env, "PATH": bin_dir + os.pathsep + os.environ["PATH"]})
+    env = {"DK_GATE_SLOTS": "1", "DK_PUSH_GATE_TIMEOUT": "8"}
+    assert run(main, f"cd {wt} && git push", env=env) == (0, None, "") and gate_ran(wt, forget=True)
+    write(wt, {"src.txt": "new\n"})
+    flag, freed = os.path.join(root, "hash-holder.started"), os.path.join(root, "hash-holder.freed")
+    write(root, {"slow-hash-bin/git": f"#!/bin/sh\ncase \" $* \" in *\" diff \"*) test -e {freed} && sleep 5;; esac\n"
+                                      f"exec {shutil.which('git')} \"$@\"\n"}, executable=True)
+    _, holder = make_checkout(root, "hash-holder", f"#!/bin/sh\ntouch {flag}\nsleep 2\ntouch {freed}\n")
+    hand = hand_run(holder, flag, env)
+    try:
+        code, out, err = run(main, f"cd {wt} && git push", env={
+            **env, "PATH": os.path.join(root, "slow-hash-bin") + os.pathsep + os.environ["PATH"]})
+    finally:
+        hand.wait(timeout=20)
     reason = denial(out)
     assert code == 0 and reason, (code, out, err)
     assert "the last pass took" in reason and "push again" in reason and "did not run" in reason, reason
