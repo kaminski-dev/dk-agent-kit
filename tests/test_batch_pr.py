@@ -622,5 +622,15 @@ check("unrelated ignored files: exits 0, the branches move, the ignored files st
       and (ws.repo / "build" / "out.js").exists() and (ws.repo / "debug.log").exists(), (r.returncode, r.stdout, r.stderr))
 ws.remove()
 
+# The worktree registered for pre-main was deleted by hand: git still lists it, and pre-main moves without it.
+ws = finish_ws()
+ws.git("worktree", "add", "-q", str(ws.root / "pm"), "pre-main")
+shutil.rmtree(ws.root / "pm")
+r, gc = run_finish(ws)
+check("a registered worktree gone from disk: exits 0, the branches move, the setup runs in the one that is there",
+      r.returncode == 0 and refs(ws) == [ws.merged] * 4 and (ws.repo / "installed").exists() and len(gc) == 1,
+      (r.returncode, r.stdout, r.stderr[-300:]))
+ws.remove()
+
 print(f"{len(failures)} failures")
 sys.exit(1 if failures else 0)
