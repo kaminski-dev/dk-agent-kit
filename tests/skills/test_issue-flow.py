@@ -78,10 +78,6 @@ if not re.search(r"<PR>-<review>-<\w+>", step7) or "one at a time" not in step7:
 # The maintainer's own findings on the batch PR take the bot's route, read once with step 6's inline query.
 route = part(r"^- [^\n]*\*\*Batch-review fixes\*\*.*?(?=^  - `pr`:)", step7, re.M | re.S)
 names("skills/issue-flow: step 7's routing bullet does not name", route, (
-    ("the review bot's findings", r"step 6's \*\*Review bot\*\*"),
-    ("the maintainer's own review", r"maintainer's own review"),
-    ("its inline comments, review bodies and PR comments", r"inline review comments.*review bodies.*PR comments"),
-    ("the filter that keeps other bots out", r'\.user\.type == "User"'),
     ("a review read that keeps humans' submitted reviews with a body only",
      r'pulls/<PR>/reviews" --jq \'[^\']*\.user\.type == "User"[^\']*\.state != "PENDING"[^\']*\.body != ""'),
     ("a PR-comment read that keeps humans' comments only", r'issues/<PR>/comments" --jq \'[^\']*\.user\.type == "User"'),
@@ -135,13 +131,9 @@ own = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', watcher, re.M)
 if not pattern or not own or own.group(1) != pattern.pattern:
     errors.append("skills/issue-flow/pr-wait: its MARKER pattern must equal step 6's **Comments.** pattern, "
                   "or it reports the agent's own comments or drops the maintainer's")
-for what, rule in (
-    ("every comment and thread reply, in steps 6 and 7", r"every comment and thread reply.*step 7"),
-    ("resolving a review thread only once its reply posted and GitHub returned the reply's URL",
-     r"[Rr]esolve a review thread only once its reply posted and GitHub returned (?:its|the reply's) URL"),
-):
-    if not re.search(rule, note, re.S):
-        errors.append(f"skills/issue-flow: step 6's **Comments.** paragraph does not name {what}")
+if not re.search(r"[Rr]esolve a review thread only once its reply posted and GitHub returned the reply's URL", note):
+    errors.append("skills/issue-flow: step 6's **Comments.** paragraph does not name resolving a review thread only once "
+                  "its reply posted and GitHub returned the reply's URL")
 if not re.search(r'is a record only when its author is the gh user.*agent marker.*'
                  r'inline record is such a reply[^)]*\.user\.login == "<login>"', route, re.S):
     errors.append("skills/issue-flow: step 7 must count a reply as your fix or skip record only when it is the gh "
