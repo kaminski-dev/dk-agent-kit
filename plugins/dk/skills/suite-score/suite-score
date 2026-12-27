@@ -212,10 +212,10 @@ class Reader:
                     if not tests:  # a panic outside a test's own goroutine, or in TestMain
                         fails(package, ())
                 go_tests, hanging = [], False
-            # Vitest: ` FAIL  <file> > <test>`, or ` FAIL  <file> [ <file> ]` for a file that did not load.
+            # Vitest: ` FAIL  <file> > <test>`, where the test's name can hold a file's too, or ` FAIL  <file> [ <file> ]` for a file that did not load.
             elif m := re.match(r"\s*RUN\s+v\S+\s+(/.*\S)", line):
                 vitest_root = pathlib.Path(m.group(1))
-            elif m := re.match(r"\s*FAIL\s+(?:.*?\s)?(\S+\.[cm]?[jt]sx?)(?: > (.+?)| \[ .+ \])\s*$", line):
+            elif m := re.match(r"\s*FAIL\s+(?:.*?\s)??(\S+\.[cm]?[jt]sx?)(?: > (.+?)| \[ .+ \])\s*$", line):
                 path, test = m.groups()
                 files = self.ending(path)
                 if vitest_root and (vitest_root / path).is_relative_to(self.tree):
