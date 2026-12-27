@@ -135,3 +135,28 @@ Search: on 2026-12-22, `tests/hooks/extract_texts.py 2026-11-22 2026-12-21 <call
 Search: on 2026-12-23, the 10,078 distinct Bash calls in the 538 transcripts under `~/.claude/projects`, which on this machine start on 2026-12-22. 189 name `pr-wait`, 29 of them with a loop keyword at a command start. A script split each of the 189 with `split()` of `guard-bash.py` and listed the calls where a segment between a loop keyword and its `done` or `end` runs `pr-wait`: 3 calls. Two are #300's own trials, which read three PRs once each. The third restarts a watcher without `--once` and ran in the background. None repeats `--once` on one PR. The flag is new with #300, so a search from January 2027 on says more.
 
 A hit is a foreground loop that reads the same PR with `--once` more than once.
+
+### Five shapes of a push that the guard reads wrong (#328)
+
+The slop audit of 2026-12-25 found five shapes the guard judges wrongly. Verdicts with #328's fixes in, in a checkout on `feat/x` and in one on `main`:
+
+| Command | On `feat/x` | On `main` | Right answer |
+|---|---|---|---|
+| `bash -euo pipefail -c 'git push origin main'` | allow | allow | deny |
+| `git push --all`, `git push --branches` | allow | deny | deny |
+| `git push --tags` | allow | deny | allow |
+| `time (git push origin main)` | allow | allow | deny |
+| `case $x in (a) git push origin main;; esac` | allow | allow | deny |
+| `(cd <feature checkout>); git push`, the same `cd` in `$(…)` or `bash -c` | allow | allow | deny on `main` |
+| `(cd <main checkout>); git push`, the same `cd` in `$(…)` or `bash -c` | deny | deny | allow on `feat/x` |
+| `echo "${a:-don't}"; git push origin main; echo "${b:-don't}"` | allow | allow | deny |
+
+- **`bash -euo pipefail -c`**: only `-o` alone is read as the option that takes the next word, so `pipefail` ends the options and the script is not split.
+- **`--all`, `--branches`, `--tags`**: the push is judged by the current branch, whatever the option adds or leaves out.
+- **`time (…)` and `case … in (a)`**: the `(` is read as the start of a word, so the commands inside are not split.
+- **A `cd` inside `(…)`, `$(…)` or `bash -c`**: the guard moves the directory for the commands after it too.
+- **A quote or brace inside a double-quoted `${…}`**: the splitter reads on to the next one, so the commands between the two are taken for text.
+
+Search: on 2026-12-25 the audit looked for each shape in the 37,828 distinct Bash commands of every transcript on the maintainer's machine, its own left out, and found no hit. On 2026-12-27 a script searched the 52,704 distinct commands left in an extract of 3,046 transcripts (2026-12-22 to 2026-12-27) without the audit's calls and those about the guard itself. No command has `bash -euo pipefail -c`, a push with one of the three options, or a `case` pattern that opens with `(`. 78 have `time (`, none with a `git push`. 183 have a quote or brace inside a double-quoted `${…}`; the one that also pushes is denied for another reason. 6 have both a `cd` in `(…)` or `bash -c` and the text `git push`, and none of them pushes from a directory that `cd` gives.
+
+A hit is a push or another command the guard denies that runs through one of the first, third or fifth shapes, or a push whose verdict one of the other two gets wrong.
