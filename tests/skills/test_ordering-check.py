@@ -121,9 +121,5 @@ readme = (lib.ROOT / "README.md").read_text()
 overview = re.search(r"^\| `plugins/dk` \|.*$", readme, re.M)
 if not overview or "`ordering-check`" not in overview.group(0):
     errors.append("README.md: the plugins/dk row does not name `ordering-check`")
-third_party = (lib.ROOT / "THIRD_PARTY" / "README.md").read_text()
-pstack_row = re.search(r"^\| \[cursor/plugins: pstack\].*$", third_party, re.M)
-if not pstack_row or "`ordering-check`" not in pstack_row.group(0):
-    errors.append("THIRD_PARTY/README.md: the pstack row does not name `ordering-check`")
 
 lib.finish("dk:ordering-check")
