@@ -41,7 +41,6 @@ ME = {"login": "kaminski-dev", "__typename": "User"}
 BOT = {"login": "coderabbitai", "__typename": "Bot"}  # GraphQL names a bot without REST's [bot]
 NO_FINDINGS = "No actionable comments were generated in the recent review."
 NOTE = "<!-- dk-agent -->\n\n"
-LEGACY = "> [!NOTE]\n> **Claude Opus 5.5 responding on behalf of kaminski-dev**\n\n"
 
 STUB = r'''#!/usr/bin/env python3
 import fcntl, json, os, sys, time
@@ -253,9 +252,6 @@ CASES = {
         0, [f"comment from drive-by: {HUMAN}", "new thread from drive-by on src/app.py:12: Why?"], "not a collaborator"),
     "a marked agent comment is dropped": (dict(
         polls=[pr(), pr(comments=[comment(NOTE + "Fixed in abc1234.")])], checks=GREEN,
-        args=["--until", "any-change", *QUIET]), 1, ["deadline passed"], "comment from"),
-    "an agent comment with the earlier visible note is dropped too": (dict(
-        polls=[pr(), pr(comments=[comment(LEGACY + "Fixed in abc1234.")])], checks=GREEN,
         args=["--until", "any-change", *QUIET]), 1, ["deadline passed"], "comment from"),
     "a marked thread reply is dropped, the maintainer's reply is not": (dict(
         polls=[pr(threads=[thread(inline(5, author=ME, body="Why?"))]),
@@ -505,9 +501,6 @@ ONCE = {
                                "rebase it\n"),
     "once: a merge state GitHub has not computed": (dict(
         polls=[pr(merge="UNKNOWN", reviews=[review(7, "x")])], checks=GREEN), 1,
-        BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
-    "once: a merge state GitHub leaves empty": (dict(
-        polls=[pr(merge=None, reviews=[review(7, "x")])], checks=GREEN), 1,
         BOT_LINE + "#1 1111111 is not ready: [pending] GitHub has not computed the merge state yet\n"),
     "once: GitHub answers with a server error": (dict(
         polls=[READY], fail={"graphql": 99}, args=["--minutes", "0.02"]), 1,

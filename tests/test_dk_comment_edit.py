@@ -122,8 +122,8 @@ calls = (root / ".tracker" / "calls.log").read_text()
 check("a refusal sends no PATCH", calls.count("PATCH") == 5, calls)
 
 watcher = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', WATCHER.read_text(), re.M)
-own = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', CMD.read_text(), re.M)
-check("its MARKER pattern is pr-wait's, which tests/skills/test_issue-flow.py ties to the skill's marker",
+own = re.search(r'^NEW_BODY = re\.compile\(r"([^"\n]+)"\)$', CMD.read_text(), re.M)
+check("the pattern of a new body is pr-wait's MARKER, which tests/skills/test_issue-flow.py ties to the skill's marker",
       bool(watcher and own and watcher.group(1) == own.group(1)), (own and own.group(1), watcher and watcher.group(1)))
 shutil.rmtree(root, ignore_errors=True)
 finish()

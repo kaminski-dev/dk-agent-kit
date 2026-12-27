@@ -113,8 +113,7 @@ try:
 except re.error:
     pattern = None
 # The maintainer wants no visible attribution on comments (2026-11-27): the agent's mark is an HTML comment, which
-# GitHub renders as nothing, and comments posted before it, which open with the visible note, still count as ours.
-LEGACY = "> [!NOTE]\n> **Claude Opus 5.5 responding on behalf of kaminski-dev**\n\nFixed in abc1234."
+# GitHub renders as nothing.
 if template != "<!-- dk-agent -->\n":
     errors.append("skills/issue-flow: step 6 needs a **Comments.** paragraph whose ```md template is the one line "
                   "`<!-- dk-agent -->`, a marker GitHub renders as nothing")
@@ -122,7 +121,7 @@ elif not pattern:
     errors.append("skills/issue-flow: step 6's **Comments.** paragraph must give the marker as a Python `re` pattern")
 else:
     ours = template + "\nFixed in abc1234."
-    for body, own in ((ours, True), (ours.replace("\n", "\r\n"), True), (LEGACY, True), (LEGACY.replace("\n", "\r\n"), True),
+    for body, own in ((ours, True), (ours.replace("\n", "\r\n"), True),
                       ("> [!NOTE]\n> The deploy window is 48 h.\n\nPlease check.", False),
                       ("Quoting it:\n\n" + ours, False), ("Please check. <!-- dk-agent -->", False)):
         if bool(pattern.match(body)) != own:

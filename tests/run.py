@@ -71,8 +71,8 @@ CHECKS = [
     # It also runs dk:post-deploy-check's `due` on the fixture issues both read (#227), and bootstrap.sh, whose
     # merge of the settings fragment the setup line repeats (#282).
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
-                                                   AWAITING, BIN + "dk-runs", "bootstrap.sh", "settings/*",
-                                                   HOOKS_JSON]),
+                                                   SKILLS + "issue-flow/repo-owner", AWAITING, BIN + "dk-runs",
+                                                   "bootstrap.sh", "settings/*", HOOKS_JSON]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
@@ -84,7 +84,7 @@ CHECKS = [
     skill("diagnosing-bugs"),
     skill("handoff"),
     skill("implement"),
-    skill("implement-spec", "plugins/dk/evals/_fixture/bin/gh"),
+    skill("implement-spec", SKILLS + "triage/ready.py", SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"),
     skill("issue-flow", "tests/test_pr_wait.py"),
     skill("modernize"),
     skill("ordering-check"),
@@ -93,7 +93,7 @@ CHECKS = [
     skill("retro"),
     skill("setup"),
     skill("suite-score"),
-    skill("triage"),
+    skill("triage", SKILLS + "issue-flow/repo-owner"),
     skill("verify"),
     skill("unslop"),
     skill("verify-doc-check", BIN + "dk-runs"),
@@ -114,15 +114,15 @@ CHECKS = [
                                         "tests/fixtures/suite_score/*"]),
     Check("tests/test_retro_extract.py", [SKILLS + "retro/extract.py"], fast=True),
     Check("tests/test_probe.py", [SKILLS + "writing-for-agents/probe"]),
-    Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", AWAITING], fast=True),
+    Check("tests/test_post_deploy_due.py", [SKILLS + "post-deploy-check/due", SKILLS + "issue-flow/repo-owner", AWAITING], fast=True),
     # It runs dk-comment-review for the comment lines that hold ready (#263).
     Check("tests/test_pr_wait.py", [SKILLS + "issue-flow/pr-wait", HOOKS + "comment-review.py",
-                                    BIN + "dk-comment-review"]),
+                                    BIN + "dk-comment-review", SKILLS + "issue-flow/repo-owner"]),
     Check("tests/test_repo_owner.py", [SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
-    # review-notes reads the remotes and a fork's parent through repo-owner.
+    # review-notes, batch.py, pr-wait, due and ready.py load repo-owner; preflight.py loads ready.py.
     Check("tests/test_review_notes.py", [SKILLS + "code-review/review-notes", SKILLS + "issue-flow/repo-owner",
                                          "plugins/dk/evals/_fixture/bin/gh"]),
-    Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
+    Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", SKILLS + "issue-flow/repo-owner", "plugins/dk/evals/_fixture/bin/gh"]),
     # tests/_lib.py, which the script and hook tests share, is mapped nowhere, so a change to it runs every check.
     Check("tests/test_lib.py", fast=True),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
