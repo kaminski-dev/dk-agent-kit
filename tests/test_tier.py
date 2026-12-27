@@ -13,7 +13,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
 GUARD = ROOT / "plugins" / "dk-guard" / "scripts" / "guard-bash.py"
 TEMPLATE = ROOT / "plugins" / "dk" / "skills" / "setup" / "workflow-parameters.md"
@@ -21,13 +23,6 @@ TEMPLATE = ROOT / "plugins" / "dk" / "skills" / "setup" / "workflow-parameters.m
 LIST = "# Workflow\n\n## Risk paths\n\n- Migrations: `*migrations/*`\n- Mail: `*mail*`, `*sms*`\n\n## Evidence\n\n- `*.go`\n"
 tempfile.tempdir = tempfile.mkdtemp(prefix="dk-tier-test-")
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def sh(cwd, *args):
@@ -547,5 +542,4 @@ if section:
     commit(d)
     expect("setup's default list: a small UI change is small", d, "small")
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

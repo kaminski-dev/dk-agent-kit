@@ -18,7 +18,9 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 SCORE = ROOT / "plugins" / "dk" / "skills" / "suite-score" / "suite-score"
 UNITTEST = f"{sys.executable} -m unittest discover -s tests -t ."
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score-test-")).resolve()
@@ -26,14 +28,7 @@ TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score-test-")).resolve()
 for name in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True).stdout.split():
     os.environ.pop(name, None)
 os.environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
-failures = []
 sections = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}") + "\n", end="")  # one write, so whole lines
-    if not ok:
-        failures.append(name)
 
 
 def sh(cwd, *args):
@@ -923,5 +918,4 @@ with ThreadPoolExecutor(4) as pool:
     for queued in longest_first:
         pool.submit(run_section, *queued)
 shutil.rmtree(TMP, ignore_errors=True)
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

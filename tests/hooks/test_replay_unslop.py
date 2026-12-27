@@ -9,18 +9,14 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+from _lib import check, finish
+
 HERE = pathlib.Path(__file__).resolve().parent
 TMP = tempfile.TemporaryDirectory(prefix="replay-unslop-")
 DIR = pathlib.Path(TMP.name).resolve()
 WORK = DIR / "work"
 WORK.mkdir()
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 class Projects:
@@ -355,5 +351,4 @@ check("--base with another guard: the commands whose verdict or reason changed, 
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "no-such-ref")
 check("--base with an unknown ref: a nonzero exit that names it", r.returncode and "--base no-such-ref" in r.stderr, r)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

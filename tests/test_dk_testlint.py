@@ -12,18 +12,13 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-testlint"
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
 tempfile.tempdir = tempfile.mkdtemp(prefix="dk-testlint-test-")
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def sh(cwd, *args):
@@ -311,5 +306,4 @@ d = repo({"docs/agents/workflow.md": "## Mock boundaries  \n\nWhat `these.ts` ar
 got, want = command.boundaries(d)[1], tier.section_globs(d, "Mock boundaries")
 check("the boundaries are the globs `tier` reads in a section", got == want and len(want) == 4, (got, want))
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

@@ -16,17 +16,12 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import check, finish
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
 SYSTEM = "/usr/bin:/bin"  # git and sh for the hooks; a python3 there comes after every fixture interpreter
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def interpreter(path, name, works=True):
@@ -258,8 +253,7 @@ def main():
         check("no guard-bash.py in the plugin: the guard's command fails",
               got.status != 0 and not got.stdout.strip(), got)
 
-    print(f"\n{'FAIL' if failures else 'ok'}: {len(failures)} failed")
-    sys.exit(1 if failures else 0)
+    finish()
 
 
 if __name__ == "__main__":

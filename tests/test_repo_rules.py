@@ -9,26 +9,17 @@ untracked, as tests/run.py reads them) and run against fixture diffs first. With
 say so: CI fetches the full history for them.
 """
 import fnmatch
-import importlib.util
 import pathlib
 import re
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("run", ROOT / "tests" / "run.py")
-run = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(run)
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+import run
+from _lib import ROOT, check, finish
 
 BASE = "origin/main"
 GUARD = "plugins/dk-guard/"
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def untested(paths, deleted=()):
@@ -154,5 +145,4 @@ unsafe = [f"{p.relative_to(ROOT)}:{n}" for d in ("tests", "plugins", "upstream")
           for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1) if 'cd "$(mktemp' in line]
 check("no script enters a temp directory it may have failed to make", not unsafe, unsafe)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

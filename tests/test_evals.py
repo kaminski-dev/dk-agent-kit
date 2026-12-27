@@ -19,21 +19,15 @@ import tempfile
 import time
 import traceback
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 EVALS = ROOT / "plugins" / "dk" / "evals"
 REFERENCE = pathlib.Path(__file__).resolve().parent / "evals"
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
 
-failures = []
 POOL = concurrent.futures.ThreadPoolExecutor(4)
 sections = []
-
-
-def check(name, ok, detail=""):
-    # One write per line: print's own newline is a second one, which another section's line can get in front of.
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}") + "\n", end="")
-    if not ok:
-        failures.append(name)
 
 
 def section(fn, *args):
@@ -1789,5 +1783,4 @@ for name, done in sections:
     error = done.exception()
     if error:
         check(f"section {name} runs to its end", False, "".join(traceback.format_exception(error)))
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

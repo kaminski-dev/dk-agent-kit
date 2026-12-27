@@ -8,15 +8,10 @@ import sys
 import tempfile
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 CMD = ROOT / "plugins/dk-guard/bin/dk-comment-review"
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def git(path, *args):
@@ -346,5 +341,4 @@ with tempfile.TemporaryDirectory() as tmp:
               (code, err))
     os.chmod(env["DK_COMMENT_REVIEW_DIR"], 0o755)
 
-print(f"\n{'FAILED: ' + ', '.join(failures) if failures else 'all passed'}")
-sys.exit(1 if failures else 0)
+finish()

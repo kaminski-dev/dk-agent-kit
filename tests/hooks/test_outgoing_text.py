@@ -12,16 +12,12 @@ import sys
 import tempfile
 import time
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+from _lib import check, finish
+
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "plugins" / "dk-guard" / "scripts"
 SLOP = "It ran — then stopped."
 sys.dont_write_bytecode = True
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def load(path):
@@ -133,5 +129,4 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
     got = bash(SCRIPTS, f"git commit -m '{SLOP}'")
     check("the same commit with the lint as it ships is denied", got[:2] == (0, "deny"), got)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

@@ -23,7 +23,9 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
 TRIGGER = "ALWAYS-PROBE-MARK"
 
@@ -42,14 +44,6 @@ if not short:
 WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dkp-", dir=short[0]))
 repo_numbers = itertools.count(1)
 atexit.register(shutil.rmtree, WORK_OUTSIDE_TMP, ignore_errors=True)
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}") + "\n", end="")
-    if not ok:
-        failures.append(name)
 
 
 STANDIN = r'''#!/usr/bin/env python3
@@ -672,5 +666,4 @@ def run(section):
 
 with ThreadPoolExecutor(max_workers=8) as pool:
     list(pool.map(run, SECTIONS))
-if failures:
-    sys.exit(f"{len(failures)} failed")
+finish()

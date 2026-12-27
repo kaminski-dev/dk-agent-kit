@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Checks tests/run.py: its path map against fixture diffs, its diff read in a fixture repo, its runs with
 stand-in checks, and that the map knows every check file on disk."""
-import importlib.util
 import os
 import pathlib
 import re
@@ -9,18 +8,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("run", ROOT / "tests" / "run.py")
-run = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(run)
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+import run
+from _lib import ROOT, check, finish
 
 
 every = {c.name for c in run.CHECKS}
@@ -212,5 +202,4 @@ trigger = trigger.group(1) if trigger else ""
 check("CI: one run per push to a PR branch (pull_request, and push only on main)",
       "  pull_request:" in trigger and re.search(r"^  push:\n    branches: \[main\]$", trigger, re.M) is not None, trigger)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

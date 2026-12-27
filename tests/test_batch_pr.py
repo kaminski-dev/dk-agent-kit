@@ -16,21 +16,15 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 SCRIPT = ROOT / "plugins" / "dk" / "skills" / "batch-pr" / "batch.py"
 REVIEW = ROOT / "plugins" / "dk" / "skills" / "batch-pr" / "review.py"
 FINISH = ROOT / "plugins" / "dk" / "skills" / "batch-pr" / "finish.py"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
 ORIGIN = "https://github.com/acme/ledger.git"
 INHERITED = "kaminski-dev/dk-agent-kit"
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def pr(number, base, head, state, body, merge_commit=None):
@@ -632,5 +626,4 @@ check("a registered worktree gone from disk: exits 0, the branches move, the set
       (r.returncode, r.stdout, r.stderr[-300:]))
 ws.remove()
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()
