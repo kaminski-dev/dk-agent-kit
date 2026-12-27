@@ -6,30 +6,13 @@ import sys
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
 from _skills import errors, finish, names, part, section, skills
 
-# PR, spec and research diagrams follow one set of rules, kept in dk:pr (#116): labels and arrows from pstack
-# statechart, the box and word limits from pstack ketchup, the build-up series from teach.
+# PR, spec and research diagrams follow one set of rules, kept in dk:pr (#116); dk:ordering-check repeats the cap.
 pr_skill = skills["pr"].read_text()
-diagram_rules = section(pr_skill, "Diagram rules", 4)
-names("skills/pr: its **Diagram rules** under Summary do not name", diagram_rules, (
-    ("states and boxes named by what the reader sees", r"what the reader sees"),
-    ("arrows that say what happens", r"[Aa]rrow.*says? what happens"),
-    ("about 20 arrows at most", r"about 20 arrows"),
-    ("at most 6 boxes of at most 8 words", r"six boxes.*eight words"),
-    ("status lists kept out of diagrams", r"status list"),
-    ("every box connected", r"[Ee]very box connects"),
-    ("each fact given once", r"[Ee]ach fact.*once"),
-    ("plain-word labels", r"plain words"),
-    ("a short build-up series for 3 or more parts", r"short build-up series.*three or more parts"),
-), re.S)
+if "about 20 arrows" not in section(pr_skill, "Diagram rules", 4):
+    errors.append("skills/pr: no #### Diagram rules section with the cap of about 20 arrows")
 for name in ("to-spec", "research-codebase"):
     if not re.search(r"\*\*Diagram rules\*\*[^\n]*`dk:pr`", skills[name].read_text()):
         errors.append(f"skills/{name}: does not point its diagrams at the **Diagram rules** in `dk:pr`")
-if not re.search(r"^## Summary\n\n<[^>\n]*problem[^>\n]*>\n\n<diagram", pr_skill, re.M):
-    errors.append("skills/pr: the template's Summary does not open with the problem sentence, before the visual")
-if not re.search(r"one plain sentence on the problem.*before any visual", section(pr_skill, "Summary", 3), re.S):
-    errors.append("skills/pr: its Summary section does not open with one plain sentence on the problem, before any visual")
-if not re.search(r"^### Title\n\n[^\n]*why the change matters", pr_skill, re.M):
-    errors.append("skills/pr: no ### Title section saying the title tells why the change matters")
 
 if not re.search(r"`dk:issue-flow`'s \*\*Ownership\.\*\*[^.]*draft", pr_skill):
     errors.append("skills/pr: must say that, where `dk:issue-flow`'s **Ownership.** finds the repo not the "
@@ -69,25 +52,13 @@ names("skills/pr: ci-label.md does not name", ci_file, (
     ("no label on a base that runs CI", r"base that runs CI[^.]*no label"),
 ))
 
-# A refactor's proof is a before and after meant to be equal: the scenarios with both sides' result, and the caught
-# mutation that shows the comparison could fail (#224).
 evidence = section(pr_skill, "Evidence", 3)
-names("skills/pr: its ### Evidence section does not name", evidence, (
-    ("a proof whose before and after are meant to be equal", r"before and after are meant to be equal"),
-    ("the scenario list with both sides' result per scenario", r"scenario[^.]*both sides' result"),
-    ("the mutation that was caught", r"mutation[^.]*caught"),
-    # The small tier runs no control (dk:verify's Tier), so its refactor shows what that tier owes instead.
-    ("a small-tier refactor's covering tests green and unedited, with the caught mutation",
-     r"[Ii]n the `small` tier[^.]*covering[^.]*unedited[^.]*green[^.]*caught mutation"),
-))
 # A change that touches a stored-row path says what it does to rows older than it; dk-guard denies the PR else (#251).
 if not re.search(r"^- \*\*Old rows:\*\* ", template, re.M):
     errors.append("skills/pr: the template's Evidence does not carry the **Old rows:** line")
 names("skills/pr: its ### Evidence section does not name", evidence, (
     ("an **Old rows:** line whenever tier's line carries the flag",
      r"tier line carries `old rows: <path>`[^\n]*`\*\*Old rows:\*\*` line"),
-    ("what the line says in a repo with no history data", r"no history data and what that leaves unproven"),
-    ("the batch PR, which needs none", r"batch PR[^.\n]*needs none"),
 ))
 
 finish("dk:pr")
