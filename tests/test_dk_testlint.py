@@ -31,15 +31,11 @@ def lint(d, *args, cwd=None):
     return out.returncode, out.stdout.splitlines(), out.stderr.strip()
 
 
-def found(d, *args):
-    """The exit code, and each finding's `<path>:<line>: <rule>`."""
-    code, lines, err = lint(d, *(args or ("base",)))
-    return (code, [": ".join(line.split(": ")[:2]) for line in lines]) if code != 2 else (code, err)
-
-
-def expect(name, d, want, *args):
-    got = found(d, *args)
-    check(name, got == (1 if want else 0, want), got)
+def expect(name, d, want):
+    """Whether `dk-testlint base` finds `want`, each finding as its `<path>:<line>: <rule>`."""
+    code, lines, err = lint(d, "base")
+    got = [": ".join(line.split(": ")[:2]) for line in lines]
+    check(name, (code, got) == (1 if want else 0, want), (code, got, err))
 
 
 def rule_case(name, files, want):
@@ -255,19 +251,7 @@ if snippet:
 # dk-guard and dk install apart, so dk-testlint carries its own copy of `tier`'s test-file definition.
 
 command, tier = load(CMD), load(TIER)
-mine, tiers = command.is_test_file, tier.is_test_file
-TESTS = [*SHAPES, "shelf_test.go", "test_shelf", "a/shelf_test", "a/list.test.tsx", "tests/fixtures/book.json",
-         "a/testdata/book.json", "web/list.snap",
-         "src/test/java/shop/Fakes.java", "core/src/test/resources/book.json", "it/ShelfTest.java", "it/ShelfTests.java",
-         "it/ShelfIT.java", "it/ShelfTest.kt", "it/ShelfTest.scala"]
-OTHERS = ["web/latest.ts", "web/contest.ts", "web/test.ts", "web/a.test.snap.ts", "web/a.tests.ts", "test/a.ts",
-          "web/mytests/a.ts", "Tests/a.ts", "web/e2e.ts", "internal/shelf_test.gen.go", "web/spec.ts", "tests", "testdata",
-          "src/main/java/shop/Contest.java", "src/main/java/shop/Audit.java", "test/java/shop/Shelf.java",
-          "mysrc/test/Shelf.java", "src/testing/Shelf.java", "web/ShelfTest.ts"]
-apart = [path for path in TESTS + OTHERS if mine(path) != tiers(path)]
-check("the test files are those `tier` counts", not apart, apart)
-check("and the paths compared hold both kinds", all(map(mine, TESTS)) and not any(map(mine, OTHERS)),
-      [p for p in TESTS if not mine(p)] + [p for p in OTHERS if mine(p)])
+check("the test files are those `tier` counts", command.TEST_FILE == tier.TEST_FILE, (command.TEST_FILE, tier.TEST_FILE))
 # And its own reading of a workflow.md section.
 d = repo({"docs/agents/workflow.md": "## Mock boundaries  \n\nWhat `these.ts` are:\n\n* `@/a/*`, `b/*.go`\n  - nested: `c?.ts`\n"
                                      "`d.ts`\n### Sub\n- `e.ts`\n- none\n\n## Next\n\n- `f.ts`\n"})
