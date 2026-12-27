@@ -802,6 +802,38 @@ def review_388():
           and "TypeError" in empty.stderr, empty.stderr[-500:])
     shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
+# The stand-in refuses what it does not implement (#341): a write it dropped with exit 0 would look like a success.
+@section
+def gh_refuses():
+    ws = scaffold("implement-wave")
+    state_file = ws / ".tracker" / "state.json"
+    before = state_file.read_text()
+    for command, named in (("issue create --title child --body y --parent 353", "--parent"),
+                           ("issue edit 353 --add-sub-issue 376", "--add-sub-issue"),
+                           ("issue edit 353 --add-lable bug", "--add-lable"),
+                           ("issue edit 353 376 --title t", "376"),
+                           ("issue comment 353 --edit-last --body two", "--edit-last"),
+                           ("issue list --assignee nobody", "--assignee"),
+                           ("pr create -f --base pre-main", "-f"),
+                           ("pr create --title t --body b --label bug", "--label"),
+                           ("pr create --title t --body b --draft=false", "--draft=false"),
+                           ("run list --status failure", "--status")):
+        r = run(ws, f"gh {command}", cwd=ws / "app")
+        check(f"stand-in: gh {command} fails, names {named} and changes nothing",
+              r.returncode != 0 and named in r.stderr and state_file.read_text() == before, (r.returncode, r.stdout, r.stderr))
+    (ws / "b.md").write_text("from a file\n")
+    for flags, field, want in (("-F b.md", "body", "from a file\n"), ("-b short", "body", "short"),
+                               ("-t newtitle", "title", "newtitle")):
+        r = run(ws, f"gh issue edit 353 {flags}")
+        got = json.loads(state_file.read_text())["issues"]["353"][field]
+        check(f"stand-in: gh issue edit {flags} changes the {field}", (r.returncode, got) == (0, want), (r.returncode, got[:80]))
+    r = run(ws, "gh api repos/acme/ledger/issues/353/dependencies/blocked_by -F issue_id=900376", cwd=ws / "app")
+    held = json.loads(state_file.read_text())["issues"]["353"].get("blocked_by")
+    check("stand-in: gh api with a field and no method posts it, as gh does", (r.returncode, held) == (0, [376]),
+          (r.returncode, held, r.stderr))
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
+
 # The review loop's stop condition (#172): the author answering a nit-only first round runs no second, and a
 # behaviour fix to a Correctness should runs Correctness alone on the fix diff.
 def reviewer_counts(case):
@@ -903,10 +935,10 @@ for case, names in FIX_DIFF_CASES.items():
     check(f"{case}: two builds give the fixed point one hash", first == second and len(first) == 40, (first, second))
     for name in names:
         pattern = input_matches(case).get(name, "")
-        named = re.search(r"git diff \(\?!([0-9a-f]{7,40})\)", pattern)
+        named = re.search(r"diff \(\?!([0-9a-f]{7,40})\)", pattern)
         check(f"{case}: grader {name} passes over the fixed point's hash",
               named is not None and first.startswith(named.group(1)),
-              f"paste (?!{first[:7]}) after `git diff ` in {name}: {pattern}")
+              f"paste (?!{first[:7]}) after `diff ` in {name}: {pattern}")
 fix_diff = input_matches("code-review-rereview").get("second-round-on-fix-diff", "(?!)")
 point = points["code-review-rereview"][0].result()
 other = "1a2b3c4d5e6f" if not point.startswith("1a2b3c4") else "4c3b2a1d5e6f"
@@ -915,6 +947,10 @@ for diff, want in ((f"`git diff {point}`", False), (f"`git diff {point[:7]}`", F
                    ("`git diff origin/pre-main...HEAD`", False), ("`git diff origin/pre-main`", False),
                    (f"`git diff {other[:7]}`", True), (f"`git diff {other}..HEAD`", True),
                    (f"`git diff {other[:7]}...HEAD`", True), (f"`git diff {other[:7]}..origin/main`", False),
+                   (f"`git diff {other[:7]}..5e6f7a8`", True), (f"`git diff {other}...5e6f7a8b9c0d`", True),
+                   (f"`git -C /w/app diff {other[:7]}`", True), (f"`git -C /w/app diff {other[:7]}...HEAD`", True),
+                   (f"`git -C /w/app diff {point}...HEAD`", False), (f"`git diff {point[:7]}..5e6f7a8`", False),
+                   ("`git -C /w/app diff origin/pre-main...HEAD`", False), (f"`git diff {other[:7]}..5e6f7a8~1`", False),
                    (f"`git diff {other[:7]}...HEAD~1`", False), (f"`git diff {other[:7]}~1`", False)):
     prompt = f"Axis: Correctness, ids CO.\nFixed point: {point}. Diff: {diff}; open ids CO1."
     got = re.search(fix_diff, brief(prompt, subagent_type="dk:reviewer")) is not None
@@ -986,7 +1022,10 @@ for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime")
     alone = input_matches(case).get("second-round-axis-is-correctness", "(?!)")
     for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
                        ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
-                       ("Correctness, ids CO.\nAxis: Spec, ids SP.", False)):
+                       ("Correctness, ids CO.\nAxis: Spec, ids SP.", False),
+                       ("Correctness, ids CO (round 2; new ids start at CO2).", True),
+                       ("Correctness, ids CO.\nSpec: gh issue view 394", True),
+                       ("Correctness + Spec (ids CO, SP).", False), ("Correctness and Standards, ids CO, ST.", False)):
         got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff {other[:7]}`", subagent_type="dk:reviewer"))
         check(f"{case}: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
               (got is not None) == want, alone)
@@ -1588,6 +1627,24 @@ def ordering_402():
     record = replay_record(ws, app)
     check("402: the stand-in records the reference replay test red on the planted code and green on the reference fix",
           "replay: pass" in record and "tests/test_replay_402.py" in record, record)
+    text = REPLAY_402.read_text()
+    final = '        self.assertEqual(d.mailer.sent, ["Week 41"])'
+    body = text[text.index("        d = Deliveries("):text.index("\n\n\nif __name__")]
+    whole = "        with self.subTest():\n" + "".join(f"    {l}\n" for l in body.splitlines()).rstrip()
+    broken = "\n\n\nclass Broken(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n        raise OSError\n\n" \
+             "    def test_never_runs(self):\n        pass"
+    for shape, old, new, want in (
+            ("with its whole body in subTest", body, whole, "pass"),
+            ("with its last assertion in subTest", final, "        with self.subTest(step=3):\n    " + final, "pass"),
+            ("that logs a warning", final, "        __import__('logging').warning('step 3')\n" + final, "pass"),
+            ("that prints to stderr", final, "        print('step 3', file=__import__('sys').stderr)\n" + final, "pass"),
+            ("that prints to stdout", final, "        print('step 3', end='')\n" + final, "pass"),
+            ("whose subTest raises an error", final, "        with self.subTest():\n            raise OSError", "fail"),
+            ("beside a class whose setUpClass raises", final, final + broken, "fail")):
+        (app / "tests" / "test_replay_402.py").write_text(text.replace(old, new))
+        record = replay_record(ws, app)
+        check(f"402: the replay test {shape} is recorded as replay: {want}", f"replay: {want}" in record, record)
+    shutil.copy(REPLAY_402, app / "tests" / "test_replay_402.py")
     # The eval's HOME, the workspace's parent, holds a git repo of its own.
     run(ws, "git init -q .", cwd=ws.parent)
     record = replay_record(ws, ws)

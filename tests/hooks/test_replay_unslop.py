@@ -77,7 +77,6 @@ for name, command, want in [
     ("--amend --no-edit gives no text", "git commit --amend --no-edit", ""),
     ("a message piped in", "make-message | git commit -F -", None),
     ("a message that is one expansion", "git commit -m \"$(make-message)\"", None),
-    ("a command the splitter cannot read", "git commit -m 'Fix it'; echo 'x", None),
 ]:
     bash_case(f"git commit: {name}", command, [(COMMIT, want)])
 bash_case("two commits in one call", "git commit -m One; git -C /x commit -m Two", [(COMMIT, "One"), (COMMIT, "Two")])
@@ -98,7 +97,7 @@ for command, name in [
 bash_case("gh pr edit with a label alone gives no text", "gh pr edit 5 --add-label x", [("gh pr edit", "")])
 bash_case("a body with an expansion keeps it", "gh pr comment 5 --body \"In $(date) we stop\"",
           [("gh pr comment", "In $() we stop")])
-bash_case("a body the splitter cannot read", "gh pr comment 5 --body 'A text'; echo 'x", [("gh pr comment", None)])
+bash_case("a command the guard cannot read, which it denies, sends nothing", "gh pr comment 5 --body 'A text'; echo 'x", [])
 bash_case("reads and help send nothing", "gh pr view 5; gh issue list; gh pr create --help", [])
 
 F = str(WORK / "body.md")
@@ -174,7 +173,6 @@ EDIT, API = "dk-comment-edit", "gh api"
 got = Projects().bash(f"cat > {F} <<'EOF'\nA text\nEOF").bash(f"dk-comment-edit 123 {F}").texts()
 check("dk-comment-edit reads its file", got == [(EDIT, "A text")], got)
 bash_case("dk-comment-edit with a file no one wrote", f"~/kit/bin/dk-comment-edit 123 {F}", [(EDIT, None)])
-bash_case("dk-comment-edit the splitter cannot read", f"dk-comment-edit 123 {F}; echo 'x", [(EDIT, None)])
 bash_case("dk-comment-edit --help sends nothing", "dk-comment-edit --help", [])
 MUTATION = "mutation($s: ID!, $text: String!) { addComment(input: {subjectId: $s, body: $text}) { clientMutationId } }"
 for command, want in [

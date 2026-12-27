@@ -44,7 +44,7 @@ MIN_WORKTREES = 5
 ISSUE = re.compile(r"^[^/]+/(\d+)(?:-|$)")
 DEFAULT_TIMEOUT = 5.0
 # The fixed due-date form and the verdict heading, as dk:post-deploy-check writes them; its `due` script reads the same.
-DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
+DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
                      r"Waiting on the maintainer)\b", re.M)
 MAX_OVERDUE = 8
@@ -79,8 +79,9 @@ def run(cmd, cwd, env=None):
     return out.stdout if out.returncode == 0 else None
 
 
-def git(cwd, *args):
-    return run(["git", "-C", cwd, *args], cwd)
+def git(cwd, *args, env=None):
+    """Takes no optional lock: run() kills a slow `git status`, which would leave its index.lock behind."""
+    return run(["git", "--no-optional-locks", "-C", cwd, *args], cwd, env)
 
 
 def kit_env():
@@ -88,7 +89,18 @@ def kit_env():
 
 
 def kit_git(*args):
-    return run(["git", "-C", KIT, *args], KIT, kit_env())
+    return git(KIT, *args, env=kit_env())
+
+
+def pin_gh_repo(top):
+    """Points gh at origin's github.com repo. Without one it drops an inherited GH_REPO, which would name another
+    repo, and leaves the choice to gh."""
+    url = (git(top, "config", "--get", "remote.origin.url") or "").strip()
+    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
+    if m:
+        os.environ["GH_REPO"] = m.group(1)
+    else:
+        os.environ.pop("GH_REPO", None)
 
 
 def baseline(cwd):
@@ -108,6 +120,7 @@ def baseline(cwd):
     status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
+    pin_gh_repo(top)
     with ThreadPoolExecutor(7) as pool:
         kit = pool.submit(kit_behind)
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
@@ -156,9 +169,11 @@ def gh_json(top, *args):
 
 
 def pull_request(top, branch):
-    prs = gh_json(top, "pr", "list", "--head", branch, "--state", "open", "--json", "number,title,url", "--limit", "1")
+    prs = gh_json(top, "pr", "list", "--head", branch, "--state", "open",
+                  "--json", "number,title,url,isCrossRepository", "--limit", "100")
     if not isinstance(prs, list):
         return []
+    prs = [pr for pr in prs if not pr.get("isCrossRepository")]  # --head also matches a fork's branch of that name
     if not prs:
         return ["PR: none open for this branch"]
     pr = prs[0]
@@ -326,8 +341,7 @@ def setup_drift():
         if not os.path.isfile(fragment_file):
             return []
         config = os.path.join(os.path.expanduser("~"), ".config", "dk-agent-kit")
-        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude",
-                                                                          "settings.json")
+        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(claude_config(), "settings.json")
         private_file = os.environ.get("DK_PRIVATE_SETTINGS") or os.path.join(config, "private.json")
         settings = read_json(settings_file) if os.path.isfile(settings_file) else {}
         fragment = read_json(fragment_file)
