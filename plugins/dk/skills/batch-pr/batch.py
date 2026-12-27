@@ -99,9 +99,6 @@ def main():
     shallow = sh("git", "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
     sh("git", "fetch", "-q", *(["--unshallow"] if shallow else []), "origin",
        *(f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in BRANCHES))
-    for b in BRANCHES:
-        if sh("git", "rev-parse", "-q", "--verify", f"refs/remotes/origin/{b}^{{commit}}", ok=(0, 1)).returncode:
-            sys.exit(f"origin/{b} is missing after fetching it; the range origin/main..origin/pre-main cannot be read.")
     in_batch = set(sh("git", "rev-list", "origin/main..origin/pre-main").stdout.split())
     if not in_batch:
         print("Nothing to batch: pre-main is not ahead of main.")

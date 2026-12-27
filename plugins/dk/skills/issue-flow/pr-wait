@@ -61,7 +61,8 @@ in this checkout (dk-guard's check at PR open, on the commits pushed since).
 Ready is reported as before for a head from pre-main, a repo the gh user does
 not own (gh's hosts.yml against the remotes and the PR's repo), a machine
 without dk-comment-review on PATH, a head or base this checkout does not hold,
-and a check that fails or takes over 30 seconds.
+a head no worktree has checked out, and a check that fails or takes over 30
+seconds.
 
 Exit codes
   0  the --until condition is met, or the PR merged
@@ -118,7 +119,6 @@ from __future__ import annotations
 import argparse
 import collections
 import fcntl
-import hashlib
 import html
 import json
 import os
@@ -186,7 +186,6 @@ query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       url state headRefOid headRefName baseRefName mergeStateStatus
-      author { login }
       baseRef { target { oid } }
       comments(last: 100) { totalCount nodes { id url body authorAssociation author { login __typename } } }
       reviews(last: 100) {
@@ -222,10 +221,10 @@ def log(message: str) -> None:
     print(f"pr-wait: {message}", file=sys.stderr, flush=True)
 
 
-def fail(message: str, code: int = 2) -> NoReturn:
+def fail(message: str) -> NoReturn:
     # Fatal messages go to stdout so a monitor shows the agent why it stopped.
     print(f"pr-wait: {message}", flush=True)
-    sys.exit(code)
+    sys.exit(2)
 
 
 def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
@@ -249,7 +248,6 @@ def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedPr
         log(f"gh {' '.join(args[:2])}: {message}; retry in {delay}s")
         time.sleep(delay)
         delay *= 2
-    raise AssertionError("unreachable")
 
 
 def gh_lines(args: list[str]) -> list[str]:
@@ -391,9 +389,9 @@ def plain(body: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", " ", body))
 
 
-def snippet(body: str, limit: int = 100) -> str:
+def snippet(body: str) -> str:
     text = re.sub(r"\s+", " ", plain(body)).strip()
-    return text if len(text) <= limit else text[: limit - 3] + "..."
+    return text if len(text) <= 100 else text[:97] + "..."
 
 
 def section(body: str, markers: tuple[str, str]) -> str:
@@ -413,8 +411,6 @@ def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
         pr = int(number.group(1))
     else:
         fail(f"'{raw}' is not a PR number or PR URL")
-    if pr <= 0:
-        fail(f"'{raw}' is not a valid PR number")
     repo = repo or origin_repo()
     if not repo:
         fail("no --repo given and origin names no github.com repo: run it in the PR's checkout")
@@ -476,7 +472,7 @@ def required_checks(repo: str, base: str) -> tuple[set[str], list[str]]:
 
 class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: float, minutes: float,
-                 bot: str | None, bases: set[str], no_ci: set[str], once: bool = False) -> None:
+                 bot: str | None, bases: set[str], no_ci: set[str], once: bool) -> None:
         self.repo, self.pr, self.until, self.interval, self.minutes = repo, pr, until, interval, minutes
         self.bot, self.bases, self.no_ci, self.once = bot, bases, no_ci, once
         self.owner, self.name = repo.split("/")
@@ -551,7 +547,7 @@ class Watcher:
     def fetch_checks(self) -> dict[str, Json]:
         # gh pr checks exits 8 while checks are pending and 1 when one failed.
         # Those are states, not errors: read the JSON and ignore the exit code.
-        proc = gh(["pr", "checks", str(self.pr), "-R", self.repo, "--json", "name,bucket,link,description"], allow=(0, 1, 8))
+        proc = gh(["pr", "checks", str(self.pr), "-R", self.repo, "--json", "name,bucket,link"], allow=(0, 1, 8))
         if not proc.stdout.strip():
             if "no checks reported" in proc.stderr:
                 return {}
@@ -586,12 +582,10 @@ class Watcher:
 
     def unreviewed(self, pr: Json, base_oid: str | None, base: str, head: str) -> str | None:
         """The line that holds ready while `head` adds a comment line no comment reviewer has read, by
-        `dk-comment-review check` from its merge base with the PR's base; None when every one was read, or none was
-        added. None as well for a batch PR from pre-main and a repo the gh user does not own (the check
-        at PR open exempts both), on a machine without the command, for a base this checkout does not hold or a head
-        no worktree of its repo has checked out, and on any failure of the check: an error of its own never holds a
-        PR. The prompt's `cd` is that worktree, since the reviewer's diff and its record both read HEAD; it shows all
-        the record marks, that worktree's uncommitted edits and untracked files included."""
+        `dk-comment-review check` from its merge base with the PR's base; None when every one was read, none was added,
+        or in a case the module docstring lists. The prompt's `cd` is the worktree that has the head checked out, since
+        the reviewer's diff and its record both read HEAD; it shows all the record marks, that worktree's uncommitted
+        edits and untracked files included."""
         compared = f"{head}:{base_oid or base}"
         if compared in self.comments_read or pr.get("headRefName") == SHARED or not owned(self.repo):
             return None
@@ -924,8 +918,6 @@ class Watcher:
             try:
                 self.poll()
                 failures = 0
-                if self.once:
-                    raise AssertionError("poll() ends a --once run")
             except GhError as error:
                 if not error.transient or self.once:
                     self.finish(1, [f"pr-wait stopped: {error}"])

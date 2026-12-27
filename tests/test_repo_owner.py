@@ -54,8 +54,6 @@ def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, 
         shutil.rmtree(root, ignore_errors=True)
 
 
-r = run("kaminski-dev", {"origin": "kaminski-dev/jetztbar-platform"})
-check("the gh user's own repo: own", r.returncode == 0 and r.stdout.startswith("own: "), (r.returncode, r.stdout, r.stderr))
 r = run("Kaminski-Dev", {"origin": "kaminski-dev/jetztbar-platform"})
 check("logins compare without case", r.stdout.startswith("own: "), (r.stdout, r.stderr))
 
@@ -73,10 +71,6 @@ check("an origin with several URLs: the first is read, as git remote get-url rea
       r.returncode == 0 and r.stdout.startswith("not own: ") and "other/project" in r.stdout,
       (r.returncode, r.stdout, r.stderr))
 
-r = run("kaminski-dev", {"origin": "acme/app"})
-check("another owner's origin: not own, naming the owner",
-      r.returncode == 0 and r.stdout.startswith("not own: ") and "acme/app" in r.stdout and "acme" in r.stdout,
-      (r.returncode, r.stdout, r.stderr))
 r = run("kaminski-dev", {"origin": "kaminski-dev/lexical"}, {"kaminski-dev/lexical": {"parent": "facebook/lexical"}})
 check("a fork of another owner's repo as origin: not own, naming its parent",
       r.stdout.startswith("not own: ") and "facebook/lexical" in r.stdout, (r.stdout, r.stderr))

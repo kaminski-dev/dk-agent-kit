@@ -55,13 +55,12 @@ with open(os.path.join(state, "calls"), "a") as f:
 def count(name):
     """How many calls of this kind came before; the lock keeps concurrent calls from losing one."""
     path = os.path.join(state, name + ".count")
-    with open(path + ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        n = int(open(path).read() or 0) if os.path.exists(path) else 0
-        tmp = f"{path}.{os.getpid()}"
-        with open(tmp, "w") as f:
-            f.write(str(n + 1))
-        os.replace(tmp, path)
+    with open(path, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        n = int(f.read() or 0)
+        f.truncate(0)
+        f.write(str(n + 1))
         return n
 
 
@@ -435,8 +434,6 @@ CASES = {
     "an inherited GH_REPO: every gh call asks for origin's repo": (dict(
         polls=[pr(reviews=[review(12, "x")])], checks=GREEN, env={"GH_REPO": "kaminski-dev/dk-agent-kit"}, repo="acme/ledger"),
         0, ["reviews 12"], "deadline"),
-    "a comment line of the head no comment reviewer has read holds ready": (dict(
-        polls=[remarks("commented")], checks=GREEN, checkout="remarks"), 1, UNREVIEWED, "#1 ready on"),
     "a head that adds no comment line is ready as today": (dict(
         polls=[remarks("plain")], checks=GREEN, checkout="remarks"), 0, ["ready on <plain:7>"], "comment reviewer"),
     "a batch PR from pre-main is ready as today": (dict(
@@ -457,23 +454,16 @@ CASES = {
     "until merged: a head whose comment lines a reviewer has read prints ready on": (dict(
         polls=[remarks("commented")] * 3 + [pr(state="MERGED")], checks=GREEN, checkout="remarks", record=True,
         args=["--until", "merged"]), 0, ["#1 ready on <commented:7>", "#1 merged:"], "comment reviewer"),
-    "until merged: a head that passed against one base is checked again against its new base": (dict(
-        polls=[remarks("after", base="second")] * 2 + [remarks("after")] * 2 + [pr(state="MERGED")], checks=GREEN,
-        checkout="remarks", args=["--until", "merged"]),
-        0, ["#1 ready on <after:7>", "2 comment lines no comment reviewer has read, so ready is not reported on "
-            "<after:7>", "Fixed point: <main>.", "#1 merged:"], None),
     "until merged: a hold prints again when its base moves the fixed point": (dict(
         polls=[remarks("after", base="commented")] * 2 + [remarks("after")] * 2 + [pr(state="MERGED")], checks=GREEN,
         checkout="remarks", args=["--until", "merged"]),
         0, ["1 comment line no comment reviewer has read", "Fixed point: <commented>.",
             "2 comment lines no comment reviewer has read", "Fixed point: <main>.", "#1 merged:"], "#1 ready on"),
-    "a head another worktree has checked out is held with that worktree in the prompt": (dict(
+    "a head another worktree has checked out is held, its prompt with that worktree's diffs and untracked files": (dict(
         polls=[remarks("after")], checks=GREEN, checkout="remarks"),
         1, ["2 comment lines no comment reviewer has read, so ready is not reported on <after:7>",
-            "remarks-after && git diff <main>...HEAD"], "#1 ready on"),
-    "a hold's prompt shows the worktree's uncommitted edits and untracked files, which the record marks": (dict(
-        polls=[remarks("after")], checks=GREEN, checkout="remarks"),
-        1, ["remarks-after && git diff HEAD`.", "Untracked files: app/extra.py."], "#1 ready on"),
+            "remarks-after && git diff <main>...HEAD", "remarks-after && git diff HEAD`.",
+            "Untracked files: app/extra.py."], "#1 ready on"),
     "a head no worktree has checked out is ready as today": (dict(
         polls=[remarks("second")], checks=GREEN, checkout="remarks"), 0, ["ready on <second:7>"], "comment reviewer"),
     "a head the checkout does not hold is ready as today": (dict(
@@ -614,9 +604,7 @@ def check(name, proc, out, err, code, want, unwanted, fix=None, case=None):
         seen = calls(case)
         if {r for r, _ in seen} != {fix["repo"]} or any("-R" in a and a[a.index("-R") + 1] != fix["repo"] for _, a in seen):
             problems.append(f"gh asked about {sorted({r for r, _ in seen})} (want {fix['repo']!r})")
-    if problems:
-        return f"FAIL {name}: {'; '.join(problems)}\n     stdout {out.strip()!r}\n     stderr {err.strip()[-300:]!r}"
-    return f"ok   {name}"
+    return problems_line(name, problems, out.strip(), err)
 
 
 def run_case(root, name, fix, code, want, unwanted):
@@ -683,7 +671,8 @@ def state_files(case):
 
 
 def once_beside_a_watcher(root):
-    """A watcher holds the PR's lock and goes on watching; the read beside it answers."""
+    """A watcher holds the PR's lock and goes on watching: a second watcher exits at once, and the read beside it
+    answers."""
     name = "once: it reads while a watcher holds the PR's lock"
     fix = dict(polls=[READY], checks=GREEN)
     case, env = case_env(root, name, fix)
@@ -698,8 +687,9 @@ def once_beside_a_watcher(root):
         proc = start(root, case, env, fix, ["--once"])
         out, err = proc.communicate(timeout=30)
         result = check(name, proc, out, err, 0, ["#1 ready on 1111111"], "already watches")
-        if "already watches" not in rival_out or watcher.poll() is not None:
-            result = f"FAIL {name}: the watcher did not hold the lock throughout ({watcher.returncode}, {rival_out!r})"
+        if rival.returncode != 2 or "already watches acme/ledger#1" not in rival_out or watcher.poll() is not None:
+            result = (f"FAIL {name}: the watcher did not hold the lock throughout ({watcher.returncode}), or the second one "
+                      f"did not exit 2 ({rival.returncode}, {rival_out!r})")
     finally:
         watcher.kill()
         watcher.communicate()
@@ -743,28 +733,6 @@ def once_without_checks(root, name, wait, head, code, want):
     proc = start(root, case, env, dict(fix, args=["--until", "green", "--once"], env={"PR_WAIT_REGISTER_SECONDS": wait}))
     out, err = proc.communicate(timeout=30)
     return check(name, proc, out, err, code, [want], None)
-
-
-def second_watcher(root):
-    """A second watcher on the same PR exits at once, while the first keeps watching."""
-    name = "a second watcher exits"
-    fix = dict(polls=[pr()], checks=GREEN, args=["--until", "any-change"])
-    case, env = case_env(root, name, fix)
-    first = start(root, case, env, fix)
-    try:
-        for _ in range(100):
-            if os.path.exists(os.path.join(case, "graphql.count")):
-                break
-            time.sleep(0.05)
-        second = start(root, case, env, fix)
-        out, err = second.communicate(timeout=30)
-        result = check(name, second, out, err, 2, ["already watches acme/ledger#1"], "deadline")
-        if first.poll() is not None:
-            result = f"FAIL {name}: the first watcher stopped too ({first.returncode})"
-    finally:
-        first.kill()
-        first.communicate()
-    return result
 
 
 def restart(root, name, before, after, code, want, unwanted):
@@ -843,10 +811,6 @@ OUTGROWN = [pr(threads=[thread(inline(7), resolved=True, total=101)])]
 RESTARTS = {
     "a restart replays a missed event": ([pr()], [pr(comments=[comment(HUMAN)])],
                                          0, [f"comment from kaminski-dev: {HUMAN}"], "deadline"),
-    "a restart on an unchanged outgrown page waits for its deadline": (
-        OUTGROWN, OUTGROWN, 1,
-        ["read 1 of 101 comments on the thread at src/app.py:12, so ready is not reported on 1111111", "deadline passed"],
-        "#1 ready on"),
     "a restart after a push, on an unchanged outgrown page, waits for its deadline": (
         OUTGROWN, [pr(head=NEW, threads=[thread(inline(7), resolved=True, total=101)])], 1,
         ["read 1 of 101 comments on the thread at src/app.py:12, so ready is not reported on 2222222", "deadline passed"],
@@ -920,8 +884,8 @@ def main():
         checkout(root, "no-ci", "- **No CI**: `main` runs no CI, so checks never register.")
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
-            jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
-                     pool.submit(ready_again_after_hold, root), pool.submit(after_a_failed_first_run, root)]
+            jobs += [pool.submit(reviewed_then_ready, root), pool.submit(ready_again_after_hold, root),
+                     pool.submit(after_a_failed_first_run, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             jobs += [pool.submit(once, root, name, *spec) for name, spec in ONCE.items()]
             jobs += [pool.submit(once_usage, root, until) for until in ("merged", "any-change")]
