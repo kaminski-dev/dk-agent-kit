@@ -63,10 +63,10 @@ def probe(guard, cmd):
 def uncompilable(guard):
     """The guard's lazily compiled patterns that fail to compile, as `name: error`."""
     module = load(guard)
-    lazy = getattr(module, "LazyPattern", None)
-    patterns = [(name, value) for name, value in vars(module).items() if lazy and isinstance(value, lazy)]
+    lazy = module.LazyPattern
+    patterns = [(name, value) for name, value in vars(module).items() if isinstance(value, lazy)]
     patterns += [(f"{name}[{k}]", p) for name, value in vars(module).items() if isinstance(value, list)
-                 for k, p in enumerate(value) if lazy and isinstance(p, lazy)]
+                 for k, p in enumerate(value) if isinstance(p, lazy)]
     bad = []
     for name, pattern in patterns:
         try:

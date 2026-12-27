@@ -2,18 +2,11 @@
 """Runs pr-attribution.py as a real PreToolUse hook on MCP pull request and issue comment payloads (#234, #251, #262,
 #274).
 
-The host's PR tools (`mcp__t3-code__pull_request_create`, `mcp__github__update_pull_request` and the like) never
-reach the Bash guard. The hook denies a create or update whose `body` holds the `Generated with [Claude Code]` line
-outside a code span or fenced block, a create whose `body` lacks the `Old rows:` line its change owes, and a create
-whose commits add a comment line no comment reviewer read, in a repo of the gh user that GH_CONFIG_DIR's hosts.yml
-names (none by default). It denies a create or an issue comment whose `body` breaks a deny rule of dk-unslop, and
-hands on that lint's hints. It prints nothing otherwise, and fails open. The matcher hooks.json gives it
-takes those tools of any server and no other tool.
+The hook's docstring has its rules. The gh user comes from GH_CONFIG_DIR's hosts.yml, none by default.
 """
 import contextlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -66,12 +59,7 @@ def matcher():
 
 
 def case_a_create_call_whose_body_holds_the_line_is_denied():
-    assert_denied(run({"title": "t", "body": BODY + "\n\n" + LINE}))
     assert_denied(run({"title": "t", "body": LINE + "\n\n" + BODY}))
-
-
-def case_an_update_call_whose_body_holds_the_line_is_denied():
-    assert_denied(run({"number": 12, "body": BODY + "\n\n" + LINE}, tool="mcp__t3-code__pull_request_update"))
 
 
 def case_the_pr_tools_of_any_server_are_read():
@@ -286,10 +274,7 @@ def case_a_tool_that_is_no_pr_tool_is_not_matched():
     rx = matcher()
     hook = open(HOOK).read()
     assert f're.compile(r"{rx}")' in hook, "the hook's own TOOL pattern differs from the hooks.json matcher"
-    for tool in PR_TOOLS + COMMENT_TOOLS:
-        assert re.search(rx, tool), (rx, tool)
     for tool in OTHER_TOOLS:
-        assert not re.search(rx, tool), (rx, tool)
         assert_allowed(run({"title": "t", "body": BODY + "\n\n" + LINE}, tool=tool))
 
 

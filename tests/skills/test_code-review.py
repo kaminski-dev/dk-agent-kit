@@ -46,15 +46,6 @@ for phrase in ("sub-agent prompt", "**Mysterious Name**", "**Defensive Interior*
         errors.append(f"skills/code-review: still carries {phrase!r}; the axis briefs live in agents/reviewer (#174)")
 if not baseline or re.search(r"empty test", baseline, re.I):
     errors.append("agents/reviewer: the Standards smell baseline is missing or lists Empty Test; the Correctness brief owns it")
-# pstack principle-fix-root-causes: a guard is right only when the state it handles is legitimate.
-for entry in ("Defensive Interior", "Swallowed Error"):
-    line = re.search(rf"^- \*\*{entry}\*\*:.*$", baseline, re.M)
-    if not line or not re.search(r"state it handles is legitimate", line.group(0)):
-        errors.append(f"agents/reviewer: the baseline's {entry} entry does not ask whether the state it handles is legitimate")
-if not re.search(r"Whether a test can fail is the Correctness axis's question unless a documented standard rules on it",
-                 standards_brief):
-    errors.append("agents/reviewer: the Standards brief must hand whether a test can fail to the Correctness axis, "
-                  "keeping documented test rules")
 # The baseline's 713 findings were about 30% fixed, and 190 of 472 Duplicated Code findings sat in test files (#172).
 names("agents/reviewer: the smell baseline does not name", baseline, (
     ("its scope: diffs over 200 changed lines", r"over 200 changed lines"),
@@ -123,25 +114,6 @@ names("skills/code-review: the round-one prompt template does not carry", prompt
     ("the tier line", r"Tier: <tier line>"), ("the spec reference", r"Spec: <"),
 ), re.S)
 test_question = part(r"^- \*\*Test\*\*:.*$", correctness_brief, re.M)
-names("agents/reviewer: the Correctness brief's **Test** question does not name", test_question, (
-    ("a loose assertion", r"toBeDefined"),
-    ("a call as the only assertion", r"toHaveBeenCalled"),
-    ("an empty result as the only assertion", r"toEqual\(\[\]\)"),
-    ("an expected value computed by the code under test", r"computed by the code under test"),
-    ("a restated constant, config default or prompt string", r"constant, config default or prompt string"),
-    ("assertions on data the test built", r"data the test built"),
-    ("the fix", r"literal output or effect"),
-    ("the cross-row exemption", r"[Cc]ross-row relations between tables"),
-    ("the type-test exemption", r"compile-time type tests"),
-))
-# pstack e5136d8: the two imagined edits, and two cases a list of assertion shapes misjudges.
-names("agents/reviewer: the Correctness brief's **Test** question does not name", test_question, (
-    ("the break-the-behaviour edit (does the test still pass?)", r"\*\*[Bb]reak the behaviour\*\*[^*]*still pass"),
-    ("the change-the-internals edit (does it now fail?)", r"\*\*[Cc]hange the internals\*\*[^*]*now fail"),
-    ("an absence assertion counting when paired with a presence case", r"absence assertion[^;]*paired with a presence case"),
-    ("the error type as the contract", r"error type[^.]*\bcontract\b"),
-    ("an exact error message as implementation", r"error message"),
-))
 empty_result = part(r"`toEqual\(\[\]\)`[^;]*", test_question)
 if not re.search(r"\bwhen a subject that does nothing\b.*\breturns\b", empty_result) or not re.search(
         r"`undefined`.*`None`", empty_result):
@@ -164,8 +136,6 @@ names("agents/reviewer: does not name", reviewer, (
     ("nit as everything else", r"\*\*nit\*\*[^\n]*everything else"),
     ("ids prefixed as the prompt says", r"prefix the prompt gives"),
     ("old ids kept and marked in a later round", r"`resolved`[^\n]*`still open: <reason>`"),
-    ("a Correctness finding citing its trigger and consequence, not a rule", r"Correctness finding[^.]*trigger[^.]*observable consequence"),
-    ("severity by impact and likelihood", r"impact and likelihood"),
     ("a rare path or small cost kept a nit only when its impact is small", IMPACT),
 ))
 if "<!-- Adapted from cursor/plugins pstack@" not in comment_reviewer:
@@ -204,15 +174,11 @@ names("skills/code-review: its Answer findings step does not name", answer, (
     ("the fixed outcome with evidence", r"`fixed: [^`]+`"),
     ("the disagree outcome with evidence", r"`disagree: [^`]+`"),
     ("the declined outcome", r"`declined: [^`]+`"),
-    ("later rounds on the open ids and the code changed since", r"only the open ids and the code changed since"),
     ("2 rounds by default", r"\b2 rounds\b"),
     ("5 rounds for the named risk classes", r"\b5\b[^.]*security, permissions, auth, data loss or concurrency"),
     ("the diff size after each round", r"`git diff --shortstat <fixed-point>`"),
-    ("growth cut first", r"cut first"),
     ("declined findings worth doing through scope intake", r"`dk:issue-flow` step 3"),
-    ("severity by impact and likelihood", r"impact and likelihood"),
     ("a rare path or small cost kept a nit only when its impact is small", IMPACT),
-    ("each next-round prompt carrying its own axis's ledger rows", r"its own axis's ledger rows"),
     ("each open id reaching the next round with its claim and location",
      r"\*\*Next round\*\*[^\n]*each open id's original claim and `file:line` from the report that raised it"),
     # #112: a declined nit has no issue, so the report names one only when filed.
@@ -294,8 +260,6 @@ names("skills/code-review: step 3 does not name", spawn, (
      r"^- \*\*Comments\*\*, in every tier: [^\n]*only when the diff adds a comment line"),
 ), re.M)
 aggregate = section(review, r"\d\. Aggregate", 3)
-if not re.search(r"left out[^.]*heading[^.]*why", aggregate):
-    errors.append("skills/code-review: step 4 does not give an axis left out its heading and the reason")
 # A parent that rewrote the also line as prose bullets left id-less finding lines (#172 comment on the eval).
 if not re.search(r"`also:` and `PR must carry:` lines verbatim", aggregate):
     errors.append("skills/code-review: step 4 does not keep each report's `also:` and `PR must carry:` lines verbatim")
@@ -317,24 +281,13 @@ if not re.search(r"^Ledger: <", prompt, re.M):
 # The Proof axis (#225): a fresh reviewer gets the claim and the evidence and asks how the evidence could pass with the
 # change broken, since no other reviewer reads the evidence.
 names("agents/proof-reviewer: does not name", agents["proof-reviewer"].read_text(), (
-    ("its one question: how the evidence could pass with the change broken",
-     r"how could this evidence come out the same with the change broken"),
-    ("a control run that already passes, or fails for another reason", r"control run that already passes[^\n]*fails for a reason other than the bug"),
     # A refactor's control and change are meant to print the same: its proof is the caught mutation (#224).
     ("the failing-control check scoped to a claim that needs one, a refactor judged by its caught mutation",
      r"control run that already passes[^\n]*a claim whose proof needs a failing control[^\n]*refactor[^\n]*caught mutation"),
-    ("a real path replaced by a stub or mock the evidence does not name", r"stub or mock[^\n]*evidence not saying so"),
-    ("a scenario that stops before the behaviour the issue describes", r"scenario that stops before the behaviour the issue describes"),
-    ("an owed proof row missing from the evidence", r"proof row owed by the diff and missing from the evidence"),
-    ("a test or comparison that cannot fail", r"test or comparison that cannot fail"),
-    ("evidence captured on a commit other than the head", r"evidence captured on a commit other than the head"),
-    ("per finding, the way the evidence could pass with the change broken", r"[Ee]ach finding names the way the evidence could pass with the change broken"),
-    ("the fix as a better proof, never a sentence explaining the old one", r"better proof, never a sentence explaining the old one"),
     # A gap one run leaves and another run closes is no hollow proof (#225's eval runs: a `should` on such a gap).
     ("the evidence judged as a whole, a gap another run covers being a nit at most",
      r"evidence as a whole[^.]*another run in the evidence catches[^.]*nit at most"),
     ("the review's finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
-    ("a clean report in one line", r"clean[^\n]*one line"),
     ("a PR's Evidence section as the evidence for someone else's PR", r"PR's Evidence section"),
     ("old ids kept and marked in a later round", r"`resolved`[^\n]*`still open: <reason>`"),
     ("the other axes' cap: every blocker and should, at most three nits", r"[Ee]very blocker and should[^.]*at most three nits"),

@@ -13,6 +13,7 @@ edit when the hook itself fails: it fails open.
 import importlib.util
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -28,17 +29,6 @@ def git(cwd, *args):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout.strip() if out.returncode == 0 else None
-
-
-def existing_dir(path):
-    """The nearest directory that exists: Write may create the file's parents."""
-    path = os.path.dirname(path)
-    while path and not os.path.isdir(path):
-        parent = os.path.dirname(path)
-        if parent == path:
-            return None
-        path = parent
-    return path or None
 
 
 def opted_in(root):
@@ -94,9 +84,7 @@ def decide(data):
         return None
     if not os.path.isabs(path):
         path = os.path.join(data.get("cwd") or os.getcwd(), path)
-    where = existing_dir(path)
-    if not where:
-        return None
+    where = next(d for d in map(str, pathlib.Path(path).parents) if os.path.isdir(d))  # Write may create the parents
     paths = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
     if not paths or len(paths.splitlines()) != 3:
         return None

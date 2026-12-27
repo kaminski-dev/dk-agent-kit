@@ -540,7 +540,7 @@ def pr_wait_query():
         "repository": {"pullRequest": {
             "url": URL, "state": "OPEN", "headRefOid": TIP, "headRefName": "fix/353-history-order", "baseRefName": "pre-main",
             "mergeStateStatus": "UNKNOWN",
-            "author": {"login": "agent"}, "baseRef": {"target": {"oid": BASE_OID}},
+            "baseRef": {"target": {"oid": BASE_OID}},
             "comments": EMPTY, "reviews": EMPTY, "reviewThreads": EMPTY}}}}, got)
     store_pr(1, mergeStateStatus="BLOCKED", comments=[{"author": "owner", "body": "Please rename it."}],
              reviews=[{"author": "coderabbitai[bot]", "body": "One finding.", "databaseId": 71, "authorAssociation": "NONE"}],
@@ -584,7 +584,7 @@ def pr_wait_query():
         r = graphql(QUERY.replace(old, gained))
         check(f"pr-wait's query: one that reads `{gained}` instead fails loud",
               old in QUERY and r.returncode != 0 and r.stdout == "" and "tracker stand-in" in r.stderr, (r.stdout[:200], r.stderr))
-    for query in ("query { viewer { login } }", QUERY.replace("      author { login }\n", "", 1), "",
+    for query in ("query { viewer { login } }", QUERY.replace("      baseRef { target { oid } }\n", "", 1), "",
                   QUERY + "mutation { closeIssue { x } }", QUERY.rstrip().removesuffix("}"), QUERY + "}",
                   'mutation { resolveReviewThread(input: {threadId: "T"}) { thread { isResolved } } }'):
         r = graphql(query)

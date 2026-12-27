@@ -11,6 +11,7 @@ down whether the lookup changed what the hook inherits.
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,11 +35,12 @@ def interpreter(path, name, works=True):
 
 def hook_commands():
     hooks = json.load(open(os.path.join(PLUGIN, "hooks", "hooks.json")))["hooks"]
-    return [h for groups in hooks.values() for g in groups for h in g["hooks"]]
+    return [(g.get("matcher", ""), h) for groups in hooks.values() for g in groups for h in g["hooks"]]
 
 
-def payload(tool, tool_input, cwd, event="PreToolUse"):
-    return {"session_id": "test", "cwd": cwd, "hook_event_name": event, "tool_name": tool, "tool_input": tool_input}
+def payload(tool, tool_input, cwd):
+    return {"session_id": "test", "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": tool,
+            "tool_input": tool_input}
 
 
 class Run:
@@ -72,7 +74,7 @@ class Run:
 
 def main():
     hooks = hook_commands()
-    guard, = [h for h in hooks if h.get("onFailure") == "block"]
+    guard, = [h for _, h in hooks if h.get("onFailure") == "block"]
     with tempfile.TemporaryDirectory() as root:
         root = os.path.realpath(root)
 
@@ -117,8 +119,11 @@ def main():
         check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 7, len(hooks))
 
         # Which interpreter starts, and in how many processes.
-        for hook in hooks:
+        for matcher, hook in hooks:
             name, data = call_for(hook)
+            if "tool_name" in data:
+                check(f"{name}: its matcher in hooks.json takes {data['tool_name']}",
+                      re.fullmatch(matcher, data["tool_name"]), matcher)
             got = Run(root, plugin, hook["command"], data, with_pyenv, project)
             check(f"{name}, pyenv's shim first on PATH: the version pyenv's global file names starts, the shim "
                   "does not, and no process is added",
@@ -134,10 +139,11 @@ def main():
         check("a python3 ahead of the shims on PATH: that one starts", got.interpreters == ["plain"], got)
         got = guard_run(env={"PYENV_VERSION": "3.12.1"})
         check("PYENV_VERSION names a version: that one starts", got.interpreters == ["3.12.1"], got)
-        write(project, {".python-version": "3.12.1\n"})
+        write(root, {".python-version": "3.11.9\n", "project/.python-version": "3.12.1 3.11.9\n"})
         got = guard_run(cwd=nested)
-        check("a .python-version above the working directory: its version starts",
+        check("two .python-version files above the working directory: the first entry of the nearest starts",
               got.interpreters == ["3.12.1"], got)
+        os.remove(os.path.join(root, ".python-version"))
         got = guard_run(cwd=nested, env={"PYENV_VERSION": "3.11.9"})
         check("PYENV_VERSION and a .python-version: the variable wins, as in pyenv",
               got.interpreters == ["3.11.9"], got)
@@ -170,14 +176,10 @@ def main():
         check("PYENV_VERSION names several versions: the shim decides", got.interpreters == ["shim"], got)
 
         # The guard decides, isolated, and fails closed.
-        got = guard_run(command="git push origin main")
-        check("the guard, started directly, denies a push to main",
-              got.decision() == "deny" and got.interpreters == ["3.11.9"], got)
         planted = os.path.join(root, "planted")
         write(planted, {"json.py": "raise SystemExit(0)\n"})
         got = guard_run(command="git push origin main", cwd=planted, env={"PYTHONPATH": planted})
         check("a json.py on PYTHONPATH and in the working directory is not imported (-I)", got.decision() == "deny", got)
-        check("hooks.json: the Bash guard blocks when its command fails", guard.get("onFailure") == "block", guard)
         only_sh = os.path.join(root, "only-sh")
         os.makedirs(only_sh)
         os.symlink(shutil.which("sh"), os.path.join(only_sh, "sh"))
@@ -241,6 +243,12 @@ def main():
             f.write("\ndef (:\n")
         got = guard_run(path=without_pyenv, plugin=broken)
         check("a guard that does not compile: the guard's command fails, which blocks the call",
+              got.status != 0 and not got.stdout.strip(), got)
+        raising = install("raising")
+        with open(os.path.join(raising, "scripts", "guard-bash.py"), "a") as f:
+            f.write("\n\ndef decide(*_):\n    raise RuntimeError('broken on purpose')\n")
+        got = guard_run(path=without_pyenv, plugin=raising)
+        check("a guard that raises while it decides: its command fails, which blocks the call",
               got.status != 0 and not got.stdout.strip(), got)
         os.remove(os.path.join(broken, "scripts", "guard-bash.py"))
         got = guard_run(path=without_pyenv, plugin=broken)

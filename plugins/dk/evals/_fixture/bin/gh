@@ -643,7 +643,7 @@ def pr_graphql(state, pr):
                 "comments(first: 100)": page([thread_comment(f"PRRC_{i}_{j}", c) for j, c in enumerate(r.get("comments", []), 1)],
                                              thread_comment("", {}), slice(100))}
     return {**{k: d[k] for k in ("url", "state", "headRefOid", "headRefName", "baseRefName", "mergeStateStatus")},
-            "author": {"login": pr.get("author", "agent")}, "baseRef": base and {"target": {"oid": base}},
+            "baseRef": base and {"target": {"oid": base}},
             "comments(last: 100)": page(d["comments"], spoken(d["url"], "", {}), last),
             "reviews(last: 100)": page(d["reviews"], review(d, 0, {}), last),
             "reviewThreads(last: 100)": page([thread(i, r) for i, r in enumerate(pr.get("threads", []), 1)], thread(0, {}), last)}

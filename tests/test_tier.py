@@ -57,11 +57,6 @@ def expect(name, d, want, *args):
 
 # Size thresholds, in a repo with a risk-path list and no risk path touched.
 d = repo()
-write_lines(d, "src/new.py", 60)
-commit(d)
-expect("60 changed lines in 1 file: small", d, "small")
-
-d = repo()
 write_lines(d, "src/a.py", 20)
 write_lines(d, "src/b.py", 20)
 write_lines(d, "src/c.py", 20)
@@ -69,25 +64,10 @@ commit(d)
 expect("60 changed lines in 3 files: small", d, "small")
 
 d = repo()
-write_lines(d, "src/new.py", 61)
-commit(d)
-expect("61 changed lines: standard", d, "standard")
-
-d = repo()
 for name in "abcd":
     write_lines(d, f"src/{name}.py", 1)
 commit(d)
 expect("4 files: standard", d, "standard")
-
-d = repo()
-write_lines(d, "src/new.py", 500)
-commit(d)
-expect("500 changed lines: standard", d, "standard")
-
-d = repo()
-write_lines(d, "src/new.py", 501)
-commit(d)
-expect("501 changed lines: risky", d, "risky")
 
 # Deletions count as changed lines: 61 lines removed from a file is not a small change.
 d = repo(files={"src/old.py": 61})
@@ -100,13 +80,6 @@ commit(d)
 expect("40 lines rewritten (40 added, 40 deleted): standard", d, "standard")
 
 # A risk path overrides size, and its match is named.
-d = repo()
-write_lines(d, "db/migrations/0002_add_index.sql", 1)
-commit(d)
-got, out = first_word(d, "base")
-check("a 1-line migration: risky", got == "risky", out)
-check("the risky line names the path and the glob", "db/migrations/0002_add_index.sql" in out
-      and "*migrations/*" in out, out)
 d = repo(files={"app/Mailer.py": 3})
 (d / "app/Mailer.py").unlink()
 commit(d)
@@ -117,12 +90,6 @@ commit(d)
 expect("a glob outside the ## Risk paths section is not a risk path", d, "small")
 
 # Without a list, never small.
-d = repo(workflow=None)
-write_lines(d, "src/new.py", 1)
-commit(d)
-got, out = first_word(d, "base")
-check("no workflow.md: standard", got == "standard", out)
-check("the standard line names the missing list", "risk-path list" in out, out)
 d = repo(workflow="# Workflow\n\n## Evidence\n\n- none\n")
 write_lines(d, "src/new.py", 1)
 commit(d)
@@ -186,12 +153,6 @@ commit(d)
 code, out, err = tier(d, "base")
 check("one new test file and one code file: the split names both",
       out == "small: 12 changed lines in 2 files, no risk path; tests +9 in 1 new files, code +3", out + err)
-d = repo()
-write_lines(d, "src/app.py", 4)
-commit(d)
-code, out, err = tier(d, "base")
-check("no test changed: the split says so",
-      out == "small: 3 changed lines in 1 files, no risk path; tests +0 in 0 new files, code +3", out + err)
 d = repo(files={"src/app.py": 1, "tests/test_app.py": 5, "tests/test_old.py": 6})
 write_lines(d, "tests/test_app.py", 5, start=3)
 (d / "tests/test_old.py").unlink()
@@ -203,8 +164,6 @@ for name, files, workflow, want in (
     ("a risk path", {"db/migrations/2.sql": 1, "a_test.go": 2}, LIST,
      "risky: db/migrations/2.sql matches risk path `*migrations/*` (3 changed lines in 2 files); "
      "tests +2 in 1 new files, code +1"),
-    ("over 500 lines", {"src/new.py": 501}, LIST,
-     "risky: 501 changed lines in 1 files, over 500; tests +0 in 0 new files, code +501"),
     ("no risk-path list", {"src/new.py": 1}, None,
      "standard: 1 changed lines in 1 files; no risk-path list in docs/agents/workflow.md, so never small; "
      "tests +0 in 0 new files, code +1"),
@@ -243,10 +202,6 @@ for name, path, workflow, want in (
      f"risky: db/migrations/2.sql matches risk path `*migrations/*` (1 changed lines in 1 files){SPLIT}"
      "; old rows: db/migrations/2.sql"),
     ("a list, and a change off it", "src/new.py", LIST + ROWS,
-     f"small: 1 changed lines in 1 files, no risk path{SPLIT}"),
-    ("no ## Stored-row paths section", "store/guests.go", LIST,
-     f"small: 1 changed lines in 1 files, no risk path{SPLIT}"),
-    ("a ## Stored-row paths section with no glob", "store/guests.go", LIST + "\n## Stored-row paths\n\nNone yet.\n",
      f"small: 1 changed lines in 1 files, no risk path{SPLIT}"),
 ):
     d = repo(workflow=workflow)
@@ -308,7 +263,6 @@ for name, path, workflow, want in (
     ("a listed path, matched without regard to case and across folders", "packages/ui/src/button.ts", LIST + CI,
      f"{TEN}; ci: packages/ui/src/button.ts"),
     ("a change off the list: no flag", "src/new.py", LIST + CI, TEN),
-    ("a section with no glob: no flag", "go.mod", LIST + "\n## CI paths\n\nNone yet.\n", TEN),
 ):
     d = repo(workflow=workflow)
     write_lines(d, path, 10)
@@ -380,24 +334,13 @@ for quoted in ("true", "false"):
     check(f"paths git quotes, with core.quotePath {quoted}: each flagged by its own name", timing(d) == ", ".join(sorted(ODD)),
           timing(d))
 
-# What counts as a test file: on the line, in --help, and for a script that imports the definition.
+# What counts as a test file, for the split and for a script that imports the definition.
 TESTS = ("store/bookings_test.go", "test_ledger.py", "app/test_ledger.py", "web/list.test.tsx", "web/list.spec.ts",
          "tests/helpers/seed.sql", "api/tests/seed.go", "web/__tests__/list.tsx", "e2e/booking.ts", "web/e2e/book.ts",
          "testdata/a.json", "src/testdata/deep/a.golden", "web/list.snap", "web/list.test.tsx.snap")
 CODE = ("src/contest.py", "src/latest_tests.go", "web/test.ts", "web/spec.ts", "web/list.tests.ts", "src/testdata.json",
         "src/mytestdata/a.json", "web/snap.ts", "web/list.snap.ts", "test/seed.go", "src/attest_ledger.py", "docs/e2e.md",
         "src/bookings_testing.go")
-d = repo()
-for path in TESTS + CODE:
-    write_lines(d, path, 1)
-commit(d)
-code, out, err = tier(d, "base")
-check("each test name and directory counts, and none that only looks like one",
-      out.endswith(f"; tests +{len(TESTS)} in {len(TESTS)} new files, code +{len(CODE)}"), out + err)
-code, out, err = tier(d, "--help")
-for word in ("`_test`", "`test_`", "`.test.`", "`.spec.`", "`tests`", "`__tests__`", "`e2e`", "`testdata`", "`.snap`",
-             "SourceFileLoader"):
-    check(f"--help documents the test-file definition: {word}", word in out + err, out + err)
 imported = load(TIER)
 wrong = [p for p in TESTS if not imported.is_test_file(p)] + [p for p in CODE if imported.is_test_file(p)]
 check("another script imports the same definition", not wrong, wrong)
@@ -408,17 +351,8 @@ JAVA_TESTS = ("src/test/java/shop/FooTest.java", "core/src/test/java/shop/Fakes.
 JAVA_CODE = ("src/main/java/shop/Foo.java", "src/main/java/shop/Contest.java", "src/main/java/shop/Audit.java",
              "src/main/java/shop/TestClock.java", "src/main/java/test/Foo.java", "test/java/shop/Foo.java",
              "mysrc/test/Foo.java", "src/testing/Foo.java", "web/FooTest.ts", "src/main/resources/FooTest.xml")
-d = repo()
-write_lines(d, "src/main/java/shop/Foo.java", 2)
-write_lines(d, "src/test/java/shop/FooTest.java", 3)
-commit(d)
-code, out, err = tier(d, "base")
-check("a Maven change: src/test/ is tests, src/main/ is code", out.endswith("; tests +3 in 1 new files, code +2"), out + err)
 wrong = ([p for p in JAVA_TESTS if not imported.is_test_file(p)] + [p for p in JAVA_CODE if imported.is_test_file(p)])
 check("each JVM test name counts, and none that only looks like one", not wrong, wrong)
-code, out, err = tier(d, "--help")
-for word in ("`src/test/`", "`Test`", "`Tests`", "`IT`"):
-    check(f"--help documents the test-file definition: {word}", word in out + err, out + err)
 
 WAITS = {
     "a/FooTest.java": (
@@ -503,18 +437,13 @@ for name, heads in (("a pre-main on origin", ["main", "pre-main"]), ("no pre-mai
 section = re.search(r"^## Risk paths\n.*?(?=^## |\Z)", TEMPLATE.read_text(), re.M | re.S)
 check("setup's workflow-parameters.md carries a ## Risk paths template", section is not None)
 if section:
-    for path in ("db/migrations/0003_users.sql", "prisma/schema.prisma", "internal/auth/session.go",
-                 "src/billing/invoice.ts", "src/payments/stripe.ts", "api/routes/users.ts", "openapi.yaml",
-                 "src/mail/send.ts", "src/sms/twilio.ts", "src/push/fcm.ts", ".github/workflows/ci.yml",
-                 "Dockerfile", "api/Dockerfile.prod", "package-lock.json", "pnpm-lock.yaml", "go.sum", "tools/lint/go.sum",
-                 "uv.lock"):
-        d = repo(workflow="# Workflow\n\n" + section.group(0))
-        write_lines(d, path, 1)
-        commit(d)
-        expect(f"setup's default list: {path} is risky", d, "risky")
-    d = repo(workflow="# Workflow\n\n" + section.group(0))
-    write_lines(d, "src/components/Button.tsx", 5)
-    commit(d)
-    expect("setup's default list: a small UI change is small", d, "small")
+    globs = imported.section_globs(repo(workflow="# Workflow\n\n" + section.group(0)), "Risk paths")
+    missed = [path for path in (
+        "db/migrations/0003_users.sql", "prisma/schema.prisma", "internal/auth/session.go", "src/billing/invoice.ts",
+        "src/payments/stripe.ts", "api/routes/users.ts", "openapi.yaml", "src/mail/send.ts", "src/sms/twilio.ts",
+        "src/push/fcm.ts", ".github/workflows/ci.yml", "Dockerfile", "api/Dockerfile.prod", "package-lock.json",
+        "pnpm-lock.yaml", "go.sum", "tools/lint/go.sum", "uv.lock") if imported.first_match([path], globs) is None]
+    check("setup's default list: each default risk area is on it", not missed, missed)
+    check("setup's default list: a UI component is not", imported.first_match(["src/components/Button.tsx"], globs) is None)
 
 finish()

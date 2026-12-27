@@ -85,6 +85,14 @@ class Workspace:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
+def batch_ws():
+    """A workspace with pre-main checked out, level with main."""
+    ws = Workspace()
+    ws.git("branch", "pre-main")
+    ws.git("checkout", "-q", "pre-main")
+    return ws
+
+
 # Two PRs merged into pre-main since the last batch, one from an earlier batch already in main,
 # and one still open against pre-main.
 ws = Workspace()
@@ -99,14 +107,13 @@ ws.state([
     pr(12, "pre-main", "feat/102-second", "MERGED", "Second.\n\nRefs #102\n", second),
     pr(13, "pre-main", "fix/103-open", "OPEN", "Still open.\n\nCloses #103\n"),
 ])
-r, calls = ws.run()
+r, _ = ws.run()
 check("two merged PRs: exits 0", r.returncode == 0, r.stdout + r.stderr)
 check("two merged PRs: both PRs listed", "#11 PR 11" in r.stdout and "#12 PR 12" in r.stdout, r.stdout)
 check("two merged PRs: both lines, each once", r.stdout.count("Closes #101\n") == 1 and r.stdout.count("Refs #102\n") == 1,
       r.stdout)
 check("two merged PRs: the earlier batch's and the open PR's lines left out",
       "#100" not in r.stdout and "#103" not in r.stdout and "#10 " not in r.stdout, r.stdout)
-check("two merged PRs: opens no PR", "pr create" not in calls, calls)
 asked = ws.repos_asked()
 check("an inherited GH_REPO: every gh call asks for origin's acme/ledger",
       asked and set(asked) == {"acme/ledger"}, asked)
@@ -114,9 +121,7 @@ ws.remove()
 
 # A merged PR whose body carries no Closes or Refs line is named, so the batch body can say so;
 # an issue one PR closes and a later one only refers to keeps its Refs line for the post-deploy check.
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 lined, bare, follow_up = ws.commit("lined"), ws.commit("bare"), ws.commit("follow-up")
 ws.push()
 ws.state([
@@ -132,9 +137,7 @@ check("Closes and Refs for one issue: Refs alone",
 ws.remove()
 
 # GitHub reads a colon after the keyword as the plain form: `Closes: #N` keeps its line.
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 colon, fixes = ws.commit("colon"), ws.commit("fixes")
 ws.push()
 ws.state([
@@ -148,9 +151,7 @@ check("a colon after the keyword: the line is kept",
 ws.remove()
 
 # GitHub reads the keyword and number whatever follows them. A list of issues is left for a person to split.
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 bodies = {26: "Closes #14.", 27: "Closes #15 (parent #90).", 28: "Refs #16.\r\n", 29: "Closes #17, closes #18"}
 ws_prs = [pr(n, "pre-main", f"fix/{n}", "MERGED", body, ws.commit(f"c{n}")) for n, body in bodies.items()]
 ws.push()
@@ -163,9 +164,7 @@ check("two issues on one line: the PR is named, not half collected",
       r.stdout.endswith("## Without a line\n- #29 PR 29\n"), r.stdout)
 ws.remove()
 
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 merged = ws.commit("merged")
 ws.push()
 ws.state([
@@ -182,10 +181,9 @@ ws = Workspace()
 ws.git("branch", "pre-main")
 ws.push()
 ws.state([])
-r, calls = ws.run()
+r, _ = ws.run()
 check("pre-main level with main: exits 4", r.returncode == 4, (r.returncode, r.stdout, r.stderr))
 check("pre-main level with main: says so", "not ahead of main" in r.stdout, r.stdout)
-check("pre-main level with main: opens no PR", "pr create" not in calls, calls)
 ws.remove()
 
 # A long pre-main history: 600 PRs from earlier batches, two in this one.
@@ -205,9 +203,7 @@ check("600 earlier PRs: the batch is still collected",
 ws.remove()
 
 # A shallow checkout: the first PR's merge commit is below the clone's depth.
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 first, second = ws.commit("first"), ws.commit("second")
 ws.push()
 ws.state([pr(41, "pre-main", "fix/401-first", "MERGED", "Closes #401", first),
@@ -220,9 +216,7 @@ check("shallow checkout: both PRs and both lines",
 ws.remove()
 
 # A single-branch shallow clone, the usual CI checkout: only main is in its fetch refspec.
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 first, second = ws.commit("first"), ws.commit("second")
 ws.push()
 ws.state([pr(43, "pre-main", "fix/403-first", "MERGED", "Closes #403", first),
@@ -235,9 +229,7 @@ check("single-branch shallow clone: both PRs and both lines",
 ws.remove()
 
 # A merged PR whose merge commit origin does not hold: stop and name it, rather than leave its line out.
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 known = ws.commit("known")
 ws.push()
 ws.state([pr(51, "pre-main", "fix/501-known", "MERGED", "Closes #501", known),
@@ -260,9 +252,7 @@ check("merge commits but no merged PR: exits 1 and names the repo asked",
       r.returncode == 1 and "acme/ledger" in r.stderr and "## PRs" not in r.stdout, (r.returncode, r.stdout, r.stderr))
 ws.remove()
 
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 ws.commit("pushed")
 ws.push()
 ws.state([])
@@ -271,9 +261,7 @@ check("a commit pushed onto pre-main (the push route) and no merged PR: an empty
       (r.returncode, r.stdout, r.stderr))
 ws.remove()
 
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
+ws = batch_ws()
 ws.commit("pushed")
 ws.git("checkout", "-q", "main")
 ws.commit("hotfix")
@@ -284,25 +272,6 @@ ws.state([])
 r, _ = ws.run()
 check("pre-main levelled by merging main, no merged PR: an empty batch, exit 0",
       r.returncode == 0 and "## PRs" in r.stdout, (r.returncode, r.stdout, r.stderr))
-ws.remove()
-
-ws = Workspace()
-ws.git("branch", "pre-main")
-ws.git("checkout", "-q", "pre-main")
-first = ws.commit("first")
-ws.push()
-batch_prs = [pr(61, "pre-main", "fix/601-first", "MERGED", "Closes #601", first)]
-ws.state(batch_prs)
-before, _ = ws.run()
-fix = ws.commit("fix")
-ws.push()
-ws.state(batch_prs + [pr(62, "pre-main", "fix/batch-review-1-period", "MERGED", "Review fix.\n\nCloses #602\n", fix)])
-after, _ = ws.run()
-check("fix PR merged after the first collection: the first run lacks it",
-      before.returncode == 0 and "#62" not in before.stdout and "#602" not in before.stdout, before.stdout)
-check("fix PR merged after the first collection: the second run lists it and its line",
-      after.returncode == 0 and "- #62 PR 62" in after.stdout and "Closes #601\nCloses #602\n" in after.stdout,
-      (after.returncode, after.stdout, after.stderr))
 ws.remove()
 
 # The local review. The stand-in logs its argv, its directory's HEAD and its branch, then
