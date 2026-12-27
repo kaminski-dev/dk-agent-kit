@@ -1189,7 +1189,7 @@ def ready_tools(ws):
             elif line.startswith("- #") and section == "Ready":
                 ready_list.append(int(line[3:].split()[0]))
             elif line.startswith("- #") and section == "Blocked":
-                blocked_by[int(line[3:].split()[0])] = [int(n) for n in re.findall(r"#(\d+)", line.split("blocked by")[-1])]
+                blocked_by[int(line[3:].split()[0])] = [int(n) for n in re.findall(r"(?<!\S)#(\d+)", line.split("blocked by")[-1])]
         return sorted(ready_list), blocked_by
 
     return numbers, ready_py
