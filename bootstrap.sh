@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Merges the kit's user-settings fragment into ~/.claude/settings.json, adds
+# Merges the kit's user-settings fragment into ~/.claude/settings.json (in
+# $CLAUDE_CONFIG_DIR when set), adds
 # the zsh options block to ~/.zshenv, writes the names of your zsh aliases for
 # dk-guard, installs the kit's plugins from this checkout and adds --isolated
 # to an existing user-scope playwright MCP server. A plugin cannot ship
@@ -17,7 +18,7 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")" && pwd)
-settings=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
+settings=${CLAUDE_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}
 private=${DK_PRIVATE_SETTINGS:-$HOME/.config/dk-agent-kit/private.json}
 plugins=(dk-guard dk)
 
@@ -176,6 +177,7 @@ if ((changed)); then
     backup="$settings.bak-$(date +%Y%m%d-%H%M%S)"
     cp "$settings" "$backup"
   fi
+  mkdir -p "$(dirname "$settings")"
   printf '%s\n' "$merged" > "$settings"
   echo "bootstrap: wrote $settings${backup:+ (backup: $backup)}"
 fi
