@@ -21,6 +21,7 @@
 # accepts on PATH; it fetches no runtime. On another platform, without such a runtime, or when a download fails its
 # check, it exits 1, prints no lines and says on stderr what it needs. It writes nothing outside the cache.
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE  # a git alias or hook sets them, for its own checkout
 
 TEMURIN_TAG=jdk-21.0.9+10
 TEMURIN_VERSION=21.0.9_10
