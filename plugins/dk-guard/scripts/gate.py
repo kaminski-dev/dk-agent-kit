@@ -316,33 +316,36 @@ def drop_gone(directory):
 def run_gate(command, root, timeout=None, capture=True):
     """Run the gate; return (failure or None, combined output).
 
-    With capture the gate runs in its own process group, so a timeout kills its test runners with it. With
+    With capture the gate runs in its own process group, so a timeout kills its test runners with it. Its output
+    goes to a temporary file, since a pipe would stay open for as long as a child the gate left behind. With
     capture=False it shares this process's group, so Ctrl-C reaches it, and the output goes to this process's
     stdout as it comes; the returned output is empty."""
     env = {**os.environ, "DK_GATE_WORKERS": str(setting("DK_GATE_WORKERS", DEFAULT_WORKERS))}
+    out = None
     try:
-        proc = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, env=env,
-                                stdout=subprocess.PIPE if capture else None,
+        out = tempfile.TemporaryFile() if capture else None
+        proc = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, env=env, stdout=out,
                                 stderr=subprocess.STDOUT if capture else None, start_new_session=capture)
     except OSError as e:
+        if out:
+            out.close()
         return f"could not run: {e.strerror}", ""
     try:
-        out, _ = proc.communicate(timeout=timeout)
+        proc.wait(timeout)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)  # the gate's test runners go with it
         except ProcessLookupError:
             pass  # the group exited between the timeout and the kill
-        try:
-            out, _ = proc.communicate(timeout=2)
-        except subprocess.TimeoutExpired as e:
-            # A child that left the group still holds the pipe: keep what was read, stop waiting.
-            proc.kill()
-            out = e.output or b""
+        proc.wait()
         failure = f"timed out after {timeout} s"
     else:
         failure = f"failed (exit {proc.returncode})" if proc.returncode else None
-    return failure, (out or b"").decode("utf-8", errors="replace")
+    if not out:
+        return failure, ""
+    with out:
+        # pread leaves the offset alone, which a child still writing shares.
+        return failure, os.pread(out.fileno(), os.fstat(out.fileno()).st_size, 0).decode("utf-8", errors="replace")
 
 
 def last_seconds(root):
