@@ -92,7 +92,7 @@ Events
     comments), or `rate limited` or `paused` (it will not review on its own)
   - the base branch moved and the new commits touch files in this PR, or the
     files they touch could not be read (the next poll reads them again)
-  - merge state became BEHIND or DIRTY
+  - merge state became BEHIND or DIRTY, or is so on a new head
   - a connection (comments, reviews, threads, a thread's comments) holds more
     than the page read: `read <n> of <total> ...`, printed once per run, and
     again with an event whenever the last poll, a restarted watcher's
@@ -523,6 +523,7 @@ class Watcher:
         self.reported.add(key)
         if not self.baseline:
             self.events += 1
+            self.printed.discard(line)  # a new event prints, also when an earlier one had the same text
             self.say(line)
 
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
@@ -683,7 +684,8 @@ class Watcher:
             if self.until != "merged":
                 deadline = self.head_seen + self.minutes * 60
             if self.state.get("head") != head:
-                self.state.update(head=head, head_since=time.time())
+                # merge_state is the old head's: the new one reports its own
+                self.state.update(head=head, head_since=time.time(), merge_state=None)
             if self.once:  # one read sees no time pass, so it counts from when a watcher first saw the head
                 self.head_seen -= time.time() - self.state["head_since"]
         comments = pr["comments"]["nodes"]
@@ -898,7 +900,6 @@ class Watcher:
                     self.emit(f"comments:{held}", held)
                     # the hold ends this head's ready episode, so ready on prints again once a record clears it
                     self.reported.discard(ready_key)
-                    self.printed.discard(ready_line)
                 else:
                     self.reported.add(checks_key)
                     self.emit(ready_key, ready_line)
