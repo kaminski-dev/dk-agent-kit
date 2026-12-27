@@ -141,7 +141,7 @@ CHECKS = [
     Check("tests/test_dk_unslop.py", [HOOKS + "unslop.py", BIN + "dk-unslop"]),
     Check("tests/test_tla_toolchain.sh", [SKILLS + "ordering-check/tla-toolchain"]),
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
-                                            SKILLS + "issue-flow/pr-wait", "tests/fixtures/product_ask_rules.json"]),
+                                            SKILLS + "issue-flow/pr-wait"]),
     Check("tests/test_sync.sh", ["upstream/sync.sh"]),
     # It fails on any warning but the missing `version`, left out so installs track commits.
     Check("tests/test_plugin_validate.py", [".claude-plugin/*", "plugins/*/.claude-plugin/*", "plugins/*/hooks/*",
