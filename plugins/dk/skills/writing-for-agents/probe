@@ -83,7 +83,7 @@ WS=$PWD
 git=$(command -v git)
 # The macOS sandbox resolves plain git to the xcrun shim, which cannot run there.
 if [ "$(uname)" = Darwin ] && [ "$git" = /usr/bin/git ]; then git=$(xcrun --find git); fi
-mkdir -p .bin .probe
+mkdir -p .bin
 printf '%s\\n' "$git" > .bin/.git-path
 wrapper={wrapper}
 for tool in git gh; do {place}; done
@@ -98,7 +98,6 @@ if [ "${0##*/}" = git ]; then
   IFS= read -r git < "${0%/*}/.git-path"
   exec "$git" "$@"
 fi
-echo "gh $*" >> "${0%/*}/../.probe/gh.log"
 echo "gh: no GitHub in a probe session" >&2
 exit 1
 """
@@ -109,7 +108,7 @@ COPY = 'cp "$wrapper" ".bin/$tool" && chmod u+w ".bin/$tool"'
 DEFAULT_WORKSPACE = """PATH="$WS/.bin:$PATH"
 cp -R "$PROBE_TREE/." .
 git init -q
-printf '.bin/\\n.probe/\\n' >> .git/info/exclude
+echo .bin/ >> .git/info/exclude
 git add -A
 git -c user.name=probe -c user.email=probe@example.invalid commit -qm "the probe side's tree"
 """
