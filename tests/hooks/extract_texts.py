@@ -9,7 +9,7 @@ DIR (default ~/.claude/projects), subagents' included, and counts a call once by
   {"id", "ts", "session", "cwd", "agent_type", "tool_name", "tool_input", "texts": [{"channel", "text"}, ...]}
 
 A body file is read as it was at the call: from the session's own Write, Edit and here-docs, or from disk when the file
-has not changed since. A text is null when it cannot be read, and "" when the call gives none (`git commit --amend
+has not changed since. A call that was denied before it ran is left out. A text is null when it cannot be read, and "" when the call gives none (`git commit --amend
 --no-edit`, a label edit). A `$NAME` or `$()` the call does not tell stays in a text as it is; a text that is nothing
 else cannot be read.
 
@@ -283,9 +283,9 @@ def bash_texts(cmd, cwd, files, when):
 
 
 def calls(paths):
-    """Each tool call of one session's transcripts, its subagents' included, in the order they were made, as
+    """Each tool call of one session's transcripts that was not denied, its subagents' included, in order, as
     (record, tool_use block, the subagent's type or None, whether it failed)."""
-    found, failed, known = [], set(), set()
+    found, failed, denied, known = [], set(), set(), set()
     for path in paths:
         meta, agent = path.with_suffix(".meta.json"), None
         if meta.exists():
@@ -310,9 +310,12 @@ def calls(paths):
                         found.append((record, block, agent))
                     elif block.get("type") == "tool_result" and block.get("is_error"):
                         failed.add(block.get("tool_use_id"))
+                        if record.get("toolDenialKind") not in (None, "interrupted"):  # an interrupted call may have run
+                            denied.add(block.get("tool_use_id"))
     found.sort(key=lambda call: call[0]["timestamp"])
     first = [call for call in found if not (id := call[1].get("id")) or id not in known and not known.add(id)]
-    return [(record, block, agent, block.get("id") in failed) for record, block, agent in first]
+    return [(record, block, agent, block.get("id") in failed) for record, block, agent in first
+            if block.get("id") not in denied]
 
 
 def session_texts(paths):
