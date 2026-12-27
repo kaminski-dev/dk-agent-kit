@@ -14,7 +14,8 @@ SECONDS = 5  # for all of a call's texts; the lint's slowest known text of 64 Ki
 SHOWN = 5
 # what: how the answer names the text, as in `commit message`. on_disk: whether a hook read it from a file the call only
 # names. template: a function that gives the lines to skip, asked only when the text has a hit, or None.
-Text = collections.namedtuple("Text", "what text on_disk template", defaults=[False, None])
+# before: the text as it was before an edit, whose hits are not the edit's, or None.
+Text = collections.namedtuple("Text", "what text on_disk template before", defaults=[False, None, None])
 TEMPLATE = r"(?i)(?:pull_request|issue)_template(?:\.\w+)?"
 
 
@@ -73,7 +74,13 @@ def answer(texts):
 def hits(unslop, text):
     found = unslop.lint(text.text)
     lines = found and text.template and text.template()
-    return unslop.lint(text.text, lines) if lines else found
+    if lines:
+        found = unslop.lint(text.text, lines)
+    if not (found and text.before):
+        return found
+    # A hit is known by its rule and its phrase, so one whose phrase the edit rewords is the edit's.
+    had, has = (collections.Counter(hit[1:] for hit in some) for some in (unslop.lint(text.before, lines or ()), found))
+    return [hit for hit in found if hit[1:] in has - had]
 
 
 def template_lines(root):
