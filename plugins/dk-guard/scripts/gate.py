@@ -234,9 +234,12 @@ def last_pass(root):
     """The last pass of `root`, whatever tree it was on, else None. A key of None is a pass forget() dropped."""
     try:
         with open(entry_path(root)) as f:
-            return json.load(f)
+            entry = json.load(f)
     except (OSError, ValueError):
         return None
+    # A file that holds no entry must not crash the push hook, which would let the push through.
+    valid = isinstance(entry, dict) and entry.get("root") == root and isinstance(entry.get("seconds"), (int, float))
+    return entry if valid else None
 
 
 def cached_pass(root, k):
@@ -288,8 +291,8 @@ def drop_gone(directory):
                 root = json.load(f)["root"]
             if not os.path.isdir(root):
                 os.remove(os.path.join(directory, name))
-        except (OSError, ValueError):
-            pass  # dropped by another run meanwhile, or unreadable, which cached_pass reads as no pass
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # dropped by another run meanwhile, or no entry, which last_pass() reads as no pass
     try:
         locks = [os.path.join(slots_dir(), name) for name in os.listdir(slots_dir()) if name.startswith("checkout-")]
     except OSError:
