@@ -469,6 +469,8 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
 
 def main(argv):
     sys.stdout.reconfigure(errors=PATH_ERRORS)
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # a git hook sets them; they override the directory
+        os.environ.pop(name, None)
     args, tier = [a for a in argv if a != "--fresh"], None
     if "--tier" in args:
         at = args.index("--tier")
