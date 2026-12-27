@@ -433,6 +433,19 @@ def case_a_gate_whose_last_pass_outlasts_the_push_is_sent_to_a_hand_run_at_once(
         hand.wait()
 
 
+def case_a_failed_run_keeps_the_duration_that_says_no_push_fits_the_gate(root):
+    main, wt = make_checkout(root, "failed-since", "#!/bin/sh\ntest -e broken && exit 1\ntouch .gate-ran\nsleep 2\n")
+    assert run(main, f"cd {wt} && git push") == (0, None, "") and gate_ran(wt, forget=True)
+    broken = os.path.join(wt, "broken")
+    with open(broken, "w"):
+        pass
+    assert "failed (exit 1)" in denial(run(main, f"cd {wt} && git push")[1])
+    os.remove(broken)
+    code, out, err = run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "1"})
+    assert code == 0 and "the push has only 1 s in all" in (denial(out) or ""), (code, out, err)
+    assert run(main, f"cd {wt} && git push") == (0, None, "") and gate_ran(wt), "the failed run left the pass"
+
+
 def case_decisions_go_to_the_guard_log(root):
     main, wt = make_checkout(root, "logged", FAIL)
     data = os.path.join(root, "plugin-data")
