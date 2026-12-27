@@ -79,8 +79,9 @@ def run(cmd, cwd, env=None):
     return out.stdout if out.returncode == 0 else None
 
 
-def git(cwd, *args):
-    return run(["git", "-C", cwd, *args], cwd)
+def git(cwd, *args, env=None):
+    """Takes no optional lock: run() kills a slow `git status`, which would leave its index.lock behind."""
+    return run(["git", "--no-optional-locks", "-C", cwd, *args], cwd, env)
 
 
 def kit_env():
@@ -88,7 +89,7 @@ def kit_env():
 
 
 def kit_git(*args):
-    return run(["git", "-C", KIT, *args], KIT, kit_env())
+    return git(KIT, *args, env=kit_env())
 
 
 def baseline(cwd):
