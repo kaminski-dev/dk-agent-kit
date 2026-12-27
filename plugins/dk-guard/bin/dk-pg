@@ -8,8 +8,8 @@
 #
 # The container runs with --rm and tmpfs on every volume the image declares (so
 # no anonymous volume is left behind) on a free 127.0.0.1 port, labelled
-# dk.repo (the main checkout's name), dk.root (its path, which tells same-named
-# checkouts apart and is shared by its worktrees) and dk.issue. Data never
+# dk.root (the main checkout's path, which tells same-named checkouts apart and
+# is shared by its worktrees) and dk.issue. Data never
 # survives a stop, so `up` always starts empty and seeding stays the repo's step.
 # A second `up` for a running issue prints its URL instead.
 set -euo pipefail
@@ -64,7 +64,7 @@ up() {
     for path in $(docker image inspect -f '{{range $p, $_ := .Config.Volumes}}{{$p}} {{end}}' "$image"); do
       tmpfs+=(--tmpfs "$path")
     done
-    docker run -d --rm --name "$name" --label "dk.repo=$repo" --label "dk.root=$root" --label "dk.issue=$issue" \
+    docker run -d --rm --name "$name" --label "dk.root=$root" --label "dk.issue=$issue" \
       -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e "POSTGRES_DB=$db" \
       -p 127.0.0.1::5432 ${tmpfs[@]+"${tmpfs[@]}"} "$image" >/dev/null \
       || [[ -n "$(running)" ]] || die "docker run failed for $name; a leftover? dk-pg down $issue"

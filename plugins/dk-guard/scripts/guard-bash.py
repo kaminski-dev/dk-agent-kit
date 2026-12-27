@@ -2,37 +2,9 @@
 """dk-guard PreToolUse hook for the Bash and Monitor tools.
 
 Reads the hook JSON on stdin and answers with a permission decision:
-deny for commands that destroyed shared state before (docker prune, unfiltered
-mass removal, pushes to main, force pushes, git clean of ignored files),
-leaked a credential (reading a credential file) or broke the shell (a zsh
-special parameter such as `path` as a loop, read or assigned variable, `$name:`
-before a zsh modifier, a variable holding a spaced command as the command, a
-function named like one of the user's zsh aliases) or blocked the session (a CI
-or merge wait outside run_in_background or Monitor, though not three quick reads of the
-merge state) or dropped the issue body (`gh issue view --comments`) or put
-the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or
-opened a PR whose change touches a stored-row path of the repo's workflow.md with
-no `Old rows:` line in the body (`gh pr create`) or opened a PR whose commits add
-a comment line no comment reviewer read, in a repo of the gh user (`gh pr create`
-or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
-cannot read, and on any error of its own) or put an AI trailer into another
-owner's history (`git commit` with a Claude or Anthropic co-author line or an
-Assisted-by line in its message, where a remote names an owner other than the gh
-user; a message or a repo it cannot read passes) or sent other people a text that
-breaks a deny rule of dk-unslop (the body of a PR, an issue or a comment, a commit
-message; its hints are handed on, and a text it cannot read, a line of another
-owner's template and any error of this rule pass) or removed a
-dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
-control checkout and its cookie jars) or ran a Markdown code span (a backtick
-span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
-input) or wrote a comment review record from a caller that is not the comment
-reviewer (`dk-comment-review record` outside a dk:comment-reviewer subagent, as the
-hook input's agent_type names it), ask for rewriting the shared pre-main branch, a push to the current branch when the
-guard cannot tell which branch that is, or answering dk-gc's question for the
-human across the workspace (--workspace with --yes or piped input), and
-hints for `gh pr view --comments`, which drops the body, for an unlabelled
-Postgres server that dk-pg should start instead, and for `git worktree remove`
-in a loop, which dk-gc does. Everything else passes.
+deny, ask or hint. Everything else passes. Each rule's reason is the text of its
+finding below. Two rules pass on any error of their own: the comment-review
+check of a call that opens a PR and the lint of outgoing text.
 
 The rules match on words: the command is split once, as the shell reads it,
 into segments of words (quotes, here-docs, redirections, substitutions and
@@ -1179,7 +1151,7 @@ def postgres_findings(tokens):
     if "dk.issue" not in labels and (detached or "--rm" not in flags):
         return [("hint", "This Postgres server carries no issue label, so nothing ties it to an issue or "
                  "cleans it up. `dk-pg up <issue>` starts a throwaway one on a free port (--rm, tmpfs, labels "
-                 "dk.repo and dk.issue) and prints its URL; `dk-pg url <issue>` reprints it, "
+                 "dk.root and dk.issue) and prints its URL; `dk-pg url <issue>` reprints it, "
                  "`dk-pg down <issue>` removes it.")]
     return []
 
@@ -1211,15 +1183,7 @@ UNNAMED_TEST = ("deny", "This issue opens with `Found while working on #N` but d
 def issue_bodies(words):
     """The bodies a `gh issue create` carries in its --body or -b, or None for another command."""
     args = gh_args(words) or []
-    if args[:2] != ["issue", "create"]:
-        return None
-    bodies, it = [], iter(args[2:])
-    for w in it:
-        if w in ("--body", "-b"):
-            bodies.append(next(it, ""))
-        elif w.startswith(("--body=", "-b")) and not w.startswith("--body-"):
-            bodies.append(w.partition("=")[2] if w.startswith("--") else w[2:])
-    return bodies
+    return body_options(args[2:])[0] if args[:2] == ["issue", "create"] else None
 
 
 def side_finding_words(segs):
@@ -1739,8 +1703,8 @@ def gh_login(host):
 
 
 def local_base(root):
-    """The base a PR is measured from when the call names none: tier's default_base from local refs alone, as
-    require-worktree reads it, since origin may not answer in the hook's time."""
+    """The base a PR is measured from when the call names none: tier's default_base from local refs alone,
+    since origin may not answer in the hook's time. require-worktree calls it too."""
     out = git_read(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin/pre-main",
                    "refs/remotes/origin/HEAD") or ""
     refs = dict(line.partition(" ")[::2] for line in out.splitlines())

@@ -23,6 +23,15 @@ WORKFLOW = os.path.join("docs", "agents", "workflow.md")
 COMMAND = re.compile(r"`(git worktree add [^`]+)`")
 
 
+def load(script):
+    """The script beside this one, as a module."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), script)
+    spec = importlib.util.spec_from_file_location(script[:-3].replace("-", "_"), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def git(cwd, *args):
     try:
         out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=5)
@@ -40,22 +49,6 @@ def opted_in(root):
     return str(env.get("DK_REQUIRE_WORKTREE", "")).strip() not in ("", "0", "false")
 
 
-def base(root):
-    """dk:issue-flow's base from local refs only: a fetch here could outlast the hook's timeout."""
-    out = git(root, "for-each-ref", "--format=%(refname) %(symref)",
-              "refs/remotes/origin/pre-main", "refs/remotes/origin/HEAD") or ""
-    refs = {}
-    for line in out.splitlines():
-        name, _, target = line.partition(" ")
-        refs[name] = target
-    if "refs/remotes/origin/pre-main" in refs:
-        return "origin/pre-main"
-    default = refs.get("refs/remotes/origin/HEAD", "")
-    if default.startswith("refs/remotes/origin/"):
-        return default[len("refs/remotes/"):]
-    return "origin/main"
-
-
 def worktree_command(root):
     try:
         with open(os.path.join(root, WORKFLOW)) as f:
@@ -65,16 +58,7 @@ def worktree_command(root):
     if match:
         return match.group(1)
     return (f"git worktree add ~/workspace/{os.path.basename(root)}-<issue> -b <type>/<issue>-<slug> "
-            f"{base(root)}")
-
-
-def is_draft(path, cwd):
-    """Whether draft-lint.py reads the file as a draft: a home or a DK_DRAFTS_DIR inside a checkout puts one there."""
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft-lint.py")
-    spec = importlib.util.spec_from_file_location("draft_lint", script)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.is_draft(path, cwd)
+            f"origin/{load('guard-bash.py').local_base(root)}")
 
 
 def decide(data):
@@ -91,7 +75,8 @@ def decide(data):
     root, git_dir, common_dir = paths.splitlines()
     if os.path.realpath(git_dir) != os.path.realpath(common_dir) or not opted_in(root):
         return None  # a linked worktree, or a repo that has not opted in
-    if is_draft(tool_input["file_path"], data.get("cwd") or os.getcwd()):
+    # a home or a DK_DRAFTS_DIR inside a checkout puts a draft there
+    if load("draft-lint.py").is_draft(tool_input["file_path"], data.get("cwd") or os.getcwd()):
         return None
     return (f"{root} is a primary checkout that several sessions share, and this repo requires a worktree "
             f"for edits. Create one and edit there: {worktree_command(root)} (see {WORKFLOW}).")
