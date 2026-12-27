@@ -81,4 +81,6 @@ Act on its exit code:
 - **0**: give the user the cleanup list as printed, and remove it with `dk-gc --yes` in the same checkout on their word (`dk:issue-flow` step 7).
 - **1**: show its message and stop. A message ending `Nothing was changed.` names a branch or a setup line; moving that branch or rewriting that line is the maintainer's call. One ending `The branches have moved.` names the setup command that failed: show its output too.
 
-Done when `finish.py` exited 0 and the user holds the cleanup list.
+After a **0**, take each `Refs #N` line of the merged batch PR's body: the merge leaves that issue open, so do the **`Refs #N` issues** item of `dk:issue-flow` step 7 for it, which swaps `ready-for-agent` for `awaiting-verification` and comments the check with its due date.
+
+Done when `finish.py` exited 0, the user holds the cleanup list, and every `Refs #N` issue of the batch carries `awaiting-verification` and its check comment.

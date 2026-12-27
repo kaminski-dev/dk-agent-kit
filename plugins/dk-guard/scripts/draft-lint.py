@@ -10,7 +10,6 @@ the answer the other channels give (outgoing-text.py), and the hints are handed
 on. Every other file is left alone, and so is every write when the hook itself
 fails: it fails open.
 """
-import collections
 import json
 import os
 import re
@@ -63,16 +62,7 @@ def decide(data):
     for start in reversed(places if tool_input.get("replace_all") else places[:1]):
         after = after[:start] + new + after[start + len(old):]
 
-    def not_the_edits():
-        """The template's lines, and those whose hits the draft had as often before the edit. A hit is known by its rule
-        and its phrase, so one whose phrase the edit rewords is the edit's."""
-        lint = load("unslop.py").lint
-        had, has = (collections.Counter((hit.rule, hit.phrase) for hit in lint(text)) for text in (before, after))
-        lines, added = after.split("\n"), has - had
-        of_edit = {lines[hit.line - 1] for hit in lint(after) if (hit.rule, hit.phrase) in added}
-        return template() + [lines[hit.line - 1] for hit in lint(after) if lines[hit.line - 1] not in of_edit]
-
-    return outgoing.check([outgoing.Text(draft, after, False, not_the_edits)])
+    return outgoing.check([outgoing.Text(draft, after, False, template, before)])
 
 
 def found_at(text, old):

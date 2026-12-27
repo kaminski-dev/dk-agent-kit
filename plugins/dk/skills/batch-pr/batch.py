@@ -28,7 +28,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 BRANCHES = ("main", "pre-main")
-ISSUE_LINE = re.compile(r"^\s*(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs)(?::\s*|\s+)#(\d+)\s*$", re.I | re.M)
+# Text may follow the number, but a list (`#1, closes #2`) is no match, so its PR is named instead of half read.
+ISSUE_LINE = re.compile(r"^\s*(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs)(?::\s*|\s+)#(\d+)\b"
+                        r"(?!(?:[ \t]*[,;&]|[ \t]+and\b)[^(\n]*#\d)", re.I | re.M)
 
 
 def sh(*cmd, ok=(0,)):
