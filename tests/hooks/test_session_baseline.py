@@ -23,7 +23,7 @@ HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session
 DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-check", "due")
 with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
-OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
+OVERDUE = "post-deploy checks overdue: 6 (#11, #15, #16, #17, #18, #20); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
 with open(os.path.join(HERE, "..", "..", "plugins", "dk-guard", "hooks", "hooks.json")) as f:
@@ -35,6 +35,7 @@ with open(FRAGMENT_FILE) as f:
 STUB = """#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/{name}.calls"
+echo "${{GH_REPO-unset}}" >> "$dir/{name}.repos"
 for key in "$1-$2" "$1"; do
   [ -f "$dir/{name}.$key.sleep" ] && touch "$dir/{name}.$key.sleeping" && sleep "$(cat "$dir/{name}.$key.sleep")"
   if [ -f "$dir/{name}.$key.out" ]; then cat "$dir/{name}.$key.out"; exit 0; fi
@@ -250,6 +251,34 @@ def case_branch_issue_shows_pr_labels_and_its_databases(root):
     assert f"label=dk.root={repo}" in docker and "label=dk.issue=19" in docker, docker
 
 
+def case_a_forks_pr_from_a_branch_of_the_same_name_is_not_shown(root):
+    repo = make_repo(root, "forked")
+    fork = {"number": 31, "title": "From a fork", "url": "https://gh/pull/31", "isCrossRepository": True}
+    own = {"number": 30, "title": "Own", "url": "https://gh/pull/30", "isCrossRepository": False}
+    stubs = make_stubs(root, "forked", {"gh pr-list": json.dumps([fork, own])})
+    _, out, _ = run(repo, stubs)
+    assert "PR #30 open: Own" in out and "#31" not in out, out
+    asked = calls(stubs, "gh")
+    # gh cuts the list before the hook sees which PRs come from forks.
+    assert "isCrossRepository" in asked and "--limit 100" in asked.split("pr list")[1].splitlines()[0], asked
+    _, out, _ = run(repo, make_stubs(root, "forked-only", {"gh pr-list": json.dumps([fork])}))
+    assert "PR: none open for this branch" in out and "#31" not in out, out
+
+
+def case_gh_is_asked_about_origin_whatever_gh_repo_says(root):
+    """An origin gh has to resolve itself, such as an ssh alias, gets no GH_REPO at all."""
+    for name, origin, asked in (("pinned", "git@github.com:acme/app.git", "acme/app"),
+                                ("aliased", "git@gh-work:acme/app.git", "unset")):
+        repo = make_repo(root, name, "feat/7-pinned")
+        subprocess.run(["git", "-C", repo, "remote", "add", "origin", origin], check=True)
+        stubs = make_stubs(root, name, {"gh pr-list": "[]"})
+        code, _, err = run(repo, stubs, env={"GH_REPO": "other/repo"})
+        with open(os.path.join(stubs, "gh.repos")) as f:
+            repos = f.read().split()
+        # The branch's PR, its issue and the overdue checks.
+        assert (code, err, repos) == (0, "", [asked] * 3), (name, code, err, repos)
+
+
 def case_no_pr_and_no_database_say_so(root):
     repo = make_repo(root, "quiet", "fix/4-typo")
     stubs = make_stubs(root, "quiet", {"gh pr-list": "[]", "docker ps": "",
@@ -292,6 +321,35 @@ def case_slow_gh_is_cut_off(root):
         bound = budget + (AFTER_CUT if budget == BUDGETS[0] else SLACK)
         assert cut < bound, f"hook exited {cut:.1f} s after gh started, on a {budget} s budget"
         assert code == 0 and out.startswith(f"{name} · feat/6-slow") and "PR" not in out, out
+        return True
+    within_a_budget(attempt)
+
+
+def case_slow_status_leaves_no_index_lock(root):
+    """git holds the index lock while it asks a submodule for its changes, here behind a filter that hangs."""
+    def attempt(budget):
+        name = f"locked-{budget}"
+        module, repo = make_repo(root, f"{name}-module"), make_repo(root, name)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", repo]
+        subprocess.run(git + ["submodule", "--quiet", "add", module, "sub"], check=True)
+        subprocess.run(git + ["commit", "-q", "-m", "submodule"], check=True)
+        started, release = os.path.join(root, f"{name}-started"), os.path.join(root, f"{name}-release")
+        with open(os.path.join(repo, ".git", "modules", "sub", "info", "attributes"), "w") as f:
+            f.write("* filter=slow\n")
+        subprocess.run(["git", "-C", os.path.join(repo, "sub"), "config", "filter.slow.clean",
+                        f"touch '{started}'; for i in $(seq 600); do [ -e '{release}' ] && break; sleep 0.1; done; cat"],
+                       check=True)
+        os.utime(os.path.join(repo, "sub", "README.md"), (1, 1))  # so status has to run the filter
+        try:
+            code, out, err = run(repo, make_stubs(root, name), env={"DK_BASELINE_TIMEOUT": str(budget)})
+            if not os.path.exists(started) or not out:
+                return False
+            assert (code, err) == (0, "") and "uncommitted" not in out, (code, out, err)
+            assert not os.path.exists(os.path.join(repo, ".git", "index.lock")), "index.lock is left behind"
+            done = subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "next"], capture_output=True, text=True)
+            assert done.returncode == 0, done
+        finally:
+            open(release, "w").close()
         return True
     within_a_budget(attempt)
 
@@ -354,6 +412,7 @@ def case_overdue_line_survives_a_full_baseline(root):
 def case_baseline_and_due_agree_on_what_is_overdue(root):
     """dk:post-deploy-check's `due` reads the same due-date form; both name the same overdue issues."""
     repo = make_repo(root, "agree")
+    subprocess.run(["git", "-C", repo, "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
     stubs = make_stubs(root, "agree", {"gh issue-list": awaiting()})
     due = subprocess.run([sys.executable, "-I", DUE], cwd=repo, capture_output=True, text=True,
                          env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"]})
