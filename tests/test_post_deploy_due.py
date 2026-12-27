@@ -61,7 +61,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "#16 due 2020-01-15T10:00Z overdue\n"
         "#17 due 2020-01-03T00:00Z overdue\n"
         "#18 due 2020-01-08T10:00Z overdue\n"
-        "#19 due 2020-02-30T10:00Z no such date\n"), (code, out, err))
+        "#19 due 2020-02-30T10:00Z no such date\n"
+        "#20 due 2020-01-03T00:00Z overdue\n"), (code, out, err))
     calls = open(os.path.join(tmp, "bin", "gh.calls")).read()
     check("every issue: asks for the open awaiting-verification ones",
           "issue list --state open --label awaiting-verification" in calls, calls)

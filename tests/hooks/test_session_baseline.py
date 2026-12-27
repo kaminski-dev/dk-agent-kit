@@ -23,7 +23,7 @@ HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session
 DUE = os.path.join(HERE, "..", "..", "plugins", "dk", "skills", "post-deploy-check", "due")
 with open(os.path.join(HERE, "..", "fixtures", "awaiting_verification.json")) as f:
     AWAITING = json.load(f)  # the issues dk:post-deploy-check's `due` reads too
-OVERDUE = "post-deploy checks overdue: 5 (#11, #15, #16, #17, #18); dk:post-deploy-check runs them"
+OVERDUE = "post-deploy checks overdue: 6 (#11, #15, #16, #17, #18, #20); dk:post-deploy-check runs them"
 DK_RUNS = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-runs")
 BOOTSTRAP = os.path.join(HERE, "..", "..", "bootstrap.sh")
 with open(os.path.join(HERE, "..", "..", "plugins", "dk-guard", "hooks", "hooks.json")) as f:
