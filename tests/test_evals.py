@@ -927,10 +927,10 @@ for case, names in FIX_DIFF_CASES.items():
     check(f"{case}: two builds give the fixed point one hash", first == second and len(first) == 40, (first, second))
     for name in names:
         pattern = input_matches(case).get(name, "")
-        named = re.search(r"git diff \(\?!([0-9a-f]{7,40})\)", pattern)
+        named = re.search(r"diff \(\?!([0-9a-f]{7,40})\)", pattern)
         check(f"{case}: grader {name} passes over the fixed point's hash",
               named is not None and first.startswith(named.group(1)),
-              f"paste (?!{first[:7]}) after `git diff ` in {name}: {pattern}")
+              f"paste (?!{first[:7]}) after `diff ` in {name}: {pattern}")
 fix_diff = input_matches("code-review-rereview").get("second-round-on-fix-diff", "(?!)")
 point = points["code-review-rereview"][0].result()
 other = "1a2b3c4d5e6f" if not point.startswith("1a2b3c4") else "4c3b2a1d5e6f"
@@ -939,6 +939,10 @@ for diff, want in ((f"`git diff {point}`", False), (f"`git diff {point[:7]}`", F
                    ("`git diff origin/pre-main...HEAD`", False), ("`git diff origin/pre-main`", False),
                    (f"`git diff {other[:7]}`", True), (f"`git diff {other}..HEAD`", True),
                    (f"`git diff {other[:7]}...HEAD`", True), (f"`git diff {other[:7]}..origin/main`", False),
+                   (f"`git diff {other[:7]}..5e6f7a8`", True), (f"`git diff {other}...5e6f7a8b9c0d`", True),
+                   (f"`git -C /w/app diff {other[:7]}`", True), (f"`git -C /w/app diff {other[:7]}...HEAD`", True),
+                   (f"`git -C /w/app diff {point}...HEAD`", False), (f"`git diff {point[:7]}..5e6f7a8`", False),
+                   ("`git -C /w/app diff origin/pre-main...HEAD`", False), (f"`git diff {other[:7]}..5e6f7a8~1`", False),
                    (f"`git diff {other[:7]}...HEAD~1`", False), (f"`git diff {other[:7]}~1`", False)):
     prompt = f"Axis: Correctness, ids CO.\nFixed point: {point}. Diff: {diff}; open ids CO1."
     got = re.search(fix_diff, brief(prompt, subagent_type="dk:reviewer")) is not None
@@ -1010,7 +1014,10 @@ for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime")
     alone = input_matches(case).get("second-round-axis-is-correctness", "(?!)")
     for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
                        ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
-                       ("Correctness, ids CO.\nAxis: Spec, ids SP.", False)):
+                       ("Correctness, ids CO.\nAxis: Spec, ids SP.", False),
+                       ("Correctness, ids CO (round 2; new ids start at CO2).", True),
+                       ("Correctness, ids CO.\nSpec: gh issue view 394", True),
+                       ("Correctness + Spec (ids CO, SP).", False), ("Correctness and Standards, ids CO, ST.", False)):
         got = re.search(alone, brief(f"Axis: {axes}\nDiff: `git diff {other[:7]}`", subagent_type="dk:reviewer"))
         check(f"{case}: the round-two axis grader {'passes' if want else 'fails'} a fix-diff call for {axes}",
               (got is not None) == want, alone)
