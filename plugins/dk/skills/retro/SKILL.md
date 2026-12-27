@@ -63,14 +63,6 @@ The monthly task starts the retro with the prompt `/dk:retro scheduled` (`dk:set
 
 ## Reference
 
-### Implementation vs Review
-
-Remember that all work goes through two stages: implementation and review. The implementation agent has the most **context pressure**. They are responsible for exploration, writing code, and debugging failures.
-
-The review agent has the least context pressure - it receives a diff, so no exploration needed. It often does not need to write code or debug.
-
-This means that the review agent should be responsible for imposing coding standards, not the implementation agent.
-
 ### Files
 
 You have access to several files in the repo:
