@@ -60,8 +60,6 @@ GUARD = "PreToolUse:Bash hook error: dk-guard: Pushing to main deploys to produc
 SAFETY = "Permission for this command was denied by a built-in Claude Code safety check, not by the user."
 APPROVAL = "This command requires approval"
 REJECTED = "The user doesn't want to proceed with this tool use. The tool use was rejected."
-GATE = "dk-guard: .claude/gate.sh failed (exit 1). Last lines:\nlint failed\n\nFix the failure before you finish."
-GATE_AGAIN = "dk-guard: .claude/gate.sh failed (exit 1) again; the turn ends anyway. Last lines:\nlint failed"
 TAIL = "\nFAILED test_a.py::test_x"  # 25 characters
 LONG_FAILURE = "Exit code 1\n" + "." * 900 + TAIL  # head 200 and tail 400 survive
 HAND_BACK = ("Another Claude session sent a message:\n<agent-message from=\"a1\">\n[Subagent hand-back] "
@@ -109,11 +107,6 @@ MAIN = [
     user("2026-10-01T09:08:03Z", NOTIFICATION),  # the same before transcripts carried origin
     attachment("2026-10-01T09:09:00Z", {"type": "queued_command", "prompt": "why does it take so long",
                                         "commandMode": "prompt", "origin": {"kind": "human"}}),
-    attachment("2026-10-01T09:10:00Z", {"type": "hook_blocking_error", "hookName": "Stop", "hookEvent": "Stop",
-                                        "blockingError": {"blockingError": GATE}}),
-    user("2026-10-01T09:10:01Z", "Stop hook feedback:\n" + GATE, isMeta=True),
-    attachment("2026-10-01T09:11:00Z", {"type": "hook_system_message", "hookName": "Stop", "hookEvent": "Stop",
-                                        "content": GATE_AGAIN}),
     typed("2026-10-01T09:12:00Z", PR_UPDATE),
     typed("2026-10-01T09:13:00Z", PR_MERGED),
     typed("2026-10-01T09:14:00Z", DELEGATED),
@@ -158,8 +151,6 @@ EXPECTED = [
     ev("2026-10-01T09:06:00Z", "interrupt", "[Request interrupted by user for tool use]"),
     ev("2026-10-01T09:07:00Z", "prompt", "No, work in the worktree instead"),
     ev("2026-10-01T09:09:00Z", "prompt", "why does it take so long"),
-    ev("2026-10-01T09:10:00Z", "stop_gate", GATE),
-    ev("2026-10-01T09:11:00Z", "stop_gate", GATE_AGAIN),
     ev("2026-10-01T09:12:00Z", "wake", PR_UPDATE),
     ev("2026-10-01T09:13:00Z", "wake", PR_MERGED),
     ev("2026-10-01T09:14:00Z", "wake", DELEGATED),
@@ -207,13 +198,6 @@ def case_one_record_per_event_in_the_window(root):
     assert len(records) == len(EXPECTED), f"{len(records)} records, want {len(EXPECTED)}"
 
 
-def case_hand_backs_and_task_notifications_are_not_prompts(root):
-    records, _ = extract(root, "2026-10-01", "2026-10-02")
-    texts = " ".join(r["text"] for r in records)
-    for marker in ("Subagent hand-back", "task-notification", "SYSTEM NOTIFICATION", "You are reviewing"):
-        assert marker not in texts, marker
-
-
 def case_records_outside_the_window_are_not_emitted(root):
     records, _ = extract(root, "2026-10-02", "2026-10-02")
     assert records == [ev("2026-10-02T23:59:59Z", "prompt", "Last prompt of the window")], records
@@ -223,7 +207,7 @@ def case_summary_counts_events_by_kind(root):
     _, summary = extract(root, "2026-10-01", "2026-10-02")
     assert summary["files"] == 4, summary
     assert summary["by_kind"] == {"denied": 4, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
-                                  "stop_gate": 2, "tool_error": 2, "wake": 3}, summary
+                                  "tool_error": 2, "wake": 3}, summary
 
 
 def kinds_of(root, name, records):

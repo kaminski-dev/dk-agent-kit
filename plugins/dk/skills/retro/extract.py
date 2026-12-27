@@ -21,7 +21,6 @@ timestamp. Reads PROJECTS_DIR/*/*.jsonl and */*/subagents/**/agent-*.jsonl under
         denied      a permission rule, safety check or the auto mode classifier
                     denied a tool call
         guard       a dk-guard hook denied a tool call
-        stop_gate   Stop hook feedback (the dk-guard gate.sh failure)
         tool_error  any other errored tool result, with a coarse bucket
 
 project is the record's cwd. Texts are cut to 400 characters; a tool error
@@ -166,11 +165,6 @@ def events(path, since, until):
                         and not FROM_T3_AGENT.match(str(att.get("prompt", ""))):
                     text = str(att["prompt"])
                     yield dict(where, kind=prompt_kind(text), text=clip(text))
-                elif att.get("hookEvent") == "Stop" and att.get("type") == "hook_blocking_error":
-                    err = att.get("blockingError")
-                    yield dict(where, kind="stop_gate", text=clip(str(err.get("blockingError") if isinstance(err, dict) else err)))
-                elif att.get("hookEvent") == "Stop" and att.get("type") == "hook_system_message":
-                    yield dict(where, kind="stop_gate", text=clip(str(att.get("content", ""))))
                 continue
 
             if record_type != "user":
@@ -223,18 +217,14 @@ def main():
     projects = args.projects_dir
     files = sorted(glob.glob(os.path.join(projects, "*", "*.jsonl"))
                    + glob.glob(os.path.join(projects, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True))
-    by_kind, with_events = collections.Counter(), 0
+    by_kind = collections.Counter()
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as out:
         for path in files:
-            found = False
             for event in events(path, args.since, args.until):
                 out.write(json.dumps(event, ensure_ascii=False) + "\n")
                 by_kind[event["kind"]] += 1
-                found = True
-            with_events += found
-    print(json.dumps({"files": len(files), "files_with_events": with_events, "events": sum(by_kind.values()),
-                      "by_kind": dict(sorted(by_kind.items()))}))
+    print(json.dumps({"files": len(files), "events": sum(by_kind.values()), "by_kind": dict(sorted(by_kind.items()))}))
 
 
 if __name__ == "__main__":
