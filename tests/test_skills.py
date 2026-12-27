@@ -158,7 +158,7 @@ for script in ("implement-spec/preflight.py", "triage/ready.py"):
     blocker_lines.setdefault(tuple(lines) if len(lines) == 4 else None, []).append(script)
 if len(blocker_lines) != 1 or None in blocker_lines:
     errors.append("skills: the BLOCKER_ patterns or body_blockers() differ between " + " | ".join(", ".join(v) for v in blocker_lines.values()))
-if not re.search(r"<issue-template>\n(?:(?!</issue-template>).*\n)*Blocked by: #<n>", skills["to-tickets"].read_text()):
+if not re.search(r"^Blocked by: #<n>", part(r"<issue-template>\n.*?</issue-template>", skills["to-tickets"].read_text(), re.S), re.M):
     errors.append("skills/to-tickets: the issue template must name the blockers on the `Blocked by: #<n>` line those two read")
 # dk-gc and the session baseline read origin through their own git() helper, so only the pattern line is shared.
 for script, name in (("bin/dk-gc", "slug_of"), ("scripts/session-baseline.py", "pin_gh_repo")):
