@@ -1,8 +1,8 @@
 """What tests/test_skills.py and tests/skills/test_*.py share: the dk plugin's skills and agents, their
-frontmatter, and the list each file's checks append their problems to.
+frontmatter, the lookups in their text, and the list each file's checks append their problems to.
 
-Stdlib only, so CI needs no PyYAML; the frontmatter here is flat key: value. Each test file loads this one
-by path, since `python3 -I` keeps a script's folder off sys.path.
+Stdlib only, so CI needs no PyYAML; the frontmatter here is flat key: value. Each test file adds this folder to
+sys.path before it imports this one, since `python3 -I` keeps a script's folder off it.
 """
 import pathlib
 import re
@@ -34,6 +34,23 @@ def frontmatter(path):
             key, _, value = line.partition(":")
             fields[key] = value.strip().strip('"')
     return fields
+
+
+def part(pattern, text, flags=0, group=0):
+    """The text the pattern matches, or "" when it matches nothing."""
+    m = re.search(pattern, text, flags)
+    return m.group(group) if m else ""
+
+
+def section(text, heading, level=2):
+    """The section under a heading, up to the next one of its level or above. `heading` is a pattern whose `.` also
+    matches a newline. A step that must end at the step numbered after it is a part()."""
+    return part(rf"^{'#' * level} {heading}\n.*?(?=^#{{1,{level}}} |\Z)", text, re.M | re.S)
+
+
+def names(problem, text, rows, flags=0):
+    """An error, `problem` and the row's name, for each (name, pattern) row whose pattern is not in the text."""
+    errors.extend(f"{problem} {name}" for name, pattern in rows if not re.search(pattern, text, flags))
 
 
 skills = {p.parent.name: p for p in DK.glob("skills/*/SKILL.md")}

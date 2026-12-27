@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Static checks on the dk:post-deploy-check skill's prose; the checks across skills are in tests/test_skills.py."""
 import ast
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-DK, ROOT, errors, skills = lib.DK, lib.ROOT, lib.errors, lib.skills
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _skills import DK, ROOT, errors, finish, skills
 
 text = skills["post-deploy-check"].read_text()
 due_script = (DK / "skills/post-deploy-check/due").read_text()
@@ -57,4 +54,4 @@ after_merge = (DK / "skills/issue-flow/after-merge.md").read_text()
 if "**Due date and schedule**" not in after_merge:
     errors.append("skills/issue-flow/after-merge.md: the labelling step does not point at the due date's form and schedule")
 
-lib.finish("dk:post-deploy-check")
+finish("dk:post-deploy-check")

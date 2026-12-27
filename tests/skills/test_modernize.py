@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Static checks on the dk:modernize skill's prose; the checks across skills are in tests/test_skills.py."""
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-errors, frontmatter, skills = lib.errors, lib.frontmatter, lib.skills
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _skills import errors, finish, frontmatter, skills
 
 # A stale PR is judged as an idea before its branch is rebased, and only a leased push updates it (#123).
 modernize = skills.get("modernize")
@@ -58,4 +55,4 @@ if re.search(r"--force-with-lease(?!=)", modernize_text):
     errors.append("skills/modernize: a bare --force-with-lease leases against whatever the last fetch saw; "
                   "name the branch and the observed sha")
 
-lib.finish("dk:modernize")
+finish("dk:modernize")

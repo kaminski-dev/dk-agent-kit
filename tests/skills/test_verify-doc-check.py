@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Static checks on the dk:verify-doc-check skill's prose; the checks across skills are in tests/test_skills.py."""
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-ROOT, errors, skills = lib.ROOT, lib.errors, lib.skills
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _skills import ROOT, errors, finish, section, skills
 
 text = skills["verify-doc-check"].read_text()
 dk_runs = (ROOT / "plugins/dk-guard/bin/dk-runs").read_text()
@@ -22,10 +19,9 @@ if not re.search(r'^SKILLS = \("retro", "verify-doc-check"\)$', dk_runs, re.M) o
         not re.search(r"^DUE_DAYS = 28$", dk_runs, re.M) or "once its last run is 28 calendar days old" not in \
         (ROOT / "README.md").read_text().replace("\n", " "):
     errors.append("dk-runs: its skills or its 28 days no longer match the README")
-scheduled = re.search(r"^## Scheduled run\n(.*?)^## ", text, re.S | re.M)
-if not scheduled or not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs due verify-doc-check`.*exit 1 means it is not due.*exit 2 means it cannot tell.*"
-                                  r"error as its last message",
-                                  scheduled.group(1), re.S):
+if not re.search(r"`/dk:verify-doc-check scheduled`.*`dk-runs due verify-doc-check`.*exit 1 means it is not due.*"
+                 r"exit 2 means it cannot tell.*error as its last message",
+                 section(text, "Scheduled run"), re.S):
     errors.append("skills/verify-doc-check: its **Scheduled run** section does not check dk-runs due first")
 
 # The suites are a fact of the doc, so the check reads that section and runs what it names (#249).
@@ -34,4 +30,4 @@ for step, pattern in (("2. Source wave", r"Split the doc by its sections \([^)]*
     if not re.search(pattern, text.partition(f"## {step}")[2].partition("\n## ")[0], re.M):
         errors.append(f"skills/verify-doc-check: step {step} leaves out the doc's suites")
 
-lib.finish("dk:verify-doc-check")
+finish("dk:verify-doc-check")
