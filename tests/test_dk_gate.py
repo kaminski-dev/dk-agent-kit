@@ -332,6 +332,19 @@ def case_a_checkout_whose_path_is_not_utf8_is_gated_and_cached(root):
     assert code == 1 and "failed (exit 1)" in out, (code, out)
 
 
+def case_a_pre_push_hook_in_a_subdirectory_of_a_linked_worktree_runs_the_gate(root):
+    # git starts a linked worktree's hook with GIT_DIR set, and git then takes the current directory as the root.
+    repo, remote, linked = make_repo(root, "hooked", FAIL), os.path.join(root, "hooked.git"), os.path.join(root, "hooked-w")
+    subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+    write(repo, ".git/hooks/pre-push", f"#!/bin/sh\ncd src && exec {DK_GATE}\n", executable=True)
+    git(repo, "worktree", "add", "-q", linked, "-b", "feat/linked")
+    push = subprocess.run(["git", "push", remote, "feat/linked"], cwd=linked, capture_output=True, text=True,
+                          env=gate_env(linked, os.path.join(root, "cache-hooked")))
+    out = push.stdout + push.stderr
+    assert push.returncode != 0 and "TS2304" in out and f"in {linked} failed (exit 1)" in out, (push.returncode, out)
+    assert not git(remote, "branch"), "the push went out"
+
+
 def case_a_pass_drops_the_entries_of_worktrees_that_are_gone(root):
     cache = os.path.join(root, "cache-gone")
     gone, kept = make_repo(root, "gone"), make_repo(root, "kept")
