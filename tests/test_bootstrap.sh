@@ -31,23 +31,22 @@ unset ZDOTDIR CLAUDE_CONFIG_DIR
 export HOME="$tmp/home" CLAUDE_SETTINGS="$tmp/settings.json" DK_PRIVATE_SETTINGS="$tmp/private.json"
 
 # A claude stub on PATH for every run, so none reaches the real claude CLI or
-# ~/.claude.json. It logs each call and keeps the playwright server in
-# $tmp/mcp.json: `mcp get` prints it the way claude 2.1 does, `remove` and
-# `add-json` change it.
+# ~/.claude.json. It logs each call, keeps the user-scope servers in the config
+# file as claude 2.1 does, and hides env values in `mcp get`, as 2.1.355 does.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/claude" <<EOF
 #!/usr/bin/env bash
 echo "claude \$*" >> "$tmp/claude.log"
-state="$tmp/mcp.json"
+config="\${CLAUDE_CONFIG_DIR:-\$HOME}/.claude.json"
+edit() { jq "\$@" "\$config" > "\$config.new" && mv "\$config.new" "\$config"; }
 case "\$1 \$2" in
   "mcp get")
-    [[ -f "\$state" ]] || { echo "No MCP server named \\"\$3\\"."; exit 1; }
-    jq -r '"\(.name):", "  Scope: \(.scope // "User config (available in all your projects)")", "  Status: ✔ Connected",
-      "  Type: stdio", "  Command: \(.command)", "  Args: \(.args | join(" "))", "  Environment:",
-      (.env // {} | to_entries[] | "    \(.key)=\(.value)"), "",
-      "To remove this server, run: claude mcp remove \(.name) -s user"' "\$state" ;;
-  "mcp remove") rm -f "\$state" ;;
-  "mcp add-json") jq --arg n "\$5" '. + {name: \$n}' <<<"\$6" > "\$state" ;;
+    jq -e --arg n "\$3" '.mcpServers[\$n]' "\$config" >/dev/null 2>&1 || { echo "No MCP server named \\"\$3\\"."; exit 1; }
+    jq -r --arg n "\$3" '.mcpServers[\$n] | "\(\$n):", "  Scope: User config (available in all your projects)",
+      "  Type: \(.type // "stdio")", "  Command: \(.command)", "  Args: \(.args | join(" "))", "  Environment:",
+      (.env // {} | keys[] | "    \(.)=[REDACTED]"), ""' "\$config" ;;
+  "mcp remove") edit --arg n "\$3" 'del(.mcpServers[\$n])' ;;
+  "mcp add-json") edit --arg n "\$5" --argjson new "\$6" '.mcpServers[\$n] = \$new' ;;
   "plugin marketplace") [[ "\$3" != add ]] || printf '%s' "\$4" > "$tmp/marketplace" ;;
 esac
 EOF
@@ -67,17 +66,18 @@ chmod +x "$tmp/bin/zsh"
 export PATH="$tmp/bin:$PATH"
 aliases_file="$tmp/home/.config/dk-agent-kit/zsh-aliases"
 mcp_writes() { grep -cE '^claude mcp (remove|add)' "$tmp/claude.log" || true; }
-echo '{"name":"playwright","command":"npx","args":["-y","@playwright/mcp@latest"],"env":{"PW_TEST":"a=b"}}' > "$tmp/mcp.json"
+mcp_config="$tmp/home/.claude.json"
+mcp_set() { jq -n --argjson server "$1" '{mcpServers: {playwright: $server}}' > "$mcp_config"; }
+mcp_set '{"command":"npx","args":["-y","@playwright/mcp@latest","--note","two words"],"env":{"PW_TOKEN":"stand-in=secret"},"timeout":9}'
 
 out=$("$root/bootstrap.sh")
 grep -q '^+.*docker container prune' <<<"$out" || fail "dry run shows no added deny rule"
 [[ "$(jq -r .model "$tmp/settings.json")" == opus ]] || fail "dry run changed the file"
 grep -q '^+setopt NO_NOMATCH' <<<"$out" || fail "dry run shows no zsh block"
 cmp -s "$tmp/home/.zshenv" "$tmp/zshenv.orig" || fail "dry run changed .zshenv"
-grep -q '^claude mcp get playwright$' "$tmp/claude.log" || fail "dry run did not ask the stub for the playwright server"
-grep -qx -- '+  Args: -y @playwright/mcp@latest --isolated' <<<"$out" || fail "dry run shows no --isolated change: $out"
+grep -Eq -- '^\+.*--isolated' <<<"$out" || fail "dry run shows no --isolated change: $out"
 [[ "$(mcp_writes)" == 0 ]] || fail "dry run changed the MCP server: $(cat "$tmp/claude.log")"
-! grep -q 'a=b' <<<"$out" || fail "dry run printed an MCP env value: $out"
+! grep -q 'stand-in=secret' <<<"$out" || fail "dry run printed an MCP env value: $out"
 grep -qx -- '+gs' <<<"$out" || fail "dry run shows no alias names: $out"
 [[ ! -e "$aliases_file" ]] || fail "dry run wrote the alias list"
 grep -q -- '-ic .*(k)aliases' "$tmp/zsh.log" || fail "bootstrap did not ask an interactive zsh for the alias names: $(cat "$tmp/zsh.log")"
@@ -85,9 +85,9 @@ grep -q -- '-ic .*(k)aliases' "$tmp/zsh.log" || fail "bootstrap did not ask an i
 printf /an/older/checkout > "$tmp/marketplace"
 out=$("$root/bootstrap.sh" --apply)
 [[ "$(cat "$tmp/marketplace")" == "$root" ]] || fail "--apply left the marketplace at $(cat "$tmp/marketplace")"
-! grep -q 'a=b' <<<"$out" || fail "--apply printed an MCP env value: $out"
+! grep -q 'stand-in=secret' <<<"$out" || fail "--apply printed an MCP env value: $out"
 mcp_bak=$(ls "$tmp"/playwright-mcp.json.bak-*) || fail "--apply kept no copy of the old MCP server"
-[[ "$(jq -c '[.args, .env]' "$mcp_bak")" == '[["-y","@playwright/mcp@latest"],{"PW_TEST":"a=b"}]' ]] || fail "MCP backup is not the old server: $(cat "$mcp_bak")"
+[[ "$(jq -c '[.args, .env]' "$mcp_bak")" == '[["-y","@playwright/mcp@latest","--note","two words"],{"PW_TOKEN":"stand-in=secret"}]' ]] || fail "MCP backup is not the old server: $(cat "$mcp_bak")"
 [[ -n "$(find "$mcp_bak" -perm 600)" ]] || fail "MCP backup is not mode 600: $(ls -l "$mcp_bak")"
 grep -qF "$mcp_bak" <<<"$out" || fail "--apply does not name the MCP backup: $out"
 [[ "$(grep -v '^#' "$aliases_file" | tr '\n' ' ')" == 'g gs ll ' ]] || fail "alias list is not the sorted names: $(cat "$aliases_file")"
@@ -119,8 +119,8 @@ grep -E '^claude mcp (remove|add)' "$tmp/claude.log" > "$tmp/mcp.log" || true
 [[ "$(sed -n 1p "$tmp/mcp.log")" == 'claude mcp remove playwright -s user' ]] || fail "--apply did not remove the user-scope server first: $(cat "$tmp/mcp.log")"
 grep -q '^claude mcp add-json -s user playwright ' <(sed -n 2p "$tmp/mcp.log") || fail "--apply did not add the server back at user scope: $(cat "$tmp/mcp.log")"
 [[ "$(wc -l < "$tmp/mcp.log")" -eq 2 ]] || fail "--apply ran more MCP changes than remove and add: $(cat "$tmp/mcp.log")"
-[[ "$(jq -c '[.command, .args, .env]' "$tmp/mcp.json")" == '["npx",["-y","@playwright/mcp@latest","--isolated"],{"PW_TEST":"a=b"}]' ]] ||
-  fail "re-registered server lost its command, args or env: $(cat "$tmp/mcp.json")"
+[[ "$(jq -c '.mcpServers.playwright | [.command, .args, .env, .timeout]' "$mcp_config")" == '["npx",["-y","@playwright/mcp@latest","--note","two words","--isolated"],{"PW_TOKEN":"stand-in=secret"},9]' ]] ||
+  fail "re-registered server lost a part of its definition: $(cat "$mcp_config")"
 ls "$tmp"/settings.json.bak-* >/dev/null || fail "no backup written"
 z="$tmp/home/.zshenv"
 head -1 "$z" | grep -q '.bun/bin' || fail "existing .zshenv line lost"
@@ -147,12 +147,23 @@ grep -q "zsh failed, alias list kept" <<<"$out" || fail "a failing zsh is not re
 cmp -s "$aliases_file" "$tmp/aliases.applied" || fail "a failing zsh changed the alias list: $(cat "$aliases_file")"
 rm "$tmp/zsh.fails"
 
-# a local-scope server shadows the user one: left as is
-echo '{"name":"playwright","scope":"Local config (private to you in this project)","command":"npx","args":["-y","@playwright/mcp@latest"]}' > "$tmp/mcp.json"
-: > "$tmp/claude.log"
-out=$("$root/bootstrap.sh" --apply)
-grep -q "not a user-scope stdio server, left as is" <<<"$out" || fail "local-scope run does not say so: $out"
-[[ "$(mcp_writes)" == 0 ]] || fail "local-scope run changed the MCP server: $(cat "$tmp/claude.log")"
+# servers bootstrap cannot rewrite are left as they are, and it says so
+left_alone() {
+  cp "$mcp_config" "$tmp/mcp.before"
+  : > "$tmp/claude.log"
+  out=$("$root/bootstrap.sh" --apply)
+  grep -q "$1" <<<"$out" || fail "the run does not say \"$1\": $out"
+  [[ "$(mcp_writes)" == 0 ]] || fail "\"$1\", but the MCP server changed: $(cat "$tmp/claude.log")"
+  cmp -s "$mcp_config" "$tmp/mcp.before" || fail "\"$1\", but the config file changed"
+}
+mcp_set '{"command":"npx","args":["@playwright/mcp@latest"],"env":{"PW_TOKEN":"[REDACTED]"}}'
+left_alone 'reads \[REDACTED\], left as is'
+mcp_set '{"type":"http","url":"http://localhost:1/mcp"}'
+left_alone 'not a stdio server, left as is'
+echo '{"projects":{"/x":{"mcpServers":{"playwright":{"command":"npx","args":[]}}}}}' > "$mcp_config"
+left_alone 'no user-scope playwright MCP server'
+echo '{"mcpServers":' > "$mcp_config"
+left_alone 'cannot read .*\.claude\.json, MCP server not checked'
 cmp -s "$z" "$tmp/zshenv.applied" || fail "second --apply changed .zshenv"
 [[ "$(jq -c .permissions.allow "$s")" == "$allow" ]] || fail "second --apply changed the allow rules"
 
@@ -160,8 +171,7 @@ cmp -s "$z" "$tmp/zshenv.applied" || fail "second --apply changed .zshenv"
 mkdir -p "$tmp/home2"
 printf '# Agent-friendly zsh\nsetopt NO_NOMATCH\nunsetopt EQUALS\n' > "$tmp/home2/.zshenv"
 cp "$tmp/home2/.zshenv" "$tmp/zshenv2.orig"
-# and no playwright server: bootstrap says so and never adds one
-rm "$tmp/mcp.json"
+# and no config file: bootstrap says so and never adds a server
 : > "$tmp/claude.log"
 out=$(HOME="$tmp/home2" "$root/bootstrap.sh" --apply)
 grep -q "no user-scope playwright MCP server" <<<"$out" || fail "no-server run does not say so: $out"
@@ -183,6 +193,11 @@ mkdir -p "$tmp/home5"
 jq -e '.permissions.deny | index("Bash(docker container prune *)")' "$tmp/cfg5/settings.json" >/dev/null ||
   fail "the deny rules are not in CLAUDE_CONFIG_DIR's settings file"
 [[ ! -e "$tmp/home5/.claude/settings.json" ]] || fail "--apply wrote ~/.claude/settings.json although CLAUDE_CONFIG_DIR is set"
+# and the config file that holds the MCP server
+echo '{"mcpServers":{"playwright":{"command":"npx","args":[]}}}' > "$tmp/cfg5/.claude.json"
+(unset CLAUDE_SETTINGS; HOME="$tmp/home5" CLAUDE_CONFIG_DIR="$tmp/cfg5" "$root/bootstrap.sh" --apply >/dev/null)
+[[ "$(jq -c .mcpServers.playwright.args "$tmp/cfg5/.claude.json")" == '["--isolated"]' ]] ||
+  fail "the server in CLAUDE_CONFIG_DIR's config file was not isolated: $(cat "$tmp/cfg5/.claude.json")"
 # a user skill named like a dk skill shadows it (/retro resolves to the user copy):
 # a directory or a link fails the run, names each path, and nothing is written
 mkdir -p "$tmp/home4/.claude/skills/retro" "$tmp/agents/tdd"
