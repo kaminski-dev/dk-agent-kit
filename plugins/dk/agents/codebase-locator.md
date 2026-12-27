@@ -44,6 +44,9 @@ Done when each category above has been searched and either has entries or is rep
 ### Types
 - `types/feature.d.ts`
 
+### Docs
+- `docs/feature.md`
+
 ### Related directories
 - `src/services/feature/` — 5 files
 
