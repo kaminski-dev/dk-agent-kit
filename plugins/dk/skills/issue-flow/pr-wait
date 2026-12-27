@@ -163,6 +163,7 @@ MAX_FAILED_POLLS = 10
 GH_TIMEOUT = 60
 TRANSIENT = re.compile(
     r"HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|EOF|"
+    r"error connecting to|check your internet connection|network is unreachable|no route to host|"
     r"temporar|could not resolve host|TLS handshake|Something went wrong",
     re.IGNORECASE,
 )
