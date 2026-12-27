@@ -5,11 +5,10 @@ Each case runs in a throwaway git repo checked out on `main` or on a feature
 branch, so implicit pushes resolve the way they would in a session (`"repo":
 "verify"`: in a dk:verify run directory, `<scratch>/50/verify.Ab3dE9`; the `main` one holds `linked`, a link into the feature repo), and with a
 throwaway HOME whose zsh alias list holds ALIASES (`"aliases": false`: a HOME
-without the list). That HOME also holds the checkouts of make_rows_checkouts, in
-`~/workspace`, for the rule on a change that touches a stored-row path; `"repo":
-"rows"` starts in their main checkout. The HOME's gh hosts.yml logs in `acme`, and its `~/workspace` holds
-make_comment_checkouts too, for the rule on a PR whose added comment lines no comment reviewer read; `"repo":
-"remarks"` starts in the worktree whose comment lines have no record. A case with `"process": true` or `max_seconds` runs as a real
+without the list). That HOME's gh hosts.yml logs in `acme`, and its `~/workspace` holds
+make_checkouts, for the rules on a change that touches a stored-row path and on a PR whose added
+comment lines no comment reviewer read; `"repo": "rows"` starts in the main checkout of the first,
+`"remarks"` in the worktree whose comment lines have no record. A case with `"process": true` or `max_seconds` runs as a real
 hook call instead: the command hooks.json names for the Bash guard, through
 `sh -c` as the harness starts it, JSON on stdin to the answer on stdout, so the
 wiring stays covered; a `max_seconds` case fails when the hook takes longer, and
@@ -31,7 +30,7 @@ import tempfile
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _lib import commit, git, load
+from _lib import commit, git, load, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
@@ -76,37 +75,6 @@ ROWS_WORKFLOW = """# Workflow
 """
 
 
-def make_rows_checkouts(root, workspace):
-    """A repo that lists stored-row paths, at `<workspace>/rows` on `main` with an origin that has `main` and
-    `pre-main`, and a worktree per kind of change."""
-    main, origin = os.path.join(workspace, "rows"), os.path.join(root, "rows-origin.git")
-
-    def worktree(name, branch, files, base="origin/pre-main"):
-        path = os.path.join(workspace, name)
-        git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, base)
-        commit(path, files=files)
-
-    make_repo(workspace, "rows", "main")
-    commit(main, files={"docs/agents/workflow.md": ROWS_WORKFLOW, "api/query/guests.sql": "select 1\n"})
-    git(".", "init", "-q", "--bare", origin)
-    git(main, "remote", "add", "origin", origin)
-    git(main, "push", "-q", "origin", "main", "main:pre-main")
-    git(main, "fetch", "-q", "origin")
-    worktree("jetztbar-2334", "feat/2334-reservations-invariant-audit", {"api/query/staff_list.sql": "select 2\n"})
-    worktree("rows-off", "feat/off", {"web/list.tsx": "list\n"})
-    worktree("rows-no-section", "feat/no-section", {"docs/agents/workflow.md": "# Workflow\n", "api/query/b.sql": "b\n"})
-    worktree("rows-batch", "pre-main", {"api/query/c.sql": "c\n"})
-    worktree("rows-uncommitted", "feat/uncommitted", {"web/a.tsx": "a\n"})
-    with open(os.path.join(workspace, "rows-uncommitted", "api", "query", "new.sql"), "w") as f:
-        f.write("new\n")
-    worktree("rows-stacked", "feat/stacked", {"web/b.tsx": "b\n"}, base="feat/2334-reservations-invariant-audit")
-    git(main, "push", "-q", "origin", "feat/2334-reservations-invariant-audit")
-    git(main, "branch", "-q", "feat/nowhere", "feat/2334-reservations-invariant-audit")
-    git(main, "remote", "set-url", "origin", "git@github.com:acme/rows.git")
-    git(main, "config", f"url.{origin}.insteadOf", "git@github.com:acme/rows.git")
-    return main
-
-
 COMMENT_REVIEW = os.path.join(PLUGIN, "scripts", "comment-review.py")
 WARM = "# Warm the cache before the first request, so a cold start stays under a second.\n"
 FILL = "    cache.fill()  # fill is idempotent: a second worker's call costs one lookup\n"
@@ -133,12 +101,13 @@ body:
 """}
 
 
-def make_comment_checkouts(root, home):
+def make_checkouts(root, home):
     """A repo of the gh user `acme` (the HOME's gh hosts.yml) at `~/workspace/remarks` on `main`, its origin holding
     `main` and `pre-main`, with a worktree per kind of change: comment lines no reviewer read, comments read and then
     deleted or reworded, code alone, the batch branch, code with the repo's TEMPLATES, and code committed under an uncommitted comment line, read or
     not (the unread one with an untracked comment line too), and an unread committed comment line under uncommitted
-    work; and two checkouts of repos of another owner, with TEMPLATES."""
+    work; two checkouts of repos of another owner, with TEMPLATES; and `rows`, a repo that lists stored-row paths, with
+    a worktree per kind of change. Returns (the main checkout of `rows`, the worktree with unread comment lines)."""
     workspace = os.path.join(home, "workspace")
     os.makedirs(os.path.join(home, ".config", "gh"))
     with open(os.path.join(home, ".config", "gh", "hosts.yml"), "w") as f:
@@ -150,11 +119,11 @@ def make_comment_checkouts(root, home):
                        capture_output=True, env=env)
         return path
 
-    def clone(name, url, upstream=None):
+    def clone(name, url, upstream=None, files={"app/__init__.py": "VERSION = 1\n"}):
         origin = os.path.join(root, f"{name}-origin.git")
         path = os.path.join(workspace, name)
         make_repo(workspace, name, "main")
-        commit(path, files={"app/__init__.py": "VERSION = 1\n"})
+        commit(path, files=files)
         git(".", "init", "-q", "--bare", origin)
         git(path, "remote", "add", "origin", origin)
         git(path, "push", "-q", "origin", "main", "main:pre-main")
@@ -165,9 +134,9 @@ def make_comment_checkouts(root, home):
             git(path, "remote", "add", "upstream", upstream)
         return path
 
-    def worktree(main, name, branch, files):
+    def worktree(main, name, branch, files, base="origin/pre-main"):
         path = os.path.join(workspace, name)
-        git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, "origin/pre-main")
+        git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, base)
         commit(path, files=files)
         return path
 
@@ -201,7 +170,19 @@ def make_comment_checkouts(root, home):
                                 ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
         git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
         commit(os.path.join(workspace, name), files={"app/cache.py": WARM + cache, **TEMPLATES})
-    return os.path.join(workspace, "remarks-262")
+    rows = clone("rows", "git@github.com:acme/rows.git",
+                 files={"docs/agents/workflow.md": ROWS_WORKFLOW, "api/query/guests.sql": "select 1\n"})
+    audit = "feat/2334-reservations-invariant-audit"
+    worktree(rows, "jetztbar-2334", audit, {"api/query/staff_list.sql": "select 2\n"})
+    worktree(rows, "rows-off", "feat/off", {"web/list.tsx": "list\n"})
+    worktree(rows, "rows-no-section", "feat/no-section",
+             {"docs/agents/workflow.md": "# Workflow\n", "api/query/b.sql": "b\n"})
+    worktree(rows, "rows-batch", "pre-main", {"api/query/c.sql": "c\n"})
+    write(worktree(rows, "rows-uncommitted", "feat/uncommitted", {"web/a.tsx": "a\n"}), {"api/query/new.sql": "new\n"})
+    worktree(rows, "rows-stacked", "feat/stacked", {"web/b.tsx": "b\n"}, base=audit)
+    git(rows, "push", "-q", "origin", audit)
+    git(rows, "branch", "-q", "feat/nowhere", audit)
+    return rows, os.path.join(workspace, "remarks-262")
 
 
 def place_files(home, files):
@@ -305,8 +286,7 @@ def main():
         os.makedirs(os.path.join(repos["verify"], "shots"))
         os.symlink(os.path.join(repos["feature"], ".git"), os.path.join(repos["main"], "linked"))
         homes = {True: make_home(root, "home", ALIASES), False: make_home(root, "home-no-aliases", None)}
-        repos["rows"] = make_rows_checkouts(root, os.path.join(homes[True], "workspace"))
-        repos["remarks"] = make_comment_checkouts(root, homes[True])
+        repos["rows"], repos["remarks"] = make_checkouts(root, homes[True])
         for case in cases:
             cwd, home = repos[case.get("repo", "none")], homes[case.get("aliases", True)]
             background, agent_type = case.get("background", False), case.get("agent_type")
