@@ -296,6 +296,35 @@ def case_slow_gh_is_cut_off(root):
     within_a_budget(attempt)
 
 
+def case_slow_status_leaves_no_index_lock(root):
+    """git holds the index lock while it asks a submodule for its changes, here behind a filter that hangs."""
+    def attempt(budget):
+        name = f"locked-{budget}"
+        module, repo = make_repo(root, f"{name}-module"), make_repo(root, name)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", repo]
+        subprocess.run(git + ["submodule", "--quiet", "add", module, "sub"], check=True)
+        subprocess.run(git + ["commit", "-q", "-m", "submodule"], check=True)
+        started, release = os.path.join(root, f"{name}-started"), os.path.join(root, f"{name}-release")
+        with open(os.path.join(repo, ".git", "modules", "sub", "info", "attributes"), "w") as f:
+            f.write("* filter=slow\n")
+        subprocess.run(["git", "-C", os.path.join(repo, "sub"), "config", "filter.slow.clean",
+                        f"touch '{started}'; for i in $(seq 600); do [ -e '{release}' ] && break; sleep 0.1; done; cat"],
+                       check=True)
+        os.utime(os.path.join(repo, "sub", "README.md"), (1, 1))  # so status has to run the filter
+        try:
+            code, out, err = run(repo, make_stubs(root, name), env={"DK_BASELINE_TIMEOUT": str(budget)})
+            if not os.path.exists(started) or not out:
+                return False
+            assert (code, err) == (0, "") and "uncommitted" not in out, (code, out, err)
+            assert not os.path.exists(os.path.join(repo, ".git", "index.lock")), "index.lock is left behind"
+            done = subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "next"], capture_output=True, text=True)
+            assert done.returncode == 0, done
+        finally:
+            open(release, "w").close()
+        return True
+    within_a_budget(attempt)
+
+
 def case_unreadable_timeout_falls_back_to_the_default(root):
     repo = make_repo(root, "timeout", "feat/8-timeout")
     stubs = make_stubs(root, "timeout", {"gh pr-list": "[]"})
