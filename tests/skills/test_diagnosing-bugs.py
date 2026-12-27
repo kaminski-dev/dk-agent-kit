@@ -91,9 +91,10 @@ def paste_into(script, pasted):
                 until(wait)
                 os.write(main, keys.encode())
             until("--- Captured")
-            until("\n")
+            captured = until("$ ")
             os.write(main, b"echo shell-$((1 + 1))\r")
-            return until("shell-2"), sorted(p.name for p in pathlib.Path(tmp).iterdir())
+            until("shell-2")  # every pasted line the shell was left with has run
+            return captured, sorted(p.name for p in pathlib.Path(tmp).iterdir())
         finally:
             shell.kill()
             shell.wait()
