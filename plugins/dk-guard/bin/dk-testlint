@@ -79,10 +79,6 @@ def default_base():
     return "origin/pre-main" if found.strip() else "origin/main"
 
 
-def is_test_file(path):
-    return TEST_FILE.search(path) is not None
-
-
 def read_code(path):
     """The file's text with each comment blank, on the lines it had, and the span of each string in it."""
     strings = []
@@ -137,7 +133,7 @@ def findings(root, merge_base):
 
     for path, old in sorted(changed(merge_base).items()):
         rules = [r for r in RULES if path.endswith(r.extensions)]
-        if not rules or not is_test_file(path) or exempt(path) or not (root / path).is_file():
+        if not rules or not TEST_FILE.search(path) or exempt(path) or not (root / path).is_file():
             continue
         text, strings = read_code(root / path)
         hits = []
