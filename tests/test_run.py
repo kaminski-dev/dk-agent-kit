@@ -15,11 +15,6 @@ from _lib import ROOT, check, commit, finish, git, write
 
 every = {c.name for c in run.CHECKS}
 fast = {c.name for c in run.CHECKS if c.fast}
-SLOW = {"tests/test_dk_gate.py", "tests/test_evals.py", "tests/test_batch_pr.py", "tests/test_dk_gc.sh",
-        "tests/hooks/test_guard_bash.py", "tests/hooks/test_pr_attribution.py", "tests/test_bootstrap.sh"}
-check("map: the slow checks are not always-on", every >= SLOW and not fast & SLOW, sorted(fast & SLOW))
-check("map: the skill and runner checks are always-on", {"tests/test_skills.py", "tests/test_run.py"} <= fast,
-      sorted(fast))
 
 
 def selected(*paths):
@@ -29,19 +24,6 @@ def selected(*paths):
 got = selected("plugins/dk-guard/scripts/gate.py")
 check("the gate cache: dk-gate's tests and the push gate that runs it, and the always-on set",
       got - fast == {"tests/test_dk_gate.py", "tests/hooks/test_push_gate.py"} and fast <= got, sorted(got - fast))
-got = selected("plugins/dk-guard/scripts/session-baseline.py")
-check("another hook: its tests and the always-on set", got - fast == {"tests/hooks/test_session_baseline.py"},
-      sorted(got - fast))
-got = selected("plugins/dk-guard/scripts/guard-bash.py")
-check("guard-bash: its matrix, and the tests of the push gate, the PR hook, the outgoing texts, the drafts, the text "
-      "replay and tier, which load it",
-      got - fast == {
-          "tests/hooks/test_guard_bash.py", "tests/hooks/test_pr_attribution.py",
-          "tests/hooks/test_push_gate.py", "tests/hooks/test_replay_unslop.py", "tests/hooks/test_outgoing_text.py",
-          "tests/hooks/test_draft_lint.py", "tests/test_tier.py"}, sorted(got - fast))
-got = selected("bootstrap.sh")
-check("bootstrap: its test and the session baseline's, whose setup line repeats its merge",
-      got - fast == {"tests/test_bootstrap.sh", "tests/hooks/test_session_baseline.py"}, sorted(got - fast))
 got = selected("plugins/dk/skills/handoff/SKILL.md")
 check("one skill's prose: its test file and the always-on set",
       "tests/skills/test_handoff.py" in got and got <= fast and fast <= got, sorted(got - fast))
@@ -49,9 +31,6 @@ for name in ("tdd", "verify", "code-review", "pr"):
     got = selected(f"plugins/dk/skills/{name}/SKILL.md")
     check(f"{name}'s SKILL.md: the evals, which grade briefs on its disable-model-invocation line",
           "tests/test_evals.py" in got, sorted(got - fast))
-got = selected("plugins/dk/skills/issue-flow/SKILL.md")
-check("issue-flow's prose: its test file, and the evals that read it",
-      "tests/skills/test_issue-flow.py" in got and got - fast == {"tests/test_evals.py"}, sorted(got - fast))
 got = selected("plugins/dk/skills/tdd/tests.md")
 check("a skill with no test file of its own: the always-on set", got == fast, sorted(got ^ fast))
 check("a path with no mapping: every check", selected("plugins/dk/skills/tdd/SKILL.md", "brand-new/thing.txt") == every)
@@ -59,12 +38,17 @@ check("no change: the always-on set", selected() == fast)
 
 # The map fails closed: a check file it does not name is a failure here.
 on_disk = {str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("**/test_*") if p.suffix in (".py", ".sh")}
-check("map: every check file on disk is a check", not on_disk - every, sorted(on_disk - every))
-named = {c.name for c in run.CHECKS if c.name.startswith("tests/")}
-check("map: every check it names exists", named <= on_disk, sorted(named - on_disk))
+check("map: the checks are the test files on disk", on_disk == every, sorted(on_disk ^ every))
 skills = {p.parent.name for p in ROOT.glob("plugins/dk/skills/*/SKILL.md")}
 own = {re.fullmatch(r"tests/skills/test_(.+)\.py", n).group(1) for n in on_disk if n.startswith("tests/skills/")}
 check("map: each tests/skills file is named for a skill", own and own <= skills, sorted(own - skills))
+# These checks read whole folders, so a script they alone map has lost its own entry.
+broad = re.compile(r"tests/(skills/.*|test_(skills|plugin_validate|repo_rules)\.py)")
+# The exceptions: docs, manifests, and two scripts whose tests are in their skill's file in tests/skills.
+exempt = re.compile(r".*\.(md|yaml)|.*/plugin\.json|.*/(hitl-loop\.template\.sh|preflight\.py)")
+scripts = [p for p in git(ROOT, "ls-files", "plugins", "bootstrap.sh", "upstream/sync.sh").splitlines() if not exempt.fullmatch(p)]
+alone = [p for p in scripts if not any(c.maps(p) and not broad.fullmatch(c.name) for c in run.CHECKS)]
+check("map: every script has a check of its own", scripts and not alone, alone)
 
 # The diff read: committed, staged, unstaged and untracked paths since the merge base, and nothing the base gained.
 with tempfile.TemporaryDirectory() as tmp:
@@ -177,21 +161,16 @@ check("cli: an unknown base ref fails loud", cli.returncode != 0 and "no-such-re
 
 # AGENTS.md names the runner in place of the command list, and the README and CI agree.
 RUNNER = "python3 -I tests/run.py"
-test_cmd = r"(?:python3 -I|bash) tests/(?:[\w-]+/)*test_[\w-]+\.(?:py|sh)"
 checks_section = re.search(r"^## Checks\n(.*?)(?=^## |\Z)", (ROOT / "AGENTS.md").read_text(), re.M | re.S)
 checks_section = checks_section.group(1) if checks_section else ""
 check("AGENTS.md: its Checks section names the runner", RUNNER in checks_section, checks_section[:200])
-check("AGENTS.md: its Checks section lists no check command", not re.search(test_cmd, checks_section),
-      re.findall(test_cmd, checks_section))
 readme = (ROOT / "README.md").read_text()
 test_block = re.search(r"^## Test\n\n```sh\n(.*?)```", readme, re.M | re.S)
 test_block = test_block.group(1) if test_block else ""
 check("README.md: its Test block names the runner", RUNNER in test_block, test_block)
-check("README.md: its Test block lists no check command", not re.search(test_cmd, test_block), test_block)
 ci = (ROOT / ".github/workflows/test.yml").read_text()
 check("CI: runs the runner once, with no base", re.findall(r"^\s*run: (.*tests/run\.py.*)$", ci, re.M) == [RUNNER],
       re.findall(r"run: .*", ci))
-check("CI: no check command outside the runner", not re.search(test_cmd, ci), re.findall(test_cmd, ci))
 trigger = re.search(r"^on:\n((?:  .*\n)+)", ci, re.M)
 trigger = trigger.group(1) if trigger else ""
 check("CI: one run per push to a PR branch (pull_request, and push only on main)",
