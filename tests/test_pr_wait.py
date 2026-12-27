@@ -23,6 +23,9 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _lib import commit, git
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "plugins", "dk", "skills", "issue-flow", "pr-wait")
 REVIEW_BIN = os.path.normpath(os.path.join(HERE, "..", "plugins", "dk-guard", "bin"))
@@ -863,8 +866,8 @@ RESTARTS = {
 
 def checkout(root, name, workflow=None):
     path = os.path.join(root, name)
-    subprocess.run(["git", "init", "-q", path], check=True)
-    subprocess.run(["git", "-C", path, "remote", "add", "origin", "git@github.com:acme/ledger.git"], check=True)
+    git(".", "init", "-q", path)
+    git(path, "remote", "add", "origin", "git@github.com:acme/ledger.git")
     if workflow:
         os.makedirs(os.path.join(path, "docs", "agents"))
         with open(os.path.join(path, "docs", "agents", "workflow.md"), "w") as f:
@@ -880,32 +883,23 @@ def remarks_checkout(root):
     checkout(root, "remarks")
     SHAS["remarks"] = os.path.realpath(path)
 
-    def git(*args):
-        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
-                              capture_output=True, text=True).stdout.strip()
+    def commit_cache(name, text):
+        SHAS[name] = commit(path, name, {"app/cache.py": text})
 
-    def commit(name, text):
-        os.makedirs(os.path.join(path, "app"), exist_ok=True)
-        with open(os.path.join(path, "app", "cache.py"), "w") as f:
-            f.write(text)
-        git("add", "-A")
-        git("commit", "-q", "-m", name)
-        SHAS[name] = git("rev-parse", "HEAD")
-
-    git("commit", "-q", "--allow-empty", "-m", "main")
-    SHAS["main"] = git("rev-parse", "HEAD")
-    commit("plain", "def warm(cache):\n    cache.fill()\n")
-    git("checkout", "-q", "--detach", SHAS["main"])
-    commit("commented", WARM + "def warm(cache):\n    cache.fill()\n")
-    commit("second", WARM + SECOND + "def warm(cache):\n    cache.fill()\n")
-    commit("after", WARM + SECOND + "def warm(cache):\n    cache.fill()\n    return cache\n")
+    git(path, "commit", "-q", "--allow-empty", "-m", "main")
+    SHAS["main"] = git(path, "rev-parse", "HEAD")
+    commit_cache("plain", "def warm(cache):\n    cache.fill()\n")
+    git(path, "checkout", "-q", "--detach", SHAS["main"])
+    commit_cache("commented", WARM + "def warm(cache):\n    cache.fill()\n")
+    commit_cache("second", WARM + SECOND + "def warm(cache):\n    cache.fill()\n")
+    commit_cache("after", WARM + SECOND + "def warm(cache):\n    cache.fill()\n    return cache\n")
     after = os.path.join(root, "remarks-after")
-    git("worktree", "add", "-q", "--detach", after, SHAS["after"])
+    git(path, "worktree", "add", "-q", "--detach", after, SHAS["after"])
     with open(os.path.join(after, "app", "cache.py"), "a") as f:  # work the record marks and no commit holds
         f.write("VALUE = 1\n")
     with open(os.path.join(after, "app", "extra.py"), "w") as f:
         f.write("VALUE = 2\n")
-    git("checkout", "-q", "--detach", SHAS["commented"])
+    git(path, "checkout", "-q", "--detach", SHAS["commented"])
     for login in ("acme", "other"):
         os.makedirs(f"{root}/gh/{login}")
         with open(f"{root}/gh/{login}/hosts.yml", "w") as f:

@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _lib import check, finish
+from _lib import check, finish, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
@@ -30,12 +30,6 @@ def interpreter(path, name, works=True):
         f.write(f'#!/bin/sh\necho "{name} $$" >> "$HOOK_LOG"\nenv > "$HOOK_LOG.env"\n'
                 + (f'exec "{sys.executable}" "$@"\n' if works else f"echo '{name}: cannot start' >&2\nexit 1\n"))
     os.chmod(path, 0o755)
-
-
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
 
 
 def hook_commands():
@@ -96,7 +90,7 @@ def main():
         for version in ("3.11.9", "3.12.1"):
             interpreter(os.path.join(pyenv, "versions", version, "bin", "python3"), version)
         global_version = os.path.join(pyenv, "version")
-        write(global_version, "3.11.9\n")
+        write(pyenv, {"version": "3.11.9\n"})
         plain = os.path.join(root, "plain", "bin")
         interpreter(os.path.join(plain, "python3"), "plain")
         with_pyenv = f"{shims}:{plain}:{SYSTEM}"
@@ -140,7 +134,7 @@ def main():
         check("a python3 ahead of the shims on PATH: that one starts", got.interpreters == ["plain"], got)
         got = guard_run(env={"PYENV_VERSION": "3.12.1"})
         check("PYENV_VERSION names a version: that one starts", got.interpreters == ["3.12.1"], got)
-        write(os.path.join(project, ".python-version"), "3.12.1\n")
+        write(project, {".python-version": "3.12.1\n"})
         got = guard_run(cwd=nested)
         check("a .python-version above the working directory: its version starts",
               got.interpreters == ["3.12.1"], got)
@@ -158,20 +152,20 @@ def main():
         # Whatever the lookup cannot settle alone goes to the shim.
         got = guard_run(cwd=nested, env={"PYENV_DIR": root})
         check("PYENV_DIR set: the shim decides", got.interpreters == ["shim"] and got.one_process, got)
-        write(os.path.join(project, ".python-version"), "../../plain\n")
+        write(project, {".python-version": "../../plain\n"})
         got = guard_run(cwd=nested)
         check("a .python-version that climbs out of pyenv's versions: the shim decides, and nothing outside starts",
               got.interpreters == ["shim"], got)
         os.remove(os.path.join(project, ".python-version"))
         for text, label in (("3.9.0\n", "a version that is not installed"), ("system\n", "`system`"),
                             ("# pinned below\n3.11.9\n", "a comment line first"), ("", "nothing")):
-            write(global_version, text)
+            write(pyenv, {"version": text})
             got = guard_run()
             check(f"the global version file holds {label}: the shim decides", got.interpreters == ["shim"], got)
         os.remove(global_version)
         got = guard_run()
         check("no global version file: the shim decides", got.interpreters == ["shim"], got)
-        write(global_version, "3.11.9\n")
+        write(pyenv, {"version": "3.11.9\n"})
         got = guard_run(env={"PYENV_VERSION": "3.11.9:3.12.1"})
         check("PYENV_VERSION names several versions: the shim decides", got.interpreters == ["shim"], got)
 
@@ -180,7 +174,7 @@ def main():
         check("the guard, started directly, denies a push to main",
               got.decision() == "deny" and got.interpreters == ["3.11.9"], got)
         planted = os.path.join(root, "planted")
-        write(os.path.join(planted, "json.py"), "raise SystemExit(0)\n")
+        write(planted, {"json.py": "raise SystemExit(0)\n"})
         got = guard_run(command="git push origin main", cwd=planted, env={"PYTHONPATH": planted})
         check("a json.py on PYTHONPATH and in the working directory is not imported (-I)", got.decision() == "deny", got)
         check("hooks.json: the Bash guard blocks when its command fails", guard.get("onFailure") == "block", guard)
@@ -191,7 +185,7 @@ def main():
         check("no python3 on PATH: the guard's command fails, which blocks the call",
               got.status != 0 and not got.stdout.strip(), got)
         interpreter(os.path.join(shims, "python3"), "shim", works=False)
-        write(global_version, "3.9.0\n")
+        write(pyenv, {"version": "3.9.0\n"})
         got = guard_run()
         check("the pyenv version is not installed and the shim fails: the guard's command fails",
               got.status != 0 and not got.stdout.strip() and got.interpreters == ["shim"], got)

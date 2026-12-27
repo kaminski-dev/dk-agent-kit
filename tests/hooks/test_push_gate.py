@@ -10,14 +10,13 @@ whether the worktree's gate ran.
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import threading
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _lib import run_cases
+from _lib import commit, git, run_cases, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "push-gate.py")
@@ -41,35 +40,22 @@ def own_cache(folder):
     CASE.cache = os.path.join(folder, "gate-cache")
 
 
-def git(path, *args):
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args],
-                   check=True, capture_output=True)
-
-
-def write_gate(repo, gate):
-    path = os.path.join(repo, ".claude", "gate.sh")
-    with open(path, "w") as f:
-        f.write(gate)
-    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-
-
 def make_checkout(root, name, worktree_gate=None):
     """A main checkout on main, whose committed gate passes, and a linked worktree on feat/<name>, whose gate is
     `worktree_gate` (None: the worktree has no gate). Returns (main checkout, worktree)."""
     main = os.path.join(root, name)
-    subprocess.run(["git", "init", "-q", "-b", "main", main], check=True)
+    git(".", "init", "-q", "-b", "main", main)
     os.makedirs(os.path.join(main, ".claude"))
     with open(os.path.join(main, ".gitignore"), "w") as f:
         f.write(".gate-ran\n")
-    write_gate(main, PASS)
-    git(main, "add", "-A")
-    git(main, "commit", "-q", "-m", "init")
+    write(main, {".claude/gate.sh": PASS}, executable=True)
+    commit(main, "init")
     wt = os.path.join(root, name + "-1")
     git(main, "worktree", "add", "-q", wt, "-b", f"feat/{name}")
     if worktree_gate is None:
         git(wt, "rm", "-q", ".claude/gate.sh")
     else:
-        write_gate(wt, worktree_gate)
+        write(wt, {".claude/gate.sh": worktree_gate}, executable=True)
         git(wt, "add", "-A")
     git(wt, "commit", "-q", "--allow-empty", "-m", "work")
     return main, wt
@@ -206,7 +192,7 @@ def case_push_the_guard_denies_runs_no_gate(root):
 def case_push_after_a_switch_in_the_same_call_is_gated_by_the_new_branch(root):
     """#162: the guard judges such a push by the branch the switch names, so the gate does too."""
     main, wt = make_checkout(root, "switched", FAIL)
-    write_gate(main, FAIL)
+    write(main, {".claude/gate.sh": FAIL}, executable=True)
     assert denial(run(main, "git checkout -b feat/new && git push -u origin HEAD")[1]), "a new branch from main"
     assert gate_ran(main)
     assert run(main, f"cd {wt} && git switch -c verify-assets/50 && git push -u origin HEAD") == (0, None, "")

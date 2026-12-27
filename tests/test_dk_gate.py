@@ -12,14 +12,13 @@ import os
 import re
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from _lib import run_cases
+from _lib import commit, git, run_cases, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DK_GATE = os.path.join(HERE, "..", "plugins", "dk-guard", "bin", "dk-gate")
@@ -55,30 +54,15 @@ CACHED = "did not run again (cached)"
 FAIL = "#!/bin/sh\necho run >> .gate-runs\necho 'src/a.ts(3,1): error TS2304: Cannot find name foo' >&2\nexit 1\n"
 
 
-def git(path, *args):
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args],
-                          check=True, capture_output=True, text=True).stdout
-
-
-def write(repo, rel, text, executable=False):
-    path = os.path.join(repo, rel)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
-    if executable:
-        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-
-
 def make_repo(root, name, gate=PASS):
     """A repo on main with a committed gate, a lockfile and a source file, and origin/main at its first commit."""
     repo = os.path.join(root, name)
-    subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
-    write(repo, ".gitignore", ".gate-runs\n")
-    write(repo, ".claude/gate.sh", gate, executable=True)
-    write(repo, "bun.lock", "lock 1\n")
-    write(repo, "src/a.ts", "export const a = 1\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "init")
+    git(".", "init", "-q", "-b", "main", repo)
+    write(repo, {".gitignore": ".gate-runs\n"})
+    write(repo, {".claude/gate.sh": gate}, executable=True)
+    write(repo, {"bun.lock": "lock 1\n"})
+    write(repo, {"src/a.ts": "export const a = 1\n"})
+    commit(repo, "init")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(repo, "switch", "-q", "-c", f"feat/{name}")
     return repo
@@ -106,8 +90,8 @@ def slow_hash(root, name, seconds):
     of a big checkout on a loaded machine."""
     bin_dir, flag = os.path.join(root, name + "-bin"), os.path.join(root, name + ".slow")
     os.makedirs(bin_dir)
-    write(bin_dir, "git", f"#!/bin/sh\ncase \" $* \" in *\" diff \"*) test -e {flag} && sleep {seconds};; esac\n"
-                         f"exec {shutil.which('git')} \"$@\"\n", executable=True)
+    write(bin_dir, {"git": f"#!/bin/sh\ncase \" $* \" in *\" diff \"*) test -e {flag} && sleep {seconds};; esac\n"
+                           f"exec {shutil.which('git')} \"$@\"\n"}, executable=True)
     return bin_dir + os.pathsep + os.environ["PATH"], flag
 
 
@@ -141,49 +125,47 @@ def case_unchanged_tree_returns_the_cached_pass_without_running_the_gate(root):
 
 
 def tracked_edit(repo):
-    write(repo, "src/a.ts", "export const a = 2\n")
+    write(repo, {"src/a.ts": "export const a = 2\n"})
 
 
 def new_untracked_file(repo):
-    write(repo, "src/b.ts", "export const b = 1\n")
+    write(repo, {"src/b.ts": "export const b = 1\n"})
 
 
 def changed_lockfile(repo):
-    write(repo, "bun.lock", "lock 2\n")
+    write(repo, {"bun.lock": "lock 2\n"})
 
 
 def changed_gate_script(repo):
-    write(repo, ".claude/gate.sh", PASS + "echo 'one more check'\n", executable=True)
+    write(repo, {".claude/gate.sh": PASS + "echo 'one more check'\n"}, executable=True)
 
 
 def new_base_commit_that_moves_the_merge_base(repo):
     """main gets the branch's own change as a commit of its own and the branch resets onto it: the tree stays the
     same, only the merge base with origin/main moves."""
     git(repo, "switch", "-q", "main")
-    write(repo, "src/c.ts", "export const c = 1\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "main moves")
+    write(repo, {"src/c.ts": "export const c = 1\n"})
+    commit(repo, "main moves")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(repo, "switch", "-q", "-")
     git(repo, "reset", "-q", "--hard", "main")
 
 
 def edited_untracked_file(repo):
-    write(repo, "src/b.ts", "export const b = 2\n")
+    write(repo, {"src/b.ts": "export const b = 2\n"})
 
 
 def changed_ignored_lockfile(repo):
-    write(repo, "bun.lockb", "binary lock 2\n")
+    write(repo, {"bun.lockb": "binary lock 2\n"})
 
 
 def changed_ignored_gate_script(repo):
-    write(repo, ".claude/gate.sh", PASS + "echo 'one more check'\n", executable=True)
+    write(repo, {".claude/gate.sh": PASS + "echo 'one more check'\n"}, executable=True)
 
 
 def commit_the_change_the_base_repeats(repo):
-    write(repo, "src/c.ts", "export const c = 1\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "work")
+    write(repo, {"src/c.ts": "export const c = 1\n"})
+    commit(repo, "work")
 
 
 def ignore(*paths):
@@ -192,11 +174,10 @@ def ignore(*paths):
             f.write("".join(p + "\n" for p in paths))
         for p in paths:
             if p == "bun.lockb":
-                write(repo, p, "binary lock 1\n")
+                write(repo, {p: "binary lock 1\n"})
             else:
                 git(repo, "rm", "-q", "--cached", p)
-        git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", "ignore " + " ".join(paths))
+        commit(repo, "ignore " + " ".join(paths))
     return setup
 
 
@@ -252,14 +233,13 @@ def case_a_gate_linked_to_an_ignored_script_is_keyed_on_the_script(root):
     repo, cache = make_repo(root, "linked"), os.path.join(root, "cache-linked")
     with open(os.path.join(repo, ".gitignore"), "a") as f:
         f.write("gate.local\n")
-    write(repo, "gate.local", PASS, executable=True)
+    write(repo, {"gate.local": PASS}, executable=True)
     git(repo, "rm", "-q", ".claude/gate.sh")
     os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
     os.symlink("../gate.local", os.path.join(repo, ".claude/gate.sh"))
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "link the gate")
+    commit(repo, "link the gate")
     assert run(repo, cache=cache)[0] == 0 and runs(repo) == 1
-    write(repo, "gate.local", PASS + "echo 'one more check'\n", executable=True)
+    write(repo, {"gate.local": PASS + "echo 'one more check'\n"}, executable=True)
     code, out = run(repo, cache=cache)
     assert code == 0 and CACHED not in out and runs(repo) == 2, (code, out)
 
@@ -269,13 +249,11 @@ def case_a_fresh_run_that_fails_drops_the_older_pass(root):
     assert run(repo, cache=cache)[0] == 0 and runs(repo) == 1
     with open(os.path.join(repo, ".gitignore"), "a") as f:
         f.write("gate.conf\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "ignore the gate's config")
+    commit(repo, "ignore the gate's config")
     assert run(repo, cache=cache)[0] == 0 and runs(repo) == 2
-    write(repo, ".claude/gate.sh", PASS + "test -e gate.conf || exit 1\n", executable=True)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "gate reads an ignored config")
-    write(repo, "gate.conf", "ok\n")
+    write(repo, {".claude/gate.sh": PASS + "test -e gate.conf || exit 1\n"}, executable=True)
+    commit(repo, "gate reads an ignored config")
+    write(repo, {"gate.conf": "ok\n"})
     assert run(repo, cache=cache)[0] == 0 and runs(repo) == 3
     os.remove(os.path.join(repo, "gate.conf"))  # an input the key cannot see
     code, out = run(repo, "--fresh", cache=cache)
@@ -288,15 +266,14 @@ def case_a_failed_run_on_another_tree_drops_the_older_pass(root):
     repo, cache = make_repo(root, "fails-elsewhere"), os.path.join(root, "cache-fails-elsewhere")
     with open(os.path.join(repo, ".gitignore"), "a") as f:
         f.write("gate.conf\n")
-    write(repo, ".claude/gate.sh", PASS + "test -e gate.conf || exit 1\n", executable=True)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "gate reads an ignored config")
-    write(repo, "gate.conf", "ok\n")
+    write(repo, {".claude/gate.sh": PASS + "test -e gate.conf || exit 1\n"}, executable=True)
+    commit(repo, "gate reads an ignored config")
+    write(repo, {"gate.conf": "ok\n"})
     assert run(repo, cache=cache)[0] == 0 and runs(repo) == 1
     os.remove(os.path.join(repo, "gate.conf"))  # an input the key cannot see
-    write(repo, "src/a.ts", "export const a = 2\n")
+    write(repo, {"src/a.ts": "export const a = 2\n"})
     assert run(repo, cache=cache)[0] == 1 and runs(repo) == 2
-    write(repo, "src/a.ts", "export const a = 1\n")  # back on the tree of the older pass
+    write(repo, {"src/a.ts": "export const a = 1\n"})  # back on the tree of the older pass
     code, out = run(repo, cache=cache)
     assert code == 1 and CACHED not in out and runs(repo) == 3, (code, out)
 
@@ -329,7 +306,7 @@ def case_a_checkout_whose_path_is_not_utf8_is_gated_and_cached(root):
     assert code == 0 and "passed; a push" in out and repo in out, (code, out)
     code, out = gate()
     assert code == 0 and CACHED in out, (code, out)
-    write(repo, "src/broken", "")
+    write(repo, {"src/broken": ""})
     code, out = gate()
     assert code == 1 and "failed (exit 1)" in out, (code, out)
 
@@ -338,8 +315,8 @@ def case_a_pre_push_hook_in_a_subdirectory_of_a_linked_worktree_runs_the_gate(ro
     # git starts a linked worktree's hook with GIT_DIR set, and git then takes the current directory as the root.
     repo = make_repo(root, "hooked", FAIL)
     remote, linked = os.path.join(root, "hooked.git"), os.path.join(root, "hooked-w")
-    subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
-    write(repo, ".git/hooks/pre-push", f"#!/bin/sh\ncd src && exec {DK_GATE}\n", executable=True)
+    git(".", "init", "-q", "--bare", remote)
+    write(repo, {".git/hooks/pre-push": f"#!/bin/sh\ncd src && exec {DK_GATE}\n"}, executable=True)
     git(repo, "worktree", "add", "-q", linked, "-b", "feat/linked")
     push = subprocess.run(["git", "push", remote, "feat/linked"], cwd=linked, capture_output=True, text=True,
                           env=gate_env(linked, os.path.join(root, "cache-hooked")))
@@ -395,7 +372,7 @@ def case_a_fresh_tier_drops_the_full_pass_before_it_runs(root):
         with open(os.path.join(cache, entries[0])) as f:
             assert json.load(f)["key"] is None, "a push could still reuse the full pass"
     finally:
-        write(root, "fresh-tier.go", "")
+        write(root, {"fresh-tier.go": ""})
         proc.communicate(timeout=20)
 
 
@@ -404,7 +381,7 @@ def case_a_tier_that_fails_drops_the_full_pass(root):
     with open(os.path.join(repo, ".gitignore"), "a") as f:
         f.write("broken\n")
     assert run(repo, cache=cache)[0] == 0
-    write(repo, "broken", "")
+    write(repo, {"broken": ""})
     code, out = run(repo, "--fresh", "--tier", "fast", cache=cache)
     assert code == 1 and "gate.sh --fast" in out, (code, out)
     code, out = run(repo, cache=cache)
@@ -562,10 +539,9 @@ def case_a_fresh_run_that_fails_behind_a_run_in_flight_leaves_no_cached_pass(roo
     repo, cache = make_repo(root, "stale-pass"), os.path.join(root, "cache-stale-pass")
     with open(os.path.join(repo, ".gitignore"), "a") as f:
         f.write("gate.conf\n")
-    write(repo, ".claude/gate.sh", gate.replace("\n", "\ntest -e gate.conf || exit 1\n", 1), executable=True)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "gate reads an ignored config")
-    write(repo, "gate.conf", "ok\n")
+    write(repo, {".claude/gate.sh": gate.replace("\n", "\ntest -e gate.conf || exit 1\n", 1)}, executable=True)
+    commit(repo, "gate reads an ignored config")
+    write(repo, {"gate.conf": "ok\n"})
     first = start(repo, cache=cache)
     wait_for(flag)
     os.remove(os.path.join(repo, "gate.conf"))

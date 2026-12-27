@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
-from _lib import ROOT, check, finish
+from _lib import ROOT, check, finish, git
 
 DUE = ROOT / "plugins/dk/skills/post-deploy-check/due"
 ISSUES = json.loads((ROOT / "tests/fixtures/awaiting_verification.json").read_text())
@@ -43,8 +43,8 @@ def due(tmp, *args, listing=ISSUES):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    subprocess.run(["git", "init", "-q", tmp], check=True)
-    subprocess.run(["git", "-C", tmp, "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
+    git(".", "init", "-q", tmp)
+    git(tmp, "remote", "add", "origin", "git@github.com:acme/app.git")
     code, out, err = due(tmp)
     check("every issue: one line each, the last due line wins, a later verdict settles it, a progress report does not", code == 0 and out == (
         "#11 due 2020-01-01T10:00Z overdue\n"
@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("gh fails: exit 2", code == 2 and out == "", (code, out, err))
     code, out, err = due(tmp, "--all")
     check("an unknown argument: the usage, nonzero", code != 0 and "due" in err, (code, out, err))
-    subprocess.run(["git", "-C", tmp, "remote", "set-url", "origin", "git@gh-work:acme/app.git"], check=True)
+    git(tmp, "remote", "set-url", "origin", "git@gh-work:acme/app.git")
     code, out, err = due(tmp)
     check("origin on no github.com: exit 2, no other repo's issues", code == 2 and out == "" and "origin" in err,
           (code, out, err))

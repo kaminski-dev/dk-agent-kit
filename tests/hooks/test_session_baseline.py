@@ -18,7 +18,7 @@ import sys
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _lib import run_cases
+from _lib import commit, git, run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
@@ -84,14 +84,10 @@ def calls(stubs, tool):
 
 def make_repo(root, name, branch="main"):
     path = os.path.join(root, name)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path]
-    subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", path], check=True)
-    with open(os.path.join(path, "README.md"), "w") as f:
-        f.write("hi\n")
-    subprocess.run(git + ["add", "-A"], check=True)
-    subprocess.run(git + ["commit", "-q", "-m", "init"], check=True)
+    git(".", "init", "-q", "-b", "main", path)
+    commit(path, "init", {"README.md": "hi\n"})
     if branch != "main":
-        subprocess.run(git + ["checkout", "-q", "-b", branch], check=True)
+        git(path, "checkout", "-q", "-b", branch)
     return path
 
 
@@ -156,7 +152,7 @@ def case_primary_checkout_names_repo_and_branch(root):
 def case_linked_worktree_with_uncommitted_changes(root):
     repo = make_repo(root, "wt-main")
     wt = os.path.join(root, "wt-main-19")
-    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", "feat/19-session-hooks", wt], check=True)
+    git(repo, "worktree", "add", "-q", "-b", "feat/19-session-hooks", wt)
     with open(os.path.join(wt, "README.md"), "a") as f:
         f.write("more\n")
     with open(os.path.join(wt, "new.py"), "w") as f:
@@ -172,7 +168,7 @@ def case_long_worktree_paths_are_kept_whole(root):
     os.makedirs(deep)
     repo = make_repo(deep, "deep-main")
     wt = os.path.join(deep, "deep-main-19")
-    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", "feat/19-deep", wt], check=True)
+    git(repo, "worktree", "add", "-q", "-b", "feat/19-deep", wt)
     _, out, _ = run(wt, make_stubs(root, "deep"))
     assert f"worktree {wt}" in out and f"primary: {repo}" in out, out
 
@@ -202,7 +198,7 @@ def case_many_changes_stay_within_15_lines(root):
 
 def add_worktrees(repo, count):
     for n in range(1, count + 1):
-        subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", f"feat/{n}-x", f"{repo}-{n}"], check=True)
+        git(repo, "worktree", "add", "-q", "-b", f"feat/{n}-x", f"{repo}-{n}")
     return f"{repo}-1"
 
 
@@ -272,7 +268,7 @@ def case_gh_is_asked_about_origin_whatever_gh_repo_says(root):
     for name, origin, asked in (("pinned", "git@github.com:acme/app.git", "acme/app"),
                                 ("aliased", "git@gh-work:acme/app.git", "unset")):
         repo = make_repo(root, name, "feat/7-pinned")
-        subprocess.run(["git", "-C", repo, "remote", "add", "origin", origin], check=True)
+        git(repo, "remote", "add", "origin", origin)
         stubs = make_stubs(root, name, {"gh pr-list": "[]"})
         code, _, err = run(repo, stubs, env={"GH_REPO": "other/repo"})
         with open(os.path.join(stubs, "gh.repos")) as f:
@@ -332,9 +328,8 @@ def case_slow_status_leaves_no_index_lock(root):
     def attempt(budget):
         name = f"locked-{budget}"
         module, repo = make_repo(root, f"{name}-module"), make_repo(root, name)
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", repo]
-        subprocess.run(git + ["submodule", "--quiet", "add", module, "sub"], check=True)
-        subprocess.run(git + ["commit", "-q", "-m", "submodule"], check=True)
+        git(repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", module, "sub")
+        git(repo, "commit", "-q", "-m", "submodule")
         started, release = os.path.join(root, f"{name}-started"), os.path.join(root, f"{name}-release")
         with open(os.path.join(repo, ".git", "modules", "sub", "info", "attributes"), "w") as f:
             f.write("* filter=slow\n")
@@ -348,8 +343,7 @@ def case_slow_status_leaves_no_index_lock(root):
                 return False
             assert (code, err) == (0, "") and "uncommitted" not in out, (code, out, err)
             assert not os.path.exists(os.path.join(repo, ".git", "index.lock")), "index.lock is left behind"
-            done = subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "next"], capture_output=True, text=True)
-            assert done.returncode == 0, done
+            git(repo, "commit", "-q", "--allow-empty", "-m", "next")
         finally:
             open(release, "w").close()
         return True
@@ -414,7 +408,7 @@ def case_overdue_line_survives_a_full_baseline(root):
 def case_baseline_and_due_agree_on_what_is_overdue(root):
     """dk:post-deploy-check's `due` reads the same due-date form; both name the same overdue issues."""
     repo = make_repo(root, "agree")
-    subprocess.run(["git", "-C", repo, "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
+    git(repo, "remote", "add", "origin", "git@github.com:acme/app.git")
     stubs = make_stubs(root, "agree", {"gh issue-list": awaiting()})
     due = subprocess.run([sys.executable, "-I", DUE], cwd=repo, capture_output=True, text=True,
                          env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"]})
@@ -429,7 +423,7 @@ def case_baseline_and_due_agree_on_what_is_overdue(root):
 def dk_repo(root, name, docs=("workflow.md", "verify.md"), sessions=True):
     """A repo set up for dk, with origin on GitHub, its own Claude config directory and run record."""
     repo = make_repo(root, name)
-    subprocess.run(["git", "-C", repo, "remote", "add", "origin", f"git@github.com:acme/{name}.git"], check=True)
+    git(repo, "remote", "add", "origin", f"git@github.com:acme/{name}.git")
     os.makedirs(os.path.join(repo, "docs", "agents"))
     for doc in docs:
         with open(os.path.join(repo, "docs", "agents", doc), "w") as f:
@@ -692,19 +686,18 @@ def kit_checkout(root, name, behind=0, branch=None):
     origin, kit = os.path.join(root, name + "-origin"), os.path.join(root, name + "-kit")
     make_kit(origin)
     make_repo(root, name + "-origin")
-    subprocess.run(["git", "clone", "-q", origin, kit], check=True)
+    git(".", "clone", "-q", origin, kit)
     if branch:
-        subprocess.run(["git", "-C", kit, "checkout", "-q", "-b", branch], check=True)
-        commit(kit, 1)
-    commit(origin, behind)
-    subprocess.run(["git", "-C", kit, "fetch", "-q"], check=True)
+        git(kit, "checkout", "-q", "-b", branch)
+        empty_commits(kit, 1)
+    empty_commits(origin, behind)
+    git(kit, "fetch", "-q")
     return kit, origin, os.path.join(kit, "plugins", "dk-guard", "scripts", "session-baseline.py")
 
 
-def commit(repo, count):
+def empty_commits(repo, count):
     for _ in range(count):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", repo, "commit", "-q",
-                        "--allow-empty", "-m", f"more in {repo}"], check=True)
+        git(repo, "commit", "-q", "--allow-empty", "-m", f"more in {repo}")
 
 
 def kit_line(out):
@@ -733,7 +726,7 @@ def case_level_kit_checkout_says_nothing(root):
 def case_kit_checkout_on_a_branch_is_measured_against_origin_main(root):
     repo = make_repo(root, "branch-kit")
     kit, _, hook = kit_checkout(root, "branch-kit", behind=1, branch="feat/1-x")
-    subprocess.run(["git", "-C", kit, "branch", "-q", "-f", "main", "origin/main"], check=True)
+    git(kit, "branch", "-q", "-f", "main", "origin/main")
     _, out, _ = run(repo, make_stubs(root, "branch-kit"), hook=hook)
     assert "checkout is 1 commit behind origin/main: " in (kit_line(out) or ""), out
 
@@ -744,7 +737,7 @@ def case_kit_outside_a_readable_checkout_says_nothing(root):
     kit, _, _ = kit_checkout(root, "no-kit", behind=1)
     inside = make_kit(os.path.join(kit, "cache"))
     lone, _, lone_hook = kit_checkout(root, "lone", behind=1)
-    subprocess.run(["git", "-C", lone, "remote", "remove", "origin"], check=True)
+    git(lone, "remote", "remove", "origin")
     broken, _, broken_hook = kit_checkout(root, "broken", behind=1)
     os.unlink(os.path.join(broken, ".git", "HEAD"))
     for n, hook in enumerate((inside, lone_hook, broken_hook)):
@@ -773,7 +766,7 @@ def watch_fetches(kit, origin):
         f.write(f"#!/bin/sh\necho started >> '{log}'\nwhile [ -e '{hold}' ]; do sleep 0.1; done\n"
                 'exec git-upload-pack "$@"\n')
     os.chmod(serve, 0o755)
-    subprocess.run(["git", "-C", kit, "config", "remote.origin.uploadpack", serve], check=True)
+    git(kit, "config", "remote.origin.uploadpack", serve)
     return log, hold
 
 
@@ -790,9 +783,7 @@ def wait_until(done, what):
 
 
 def fetched(kit, origin):
-    kit_ref, origin_head = (subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True,
-                                           text=True).stdout for repo, ref in ((kit, "origin/main"), (origin, "main")))
-    return kit_ref == origin_head
+    return git(kit, "rev-parse", "origin/main") == git(origin, "rev-parse", "main")
 
 
 def case_kit_is_fetched_when_the_last_fetch_is_over_an_hour_old(root):
@@ -800,7 +791,7 @@ def case_kit_is_fetched_when_the_last_fetch_is_over_an_hour_old(root):
     repo = make_repo(root, "fetch-kit")
     stubs = make_stubs(root, "fetch-kit")
     kit, origin, hook = kit_checkout(root, "fetch-kit")
-    commit(origin, 2)
+    empty_commits(origin, 2)
     log, _ = watch_fetches(kit, origin)
     for minutes in (55, 65):
         last_fetch(kit, minutes)
@@ -817,7 +808,7 @@ def case_kit_never_fetched_since_its_clone_is_fetched(root):
     repo = make_repo(root, "cloned-kit")
     kit, origin, hook = kit_checkout(root, "cloned-kit")
     os.unlink(os.path.join(kit, ".git", "FETCH_HEAD"))
-    commit(origin, 1)
+    empty_commits(origin, 1)
     run(repo, make_stubs(root, "cloned-kit"), hook=hook)
     wait_until(lambda: fetched(kit, origin), "the fetch of a kit with no record of one")
 
@@ -825,7 +816,7 @@ def case_kit_never_fetched_since_its_clone_is_fetched(root):
 def case_kit_without_its_origin_main_ref_is_fetched(root):
     repo = make_repo(root, "refless-kit")
     kit, origin, hook = kit_checkout(root, "refless-kit")
-    subprocess.run(["git", "-C", kit, "update-ref", "-d", "refs/remotes/origin/main"], check=True)
+    git(kit, "update-ref", "-d", "refs/remotes/origin/main")
     last_fetch(kit, 65)
     code, out, err = run(repo, make_stubs(root, "refless-kit"), hook=hook)
     assert (code, kit_line(out), err) == (0, None, ""), (code, out, err)
@@ -835,7 +826,7 @@ def case_kit_without_its_origin_main_ref_is_fetched(root):
 def case_kit_whose_origin_is_gone_says_nothing(root):
     repo = make_repo(root, "orphan-kit")
     kit, _, hook = kit_checkout(root, "orphan-kit", behind=2)
-    subprocess.run(["git", "-C", kit, "config", "--remove-section", "remote.origin"], check=True)
+    git(kit, "config", "--remove-section", "remote.origin")
     code, out, err = run(repo, make_stubs(root, "orphan-kit"), hook=hook)
     assert (code, kit_line(out), err) == (0, None, ""), (code, out, err)
 
@@ -844,7 +835,7 @@ def case_kit_is_read_past_a_git_dir_of_the_session(root):
     """With GIT_DIR in the session's environment, `git -C <kit>` still reads the session's repository."""
     repo = make_repo(root, "exported-git-dir")
     kit, origin, hook = kit_checkout(root, "exported-git-dir", behind=2)
-    commit(origin, 1)
+    empty_commits(origin, 1)
     last_fetch(kit, 65)
     code, out, err = run(repo, make_stubs(root, "exported-git-dir"), hook=hook,
                          env={"GIT_DIR": os.path.join(repo, ".git"), "GIT_WORK_TREE": repo})
@@ -857,7 +848,7 @@ def case_a_fetch_that_hangs_holds_nothing_up(root):
     the next session starts no second one beside it."""
     repo = make_repo(root, "hung-kit")
     kit, origin, hook = kit_checkout(root, "hung-kit", behind=2)
-    commit(origin, 1)
+    empty_commits(origin, 1)
     log, hold = watch_fetches(kit, origin)
     open(hold, "w").close()
     last_fetch(kit, 65)

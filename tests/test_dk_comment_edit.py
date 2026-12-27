@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
-from _lib import ROOT, check, finish
+from _lib import ROOT, check, finish, git
 
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-comment-edit"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
@@ -33,9 +33,8 @@ root = pathlib.Path(tempfile.mkdtemp(prefix="dk-comment-edit-"))
 (root / ".bin").mkdir()
 (root / ".tracker").mkdir()
 (root / "repo").mkdir()
-for args in (["init", "-q", "-b", "main"], ["remote", "add", "origin", "https://github.com/acme/app.git"]):
-    subprocess.run(["git", *args], cwd=root / "repo", check=True, capture_output=True,
-                   env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"})
+git(root / "repo", "init", "-q", "-b", "main")
+git(root / "repo", "remote", "add", "origin", "https://github.com/acme/app.git")
 shutil.copy(GH, root / ".bin" / "gh")
 env = {"PATH": os.pathsep.join([str(root / ".bin"), os.environ["PATH"]]), "HOME": str(root), "TERM": "dumb"}
 STATE = root / ".tracker" / "state.json"

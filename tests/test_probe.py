@@ -24,7 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
-from _lib import ROOT, check, finish
+from _lib import ROOT, check, commit, finish, git, write
 
 PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
 TRIGGER = "ALWAYS-PROBE-MARK"
@@ -124,16 +124,10 @@ def repo(base_files, edits=None):
     files = {"plugins/dk/.claude-plugin/plugin.json": '{"name": "dk"}\n',
              "plugins/dk/skills/x/SKILL.md": "---\nname: x\n---\nBase text.\n",
              "AGENTS.md": "# Repo\n", **base_files}
-    for path, text in files.items():
-        (r / path).parent.mkdir(parents=True, exist_ok=True)
-        (r / path).write_text(text)
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
-    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"],
-                ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]):
-        subprocess.run(["git", *cmd], cwd=r, env=env, check=True)
-    for path, text in (edits or {}).items():
-        (r / path).parent.mkdir(parents=True, exist_ok=True)
-        (r / path).write_text(text)
+    r.mkdir(parents=True)
+    git(r, "init", "-q", "-b", "main")
+    commit(r, "base", files)
+    write(r, edits or {})
     (root / "prompts.md").write_text(PROMPTS)
     return root
 
@@ -444,11 +438,9 @@ def section_subdirectory_and_bound():
 
 def section_base_ahead():
     root = repo({}, None)
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
     for cmd in (["checkout", "-q", "-b", "later"], ["commit", "-q", "--allow-empty", "-m", "later"],
                 ["checkout", "-q", "main"]):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *cmd], cwd=root / "repo",
-                       env=env, check=True)
+        git(root / "repo", *cmd)
     r, _, _ = probe(root, "--observable", OBS, "--base", "later")
     check("a base with commits the working tree lacks: the run says so and names the merge-base",
           "note: later holds 1 commits the working tree lacks" in r.stdout and "git merge-base HEAD later" in r.stdout,
@@ -504,16 +496,10 @@ def section_export_ignore():
 def section_submodule():
     root = repo({}, EDIT)
     sub = root / "sub-origin"
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
-    ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-    subprocess.run(["git", "init", "-q", str(sub)], env=env, check=True)
-    (sub / "lib.txt").write_text("lib\n")
-    subprocess.run(["git", "-C", str(sub), "add", "-A"], env=env, check=True)
-    subprocess.run(["git", *ident, "-C", str(sub), "commit", "-qm", "lib"], env=env, check=True)
-    subprocess.run(["git", "-c", "protocol.file.allow=always", *ident, "submodule", "add", "-q", str(sub), "vendor/lib"],
-                   cwd=root / "repo", env=env, check=True)
-    subprocess.run(["git", *ident, "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib"], cwd=root / "repo",
-                   env=env, check=True)
+    git(".", "init", "-q", str(sub))
+    commit(sub, "lib", {"lib.txt": "lib\n"})
+    git(root / "repo", "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "vendor/lib")
+    git(root / "repo", "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib")
     r, _, sessions = probe(root, "--observable", OBS, "--keep")
     check("a checkout with an initialized submodule: the run completes, keep",
           r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))

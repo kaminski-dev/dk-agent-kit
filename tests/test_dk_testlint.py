@@ -2,8 +2,6 @@
 """Runs dk-testlint on throwaway git repos: each rule on the lines a change adds and on the same lines at the base,
 what it leaves alone, the repo's own boundaries, and its exit codes. Every fixture line is written for this test."""
 import atexit
-import importlib.machinery
-import importlib.util
 import os
 import pathlib
 import re
@@ -13,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
-from _lib import ROOT, check, finish
+from _lib import ROOT, check, commit, finish, git, git_repo, load, write
 
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-testlint"
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
@@ -21,34 +19,10 @@ tempfile.tempdir = tempfile.mkdtemp(prefix="dk-testlint-test-")
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 
-def sh(cwd, *args):
-    out = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-    if out.returncode != 0:
-        sys.exit(f"FAIL setup: {' '.join(args)}: {out.stderr}")
-    return out.stdout
-
-
-def write(d, files):
-    for path, text in files.items():
-        p = d / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
-
-
-def commit(d):
-    sh(d, "git", "add", "-A")
-    sh(d, "git", "commit", "-qm", "change")
-
-
 def repo(files=None):
     """A repo whose `base` branch holds `files` ({path: text}), with HEAD on a branch from it."""
-    d = pathlib.Path(tempfile.mkdtemp(prefix="dk-testlint-"))
-    sh(d, "git", "init", "-q", "-b", "base")
-    sh(d, "git", "config", "user.email", "t@example.com")
-    sh(d, "git", "config", "user.name", "t")
-    write(d, {"README.md": "fixture\n", **(files or {})})
-    commit(d)
-    sh(d, "git", "checkout", "-q", "-b", "work")
+    d = git_repo({"README.md": "fixture\n", **(files or {})}, branch="base")
+    git(d, "checkout", "-q", "-b", "work")
     return d
 
 
@@ -171,7 +145,7 @@ commit(d)
 expect("left alone: a removed line and a deleted file", d, [])
 OLD = MOCK + "".join(f"step({i})\n" for i in range(20))
 d = repo({"web/a.test.ts": OLD})
-sh(d, "git", "mv", "web/a.test.ts", "web/b.test.ts")
+git(d, "mv", "web/a.test.ts", "web/b.test.ts")
 write(d, {"web/b.test.ts": OLD + "vi.mock('../till')\n"})
 commit(d)
 expect("a moved file: only the line it gained", d, ["web/b.test.ts:22: own-module-mock"])
@@ -212,7 +186,7 @@ expect("a base call whose specifier line the change rewrites", d, ["web/a.test.t
 # Uncommitted work is part of the change, wherever in the repo the command starts.
 d = repo({"web/unstaged.test.ts": "run()\n"})
 write(d, {"web/staged.test.ts": MOCK})
-sh(d, "git", "add", "-A")
+git(d, "add", "-A")
 write(d, {"web/unstaged.test.ts": "run()\n" + MOCK, "web/ünew file.test.ts": MOCK})
 want = ["web/staged.test.ts:1: own-module-mock", "web/unstaged.test.ts:2: own-module-mock",
         "web/ünew file.test.ts:1: own-module-mock"]
@@ -231,16 +205,16 @@ d = repo()
 write(d, {"web/a.test.ts": MOCK})
 commit(d)
 bare = pathlib.Path(tempfile.mkdtemp(prefix="dk-testlint-origin-")) / "origin.git"
-sh(d, "git", "init", "-q", "--bare", str(bare))
-sh(d, "git", "remote", "add", "origin", str(bare))
-sh(d, "git", "push", "-q", "origin", "base:refs/heads/main", "work:refs/heads/pre-main")
-sh(d, "git", "fetch", "-q", "origin")
+git(d, "init", "-q", "--bare", str(bare))
+git(d, "remote", "add", "origin", str(bare))
+git(d, "push", "-q", "origin", "base:refs/heads/main", "work:refs/heads/pre-main")
+git(d, "fetch", "-q", "origin")
 check("no argument: origin/pre-main", lint(d)[0] == 0, lint(d))
-url = sh(d, "git", "remote", "get-url", "origin").strip()
-sh(d, "git", "remote", "set-url", "origin", "/no/such/origin.git")
+url = git(d, "remote", "get-url", "origin")
+git(d, "remote", "set-url", "origin", "/no/such/origin.git")
 check("no argument and an origin that does not answer: the fetched origin/pre-main", lint(d)[0] == 0, lint(d))
-sh(d, "git", "remote", "set-url", "origin", url)
-sh(d, "git", "push", "-q", "origin", "--delete", "pre-main")
+git(d, "remote", "set-url", "origin", url)
+git(d, "push", "-q", "origin", "--delete", "pre-main")
 check("no argument and no pre-main on origin: origin/main", lint(d)[0] == 1, lint(d))
 
 # What it cannot read is exit 2, never a pass or a finding.
@@ -249,7 +223,7 @@ check("a base that does not resolve: exit 2 with the ref named",
       code == 2 and not lines and "no-such-ref does not resolve" in err, (code, lines, err))
 code, lines, err = lint(pathlib.Path(tempfile.mkdtemp(prefix="dk-testlint-none-")), "base")
 check("outside a repo: exit 2", code == 2 and not lines and "not a git repository" in err, (code, lines, err))
-sh(d, "git", "checkout", "-q", "--orphan", "unrelated")
+git(d, "checkout", "-q", "--orphan", "unrelated")
 commit(d)
 code, lines, err = lint(d, "base")
 check("a base with no common history: exit 2", code == 2 and not lines and "merge-base" in err, (code, lines, err))
@@ -279,12 +253,6 @@ if snippet:
     check("the README gives a gate the same line", f"`{snippet.group(1)}`".replace("|", r"\|") in (ROOT / "README.md").read_text())  # in a table cell
 
 # dk-guard and dk install apart, so dk-testlint carries its own copy of `tier`'s test-file definition.
-def load(path):
-    loader = importlib.machinery.SourceFileLoader(path.name.replace("-", "_"), str(path))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-    loader.exec_module(module)
-    return module
-
 
 command, tier = load(CMD), load(TIER)
 mine, tiers = command.is_test_file, tier.is_test_file

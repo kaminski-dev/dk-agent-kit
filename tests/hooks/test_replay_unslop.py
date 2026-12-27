@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
-from _lib import check, finish
+from _lib import check, commit, finish, git
 
 HERE = pathlib.Path(__file__).resolve().parent
 TMP = tempfile.TemporaryDirectory(prefix="replay-unslop-")
@@ -334,8 +334,8 @@ for folder in ("plugins/dk-guard/scripts", "tests/hooks"):
     (clone / folder).mkdir(parents=True)
     for f in (HERE.parent.parent / folder).glob("*.py"):
         (clone / folder / f.name).write_bytes(f.read_bytes())
-for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
-    subprocess.run(["git", "-C", str(clone), *args], check=True)
+git(clone, "init", "-q")
+commit(clone)
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "HEAD")
 check("--base with the same guard: nothing changed", r.stdout == "{'same': 124, 'changed': 0}\n", (r.stdout, r.stderr))
 with open(clone / "plugins/dk-guard/scripts/guard-bash.py") as f:

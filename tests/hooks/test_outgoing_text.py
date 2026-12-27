@@ -2,7 +2,6 @@
 """Runs dk-guard's check of outgoing texts where it can fail: check() of outgoing-text.py as a hook calls it, and both
 hooks as processes in copies of the plugin's scripts whose lint is broken on purpose, which must let the call through while
 the guard's other rules still deny (#274)."""
-import importlib.util
 import json
 import os
 import pathlib
@@ -13,18 +12,11 @@ import tempfile
 import time
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
-from _lib import check, finish
+from _lib import check, finish, load
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "plugins" / "dk-guard" / "scripts"
 SLOP = "It ran — then stopped."
 sys.dont_write_bytecode = True
-
-
-def load(path):
-    spec = importlib.util.spec_from_file_location("outgoing_text", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def hook(scripts, script, tool, tool_input):

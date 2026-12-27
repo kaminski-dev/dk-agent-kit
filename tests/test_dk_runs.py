@@ -10,16 +10,16 @@ import tempfile
 import time
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
-from _lib import ROOT, check, finish
+from _lib import ROOT, check, finish, git
 
 DK_RUNS = ROOT / "plugins/dk-guard/bin/dk-runs"
 
 
 def repo(tmp, name, origin=None):
     path = os.path.join(tmp, name)
-    subprocess.run(["git", "init", "-q", path], check=True)
+    git(".", "init", "-q", path)
     if origin:
-        subprocess.run(["git", "-C", path, "remote", "add", "origin", origin], check=True)
+        git(path, "remote", "add", "origin", origin)
     return path
 
 
