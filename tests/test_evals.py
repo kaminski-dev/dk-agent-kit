@@ -689,6 +689,8 @@ def pr_wait_runs():
 @section
 def review_wip():
     ws = scaffold("code-review-wip")
+    branch = git(ws, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    check("wip review: the fix branch is checked out", branch == "fix/353-history-order", branch)
     status = git(ws, "status", "--porcelain").stdout
     check("wip review: one uncommitted edit and one untracked file",
           status == " M ledger/__main__.py\n?? ledger/export.py\n", status)
