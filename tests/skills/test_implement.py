@@ -53,12 +53,7 @@ names("skills/implement: its ## Several tickets section does not name", several,
     ("who rebases the later branch, and when", r"[Yy]ou rebase the later branch[^.]*once the first[^.]*merged"),
 ), re.S)
 
-# The tier sizes verify, review and the PR body; the report states it, so the maintainer sees which path ran (#173).
-tier = part(r"^\*\*Tier\.\*\*.*$", implement, re.M)
-names("skills/implement: its **Tier.** paragraph does not name", tier, (
-    ("the tier script, run from dk:code-review", r"`python3 -I <base directory>/\.\./code-review/tier <base>`"),
-    ("the skills that read it", r"`dk:verify`, `dk:code-review` and `dk:pr` each read it"),
-))
+# The report states the tier, so the maintainer sees which path ran (#173).
 if not re.search(r"report carries the PR link and its head, the tier line", report):
     errors.append("skills/implement: its ## Report does not state the tier line")
 

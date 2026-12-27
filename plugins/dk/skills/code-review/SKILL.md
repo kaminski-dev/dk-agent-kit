@@ -62,7 +62,7 @@ Drop the `Uncommitted` line when step 1 found none, the `Ledger` line in round 1
 
 ### 4. Aggregate
 
-Present the reports under `## Standards`, `## Spec`, `## Correctness`, `## Comments` and `## Proof` headings, verbatim or lightly cleaned, with each report's `also:` and `PR must carry:` lines verbatim; an axis left out, by the tier, by a diff that adds no comment or by a change with no evidence, keeps its heading, with one line on why. Do **not** merge or rerank findings, because the axes are deliberately separate (see _Why separate axes_).
+Present the reports under `## Standards`, `## Spec`, `## Correctness`, `## Comments` and `## Proof` headings, verbatim or lightly cleaned, with each report's `also:` and `PR must carry:` lines verbatim; an axis left out, by the tier, by a diff that adds no comment or by a change with no evidence, keeps its heading, with one line on why. Do **not** merge or rerank findings, because one axis must not mask another.
 
 End with the tier line and a one-line summary: findings per axis and severity, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
 
@@ -89,15 +89,3 @@ When you wrote the change (`dk:implement` sends you here), or the user asks you 
 Done when every id has its ledger outcome and no round the stop condition opens, and no rerun, is left to run. Stuck when an id stays disputed after two replies, or the budget ends with a blocker or should open: show both sides in 2-3 lines each, and the user decides. Budget end is not approval. A Proof blocker or should that stands (open, declined or disputed) means the change is not verified: the ledger says so, and the ready gate's proof condition fails on it.
 
 Report the tier line, the rounds run, the axes each round ran and the Comments rerun when one ran, the ledger, the diff's shortstat before and after, and the issue number of each declined finding that scope intake filed.
-
-## Why separate axes
-
-A change can pass one axis and fail another:
-
-- Code that follows every standard but implements the wrong thing → **Standards pass, Spec fail.**
-- Code that does exactly what the issue asked but breaks the project's conventions → **Spec pass, Standards fail.**
-- Code that follows the standards and does what the issue asked, but mails a customer twice when the process dies after the send → **Standards and Spec pass, Correctness fail.**
-- Clean, correct code wrapped in comments that narrate how it was written → **Standards, Spec and Correctness pass, Comments fail.**
-- A correct fix whose control run never showed the bug → **the diff's axes pass, Proof fails**: nothing yet shows the fix is what made the difference.
-
-Reporting them separately stops one axis from masking another.
