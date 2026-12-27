@@ -92,6 +92,17 @@ def kit_git(*args):
     return git(KIT, *args, env=kit_env())
 
 
+def pin_gh_repo(top):
+    """Points gh at origin's github.com repo. Without one it drops an inherited GH_REPO, which would name another
+    repo, and leaves the choice to gh."""
+    url = (git(top, "config", "--get", "remote.origin.url") or "").strip()
+    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
+    if m:
+        os.environ["GH_REPO"] = m.group(1)
+    else:
+        os.environ.pop("GH_REPO", None)
+
+
 def baseline(cwd):
     paths = git(cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
     if not paths or len(paths.splitlines()) != 3:
@@ -109,6 +120,7 @@ def baseline(cwd):
     status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
+    pin_gh_repo(top)
     with ThreadPoolExecutor(7) as pool:
         kit = pool.submit(kit_behind)
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),

@@ -412,6 +412,7 @@ def case_overdue_line_survives_a_full_baseline(root):
 def case_baseline_and_due_agree_on_what_is_overdue(root):
     """dk:post-deploy-check's `due` reads the same due-date form; both name the same overdue issues."""
     repo = make_repo(root, "agree")
+    subprocess.run(["git", "-C", repo, "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
     stubs = make_stubs(root, "agree", {"gh issue-list": awaiting()})
     due = subprocess.run([sys.executable, "-I", DUE], cwd=repo, capture_output=True, text=True,
                          env={"PATH": stubs + os.pathsep + os.environ["PATH"], "HOME": os.environ["HOME"]})
