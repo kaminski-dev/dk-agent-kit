@@ -14,22 +14,36 @@ ticket's blockers, and prints:
                              a home in another repo (owner/repo#n), whose work no branch here holds
   ## Done                    closed tickets
 
-A blocker is a native dependency or a `Blocked by: #n` line in the ticket body,
-as in dk:triage's ready.py; `owner/repo#n` there names another repo's issue,
-which is always outside the spec, unless owner/repo is origin's own (any case).
+A blocker is a native dependency, or in the ticket body a `Blocked by: #n` line,
+bold or not, or an issue listed under a `## Blocked by` heading, as in
+dk:triage's ready.py; `owner/repo#n` there names another repo's issue, which is
+always outside the spec, unless owner/repo is origin's own (any case).
 Exit 0: every open ticket can finish. Exit 3: one cannot, or the spec has no
 open ticket; the last line, on stderr, says what blocks it. Exit 1: gh failed,
 or origin is no github.com repo.
 """
+import itertools
 import json
 import os
 import re
 import subprocess
 import sys
 
-BODY_BLOCKER = re.compile(r"^\s*Blocked by:?(.*)$", re.I | re.M)
+BLOCKER_LINE = re.compile(r"^\s*(?:\*\*)?Blocked by:?(.*)$", re.I | re.M)
+BLOCKER_SECTION = re.compile(r"^#{1,6}[ \t]+Blocked by\b(.*(?:\n(?!#{1,6}[ \t]).*)*)", re.I | re.M)
 # #12 is this repo's issue, owner/repo#12 another repo's; the lookbehind keeps the second from reading as #12.
 BLOCKER_REF = re.compile(r"(?<![\w/.-])((?:[\w.-]+/[\w.-]+)?)#(\d+)")
+
+
+def body_blockers(body):
+    """(owner/repo or "", number) of each issue the body names as a blocker. A section's blockers are in its first
+    paragraph and the lists right after it; later text, such as where the issue was found, names none."""
+    lines = BLOCKER_LINE.findall(body)
+    for section in BLOCKER_SECTION.findall(body):
+        first, *rest = re.split(r"\n\s*\n", section.strip())
+        for block in [first, *itertools.takewhile(re.compile(r"\s*(?:[-*+]|\d+[.)])\s").match, rest)]:
+            lines += [line for line in block.splitlines() if not re.match(r"\W*None\b", line, re.I)]
+    return [ref for line in lines for ref in BLOCKER_REF.findall(line)]
 
 
 def gh(*args):
@@ -83,10 +97,9 @@ def main():
     for n, t in open_tickets.items():
         blockers = {("" if home_of(b).lower() == repo.lower() else home_of(b)) + f"#{b['number']}"
                     for b in pages(f"repos/{repo}/issues/{n}/dependencies/blocked_by") if b["state"].lower() == "open"}
-        for line in BODY_BLOCKER.findall(t.get("body") or ""):
-            refs = [("" if other.lower() == repo.lower() else other, m) for other, m in BLOCKER_REF.findall(line)]
-            blockers |= {f"{other}#{m}" for other, m in refs
-                         if (not other and int(m) in open_tickets) or is_open(other, m)}
+        refs = [("" if other.lower() == repo.lower() else other, m) for other, m in body_blockers(t.get("body") or "")]
+        blockers |= {f"{other}#{m}" for other, m in refs
+                     if (not other and int(m) in open_tickets) or is_open(other, m)}
         inside[n] = sorted(int(b[1:]) for b in blockers if b.startswith("#") and int(b[1:]) in open_tickets)
         reasons = [f"blocked by {b}, outside the spec" for b in sorted(blockers)
                    if not (b.startswith("#") and int(b[1:]) in open_tickets)]
