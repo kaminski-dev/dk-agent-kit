@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Static checks on the dk:issue-flow skill's prose; the checks across skills are in tests/test_skills.py."""
 import importlib.util
+import os
 import pathlib
 import re
+import subprocess
+import tempfile
 
 _spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
 lib = importlib.util.module_from_spec(_spec)
@@ -467,5 +470,50 @@ if not re.search(r"`push`: [^\n]*four fold-in tests[^\n]*surface is the batch's 
                  r"[^\n]*nothing the customer sees", step7):
     errors.append("skills/issue-flow/after-merge.md: the push route must read the fold-in tests for the batch and "
                   "bound a direct push by size and by what the customer sees")
+
+# The push runs as written, on the branch step 2's own command creates: that command sets the base as the upstream,
+# which a plain `git push` refuses, and a rebased branch needs the lease (#337).
+add = re.search(r"^git worktree add .*$", flow, re.M)
+push = re.search(r"`cd ~/workspace/<prefix>-<N> && (git push[^`]*)`", step6)
+lease = re.search(r"rebased[^`]*`(--force-with-lease=[^`]*)`", step6)
+
+
+def pushes(add, push, lease):
+    """The first push, and the one after a rebase onto a moved base, each as an error text or None."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"PATH": os.environ["PATH"], "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
+               **{f"GIT_{who}_{what}": "t@example.invalid" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
+
+        def sh(cmd, cwd="clone"):
+            for name, value in (("<prefix>", "r"), ("<N>", "5"), ("<type>", "fix"), ("<slug>", "x"), ("<base>", "pre-main"),
+                                ("<branch>", "fix/5-x")):
+                cmd = cmd.replace(name, value)
+            return subprocess.run(["bash", "-ec", cmd], cwd=pathlib.Path(tmp, cwd), env=env, capture_output=True, text=True)
+
+        tree = "workspace/r-5"
+        made = sh("git init -q --bare origin.git; git clone -q origin.git clone; mkdir workspace; cd clone; "
+                  "git checkout -q -b pre-main; git commit -q --allow-empty -m base; git push -q origin pre-main; "
+                  f"{add}; cd ~/{tree}; echo a > a; git add a; git commit -q -m a", ".")
+        if made.returncode:
+            return [f"step 2's worktree: {made.stderr}"]
+        problems = []
+        for what, before, cmd in (
+            ("the first push", "true", push),
+            ("the push after a rebase", "git push -q origin HEAD:refs/heads/fix/5-x; git rev-parse HEAD > ~/pushed; "
+             "cd ~/clone; git commit -q --allow-empty -m moved; git push -q origin pre-main; "
+             f"cd ~/{tree}; git fetch -q origin; git rebase -q origin/pre-main",
+             f"{push} {lease}".replace("<sha last pushed>", "$(cat ~/pushed)")),
+        ):
+            ready, ran = sh(before, tree), sh(cmd, tree)
+            at = sh("git rev-parse HEAD; git ls-remote origin refs/heads/fix/5-x | cut -f1", tree).stdout.split()
+            if ready.returncode or ran.returncode or len(at) != 2 or at[0] != at[1]:
+                problems.append(f"{what} fails as written: {ready.stderr}{ran.stderr}")
+        return problems
+
+
+if not add or not push:
+    errors.append("skills/issue-flow: no worktree command in step 2, or no push command in step 6")
+else:
+    errors += [f"skills/issue-flow: {p}" for p in pushes(add.group(0), push.group(1), lease.group(1) if lease else "")]
 
 lib.finish("dk:issue-flow")

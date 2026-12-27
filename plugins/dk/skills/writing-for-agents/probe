@@ -13,7 +13,7 @@ The session's workspace is a git repo of its side's tree, so an AGENTS.md or doc
 
 PROMPTS is a file of prompts separated by lines of `---`; the first --count (default 3) are used, each run --runs
 times per side (default 2). The observable is read from the session's record, never from its final message:
-  TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it, or an mcp__ tool) whose input,
+  TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it) whose input,
                    as compact JSON ({"command":"git commit -m ..."}), REGEX finds; the eval reads REGEX as
                    JavaScript and the probe checks it with Python first, so write it in the syntax both take:
                    no inline flags such as (?i), named groups as (?<word>...), no [^] or [] classes
@@ -58,12 +58,13 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 
-TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "TodoWrite", "Bash", "Write", "Edit"]
+TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "Bash", "Write", "Edit"]
 GRANTED = ["Bash", "Write", "Edit"]
 CASES = "probe-cases"
 MAX_CONCURRENCY = 8  # the eval's own limit
@@ -136,8 +137,8 @@ def observable_grader(spec):
     if spec.startswith("file:"):
         return {"name": "observable", "type": "regex", "target": {"source": "file", "path": m.group(1)},
                 "pattern": regex, "flags": "m"}
-    if m.group(1) not in TOOLS and not m.group(1).startswith("mcp__"):
-        fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)} and mcp__ tools")
+    if m.group(1) not in TOOLS:
+        fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)}")
     return {"name": "observable", "type": "tool_used", "tool": m.group(1), "input_match": regex, "min": 1}
 
 
@@ -340,6 +341,9 @@ def main(argv):
     ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_full}").stdout.decode().strip()
 
     refuse_unusable_temp()
+    for number in (signal.SIGTERM, signal.SIGHUP):  # so the evals and the temp folder go on a kill too
+        if signal.getsignal(number) != signal.SIG_IGN:  # nohup's choice stands
+            signal.signal(number, lambda n, _: sys.exit(128 + n))
     work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
     try:
         trees = {"edit": work / "edit" / "tree", "base": work / "base" / "tree"}
@@ -364,11 +368,11 @@ def main(argv):
 
         procs = {}
         env = shell_env(os.environ)
-        for name, (argv, _) in sides.items():
-            with open(work / name / "eval.log", "w") as log:
-                procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
         runs = {}
         try:
+            for name, (argv, _) in sides.items():
+                with open(work / name / "eval.log", "w") as log:
+                    procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
             while len(runs) < len(procs):  # a failed side fails the run at once, whichever side it is
                 for name, proc in procs.items():
                     if name in runs or proc.poll() is None:

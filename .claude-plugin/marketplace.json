@@ -3,7 +3,7 @@
   "owner": {
     "name": "Daniel Kaminski"
   },
-  "description": "Daniel Kaminski's agent kit: guardrail hooks and engineering skills adapted from mattpocock/skills, pstack and HumanLayer.",
+  "description": "Daniel Kaminski's agent kit: guardrail hooks and engineering skills adapted from the projects the README credits.",
   "plugins": [
     {
       "name": "dk-guard",

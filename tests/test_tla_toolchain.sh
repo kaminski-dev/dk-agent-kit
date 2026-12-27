@@ -5,7 +5,8 @@
 # refusals (another platform, no JavaScript runtime statechart accepts, a jar or
 # JDK checksum that does not match), a first run into a cache holding only the
 # jar, the three printed lines, a second run that downloads nothing, and an install
-# a concurrent run publishes mid-run, which stays in place. HOME
+# a concurrent run publishes mid-run, which stays in place, and a caller whose
+# GIT_DIR names its own repo, which stays unchanged. HOME
 # and TMPDIR point into the temp dir and stay empty: nothing lands outside the
 # cache.
 set -euo pipefail
@@ -55,6 +56,7 @@ name=$(printf '%s' "${url##*/}" | sed 's/%2B/+/g')
 cp "$STUB_SERVE/$name" "$out"
 EOF
 # git: a fetch records the commit asked for, a checkout lays out statechart, rev-parse answers the fetched commit.
+# With STUB_GIT it is that git, which fetches from $STUB_PSTACK; only rev-parse still answers the commit asked for.
 cat >"$tmp/stubs/git" <<'EOF'
 #!/bin/sh
 dir=.
@@ -62,6 +64,13 @@ while [ $# -gt 0 ]; do
   case $1 in -C) dir=$2; shift 2 ;; -c) shift 2 ;; *) break ;; esac
 done
 cmd=$1; shift
+if [ -n "$STUB_GIT" ]; then
+  case $cmd in
+    fetch) exec "$STUB_GIT" -C "$dir" fetch -q "$STUB_PSTACK" HEAD ;;
+    rev-parse) echo "$STUB_PIN"; exit 0 ;;
+    *) exec "$STUB_GIT" -C "$dir" "$cmd" "$@" ;;
+  esac
+fi
 case $cmd in
   init) for a; do d=$a; done; mkdir -p "$d/.git" ;;
   fetch) echo "git fetch $*" >>"$STUB_LOG"; for a; do last=$a; done; echo "${STUB_FETCHED:-$last}" >"$dir/.git/fetched" ;;
@@ -102,12 +111,14 @@ runtime deno2 deno "deno 2.0.0 (stable, release, x86_64-unknown-linux-gnu)"
 runtime bun bun 1.1.5
 mkdir -p "$tmp/rt/none"
 
+GIT_ENV=()  # git's variables a run is called with
 # run <cache> <os> <arch> <runtime folder>: stdout to $out, stderr to $err, exit status to $rc.
 run() {
   rc=0
   out=$(env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$tmp/stubs:$tmp/rt/$4:$tmp/sys" DK_TLA_CACHE="$1" \
     STUB_OS="$2" STUB_ARCH="$3" STUB_LOG="$log" STUB_SERVE="$tmp/serve" STUB_FETCHED="${STUB_FETCHED:-}" \
     STUB_SYS="$tmp/sys" STUB_RACE="$tmp/stubs/race" STUB_RACE_DIR="${STUB_RACE_DIR:-}" \
+    STUB_GIT="${STUB_GIT:-}" STUB_PSTACK="$tmp/pstack" STUB_PIN="$PSTACK" ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
     "$setup" 2>"$tmp/stderr") || rc=$?
   err=$(cat "$tmp/stderr")
 }
@@ -228,6 +239,38 @@ mkdir -p "$tmp/c-bad/temurin-$JDK_TAG-linux-x64/bin" && printf 'not runnable' >"
 run "$tmp/c-bad" Linux x86_64 node22
 lines "an unusable JDK in the cache"
 [[ -x "$(sed -n 's/^JAVA=//p' <<<"$out")" ]] || fail "the printed JAVA is not executable: $out"
+
+# Called with a linked worktree's GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE, as a git alias or hook sets them, and with
+# the real git: the caller's repo keeps its config, HEAD and status, with and without an origin of its own.
+real_git=$(command -v git)
+g() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
+g init -q "$tmp/pstack"
+mkdir -p "$tmp/pstack/pstack/skills/statechart/scripts"
+printf '#!/bin/sh\n' >"$tmp/pstack/pstack/skills/statechart/scripts/statechart"
+chmod +x "$tmp/pstack/pstack/skills/statechart/scripts/statechart"
+g -C "$tmp/pstack" add -A && g -C "$tmp/pstack" commit -qm pstack
+state() {  # state <main checkout> <linked worktree>
+  cat "$1/.git/config" "$1/.git/HEAD" "$(git -C "$2" rev-parse --git-dir)/HEAD"
+  find "$1/.git" -name 'config.worktree' -o -name sparse-checkout -o -name FETCH_HEAD
+  git -C "$1" status -sb 2>&1 || true
+  git -C "$2" status -sb 2>&1 || true
+}
+for origin in none own; do
+  caller="$tmp/caller-$origin"
+  g init -q -b main "$caller"
+  echo mine >"$caller/file" && g -C "$caller" add -A && g -C "$caller" commit -qm mine
+  [[ $origin == none ]] || git -C "$caller" remote add origin "$tmp/elsewhere"
+  g -C "$caller" worktree add -q -b linked "$caller-linked"
+  before=$(state "$caller" "$caller-linked")
+  git_dir=$(git -C "$caller-linked" rev-parse --absolute-git-dir)
+  GIT_ENV=(GIT_DIR="$git_dir" GIT_WORK_TREE="$caller-linked" GIT_INDEX_FILE="$git_dir/index")
+  prime "$tmp/c-git-$origin"
+  STUB_GIT="$real_git" run "$tmp/c-git-$origin" Linux x86_64 node22
+  GIT_ENV=()
+  after=$(state "$caller" "$caller-linked")
+  [[ $after == "$before" ]] || fail "GIT_DIR set, origin $origin: the caller's repo changed: $(diff <(echo "$before") <(echo "$after") || true)"
+  lines "GIT_DIR set, origin $origin"
+done
 
 # macOS arm64, Deno 2.0 or Bun 1.1.5 alone: the JDK's java sits under Contents/Home.
 prime "$tmp/c-mac"

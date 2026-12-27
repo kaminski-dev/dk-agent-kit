@@ -7,9 +7,11 @@
 # Usage:
 #   bash <copy of hitl-loop.template.sh>
 #
-# Two helpers:
-#   step "<instruction>"          → show instruction, wait for Enter
-#   capture VAR "<question>"      → show question, read response into VAR
+# Three helpers:
+#   step "<instruction>"           → show instruction, wait for Enter
+#   capture VAR "<question>"       → show question, read a one-line answer into VAR
+#   capture_paste VAR "<question>" → show question, read pasted text into VAR,
+#                                    up to a line holding only a dot
 #
 # At the end, captured values are printed as KEY=VALUE; the user pastes those
 # lines back to the agent.
@@ -37,13 +39,25 @@ capture() {
   printf -v "$var" '%s' "$answer"
 }
 
+# A paste can hold blank lines and lack a last newline. Ending it on a line the
+# user types keeps its other lines out of the user's shell, which would run them.
+capture_paste() {
+  local var="$1" question="$2" line answer=""
+  printf '\n>>> %s\n' "$question"
+  printf '    [Paste, press Enter, then type . on its own line and press Enter]\n'
+  while IFS= read -r line && [ "$line" != . ]; do
+    answer+="${answer:+$'\n'}$line"
+  done
+  printf -v "$var" '%s' "$answer"
+}
+
 # --- edit below ---------------------------------------------------------
 
 step "Open the app at http://localhost:3000 and sign in."
 
 capture ERRORED "Click the 'Export' button. Did it throw an error? (y/n)"
 
-capture ERROR_MSG "Paste the error message (or 'none'):"
+capture_paste ERROR_MSG "Paste the error message (or 'none'):"
 
 # --- edit above ---------------------------------------------------------
 

@@ -6,7 +6,8 @@ in a temp HOME's cwd as the eval does, and writes the --json result. A session s
 trigger text reaches it, from the plugin under test or the workspace the scaffold built, unless its prompt says
 IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first k runs only), BASEONLY only where
 the trigger does not reach, CRASH ends each session in an error (CRASH: <text>: in that text; EDITCRASH: on the edit side
-only), EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's eval fail while the edit side's runs a minute.
+only), EVALFAIL makes the eval itself fail, HANG makes both sides' evals run a minute, and BASEFAIL makes the base side's
+fail once the edit side's, which runs a minute, has started.
 """
 import atexit
 import itertools
@@ -15,6 +16,7 @@ import os
 import pathlib
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -51,7 +53,7 @@ def check(name, ok, detail=""):
 
 
 STANDIN = r'''#!/usr/bin/env python3
-import json, os, pathlib, re, subprocess, sys, tempfile
+import json, os, pathlib, re, subprocess, sys, tempfile, time
 argv = sys.argv[1:]
 def opt(name):
     return argv[argv.index(name) + 1] if name in argv else None
@@ -61,8 +63,9 @@ if not re.fullmatch(r"[A-Za-z0-9][\w.@+-]*", opt("--eval-dir")):  # the real eva
 eval_dir = target / opt("--eval-dir")
 trigger = os.environ["STANDIN_TRIGGER"]
 log = open(os.environ["STANDIN_LOG"], "a")
-log.write(json.dumps({"argv": argv, "path": os.environ.get("PATH"),
+log.write(json.dumps({"argv": argv, "pid": os.getpid(), "path": os.environ.get("PATH"),
                      "pyenv": {k: v for k, v in os.environ.items() if "PYENV" in k}}) + "\n")
+log.flush()  # a stopped eval writes nothing more
 def seen(root, skip=None):
     for p in root.rglob("*"):
         if p.is_file() and not (skip and skip in p.parents) and trigger in p.read_text(errors="replace"):
@@ -72,8 +75,11 @@ if any("EVALFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     sys.exit("plugin eval: could not start")
 if any("BASEFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     if "/base/" in str(target):
+        while pathlib.Path(log.name).read_text().count("\n") < 2:
+            time.sleep(0.05)
         sys.exit("plugin eval: could not start")
-    import time
+    time.sleep(60)
+if any("HANG" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     time.sleep(60)
 cases = []
 for case in sorted(eval_dir.glob("*/case.yaml")):
@@ -143,7 +149,10 @@ AS_PLATFORM = "import runpy, subprocess, sys; sys.platform, *sys.argv = sys.argv
               "runpy.run_path(sys.argv[0], run_name='__main__')"
 
 
-def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, platform=sys.platform):
+def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, platform=sys.platform,
+          stop=None, nohup=False):
+    """The probe's run, its evals and their sessions. stop is a signal sent to the probe once both evals run; with
+    nohup, the probe starts ignoring SIGHUP."""
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     if not (bin_dir / "claude").exists():
@@ -160,11 +169,32 @@ def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, 
     if prompts is not None:
         (root / "prompts.md").write_text(prompts)
     start = [str(PROBE)] if platform == sys.platform else ["-c", AS_PLATFORM, platform, str(PROBE)]
-    r = subprocess.run([sys.executable, "-I", *start, "--base", "main", "--prompts", str(root / "prompts.md"),
-                        *args], cwd=root / "repo" / cwd, env=env, capture_output=True, text=True, timeout=300)
+    shell = ["sh", "-c", 'trap "" HUP; exec "$@"', "sh"] if nohup else []
+    proc = subprocess.Popen([*shell, sys.executable, "-I", *start, "--base", "main", "--prompts",
+                             str(root / "prompts.md"), *args],
+                            cwd=root / "repo" / cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if stop:
+        until = time.monotonic() + 60
+        while log.read_text().count("\n") < 2 and time.monotonic() < until:
+            time.sleep(0.05)
+        proc.send_signal(stop)
+    out, err = proc.communicate(timeout=300)
+    r = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     r.env = env
     entries = [json.loads(line) for line in log.read_text().splitlines()]
     return r, [e for e in entries if "argv" in e], [e for e in entries if "case" in e]
+
+
+def stop_running(calls):
+    """Stops the evals of calls that still run, and returns their pids."""
+    running = []
+    for pid in (c["pid"] for c in calls):
+        try:
+            os.kill(pid, signal.SIGKILL)
+            running.append(pid)
+        except ProcessLookupError:
+            pass
+    return running
 
 
 def rows(out):
@@ -344,9 +374,26 @@ def section_failed_base_eval():
     root = repo({}, EDIT)
     began = time.monotonic()
     r, calls, _ = probe(root, "--observable", OBS, prompts="BASEFAIL one\n---\ntwo\n---\nthree\n")
+    took, running = time.monotonic() - began, stop_running(calls)
     check("the base side's eval fails while the edit side's runs: exit 2 at once, the edit side stopped",
-          r.returncode == 2 and "base side: claude plugin eval exited 1" in r.stderr and time.monotonic() - began < 30,
-          (r.returncode, r.stderr, time.monotonic() - began))
+          r.returncode == 2 and "base side: claude plugin eval exited 1" in r.stderr and took < 30 and
+          len(calls) == 2 and not running, (r.returncode, r.stderr, took, len(calls), running))
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def section_signals():
+    root = repo({}, EDIT)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        r, calls, _ = probe(root, "--observable", OBS, prompts="HANG one\n---\ntwo\n---\nthree\n", stop=number)
+        running, left = stop_running(calls), list(root.glob("dk-probe-*"))
+        check(f"{number.name} while both evals run: exit {128 + number}, no eval still running, no temp folder left",
+              r.returncode == 128 + number and len(calls) == 2 and not running and not left,
+              (r.returncode, r.stderr, len(calls), running, left))
+        for folder in left:
+            shutil.rmtree(folder, ignore_errors=True)
+    r, calls, _ = probe(root, "--observable", OBS, prompts=PROMPTS, stop=signal.SIGHUP, nohup=True)
+    check("SIGHUP under nohup, which ignores it: the run goes on to its verdict",
+          r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))
     shutil.rmtree(root, ignore_errors=True)
 
 
@@ -429,6 +476,9 @@ def section_bad_input_and_js_regexes():
             (["--observable", OBS], "one\n---\ntwo\n", "fewer than --count 3", "fewer prompts than --count"),
             (["--observable", OBS, "--base", "no-such-ref"], PROMPTS, "--base no-such-ref: no such commit", "a base ref that does not resolve"),
             (["--observable", "bash:git commit"], PROMPTS, "the sessions have no tool 'bash'", "a tool name the sessions do not have"),
+            (["--observable", "mcp__github__create_issue:title"], PROMPTS, "the sessions have no tool 'mcp__github__create_issue'",
+             "an MCP tool, since the sessions start no MCP server"),
+            (["--observable", "TodoWrite:x"], PROMPTS, "the sessions have no tool 'TodoWrite'", "TodoWrite, which no session lists"),
             (["--observable", OBS, "--concurrency", "9"], PROMPTS, "--concurrency takes at most 8", "--concurrency past the eval's 8")]:
         r, calls, _ = probe(root, *args, prompts=prompts)
         check(f"{what}: exit 2, the probe names the problem, no eval run",

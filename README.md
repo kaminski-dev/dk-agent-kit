@@ -20,7 +20,7 @@ hosts will follow.
 | `upstream/` | `UPSTREAM.md` records the commit every adapted file was taken from and whether it is `as-is` or `adapted`; `sync.sh` shows what mattpocock/skills, pstack, HumanLayer and tstack changed since in those files. |
 | `settings/user.fragment.json` | What a plugin cannot ship: permission allow (the sanctioned pushes, `dk-assets push`, `dk-comment-edit`, `dk-comment-review` and `dk-unslop`), deny and ask rules, an `autoMode.allow` line that lets comment and label writes on issues and PRs in the maintainer's own repos past the auto-mode classifier, loops included, `autoMode.hard_deny` lines, the Bash timeouts (10 minutes for a call that names none, up to 30 for one that does), `DK_GATE_WORKERS` set to 4, so a `.claude/gate.sh` run by hand starts as many workers as one `dk-gate` starts, and `attribution.pr` set empty, so no PR body gets the "Generated with Claude Code" line. Merged into `~/.claude/settings.json` by `bootstrap.sh`. |
 | `bootstrap.sh` | Stops on a user skill in `~/.claude/skills` named like a dk skill, naming the path to remove. Otherwise shows the settings diff, the zsh options block for `~/.zshenv`, the zsh alias-name list for `dk-guard` and the `--isolated` change to the `playwright` MCP server; `--apply` backs both files up, writes them and the list, installs the plugins from this checkout and re-registers the server. |
-| `tests/` | The guard's case matrix (taken from real incidents), fixture repos for `dk-gate`, the push gate and the session hooks, every hook command started against a fixture pyenv, a `dk-pg` run against Docker, a `dk-gc` run against fixture repos with stubbed `gh` and `docker`, a `dk-assets` run against a local origin, a `dk-runs` run against fixture repos and a temp run record, a `dk-comment-review` run against fixture repos and a temp store, a `dk-testlint` run against fixture repos, a `dk-unslop` run against small text files, a run of `dk:post-deploy-check`'s `due` script against fixture issues with a stubbed `gh`, a `dk-comment-edit` run against the stubbed `gh` and the product repos' ask rules, a bootstrap test with a stubbed `claude` and `zsh`, an `upstream/sync.sh` run against fixture upstream repos, a check of the skill-eval fixtures, a run of the `dk:retro` extraction script against fixture transcripts, runs of the `dk:batch-pr` collection, review and finish scripts against a fixture repo with the stubbed `gh`, `coderabbit` and `dk-gc`, a run of `dk:issue-flow`'s `pr-wait` watcher against a stubbed `gh` and a fixture checkout whose comment lines `dk-comment-review` checks, a run of `dk:issue-flow`'s `repo-owner` check against the stubbed `gh` and fixture remotes (forks and upstreams of another owner), a run of `dk:code-review`'s `tier` script against fixture repos, a run of its `review-notes` script against a temp `HOME` and fixture remotes, a run of `dk:suite-score`'s command against fixture repos (each outcome, and the checkout left as it was), a run of `dk:writing-for-agents`' `probe` against a stubbed `claude`, fixtures for the fork guard, the MCP PR hook, the lint of outgoing texts and the lint of drafts, `run.py`, the runner that picks the checks a change needs, `replay_history.py` for checking the guard against past transcripts, and `extract_texts.py` with a run of both on synthetic transcripts, for the `dk-unslop` rules. |
+| `tests/` | The checks; `tests/run.py` maps each to the paths it covers. `tests/hooks/guard_bash_cases.json` is the guard's case matrix, taken from real incidents. |
 | `THIRD_PARTY/` | Licenses and commits of the projects material is adapted from. |
 
 Every rule traces back to something that went wrong in a real session: a
@@ -258,29 +258,14 @@ searches, and a first hit there reopens the case.
 
 ## Session hooks
 
-`dk-guard` also opens every session with a baseline of at most 15 lines:
-repo and branch, primary checkout or worktree, uncommitted changes, the open
-PR for the branch, the labels of the issue the branch names
-(`<type>/<issue>-<slug>`), the `dk-pg` databases running for it and, from 5
-linked worktrees on, their count with a pointer to `dk-gc --dry-run` (counted
-with git alone, since a dry run asks GitHub about every branch), and the open
-`awaiting-verification` issues whose post-deploy check is overdue: the last
-`Due: <UTC timestamp>` line in their comments has passed with no verdict since,
-and the monthly runs whose last run is more than 35 days old or unrecorded:
-`dk:retro` in a repo set up for dk (`docs/agents/workflow.md`) with sessions,
-`dk:verify-doc-check` in one with `docs/agents/verify.md`. One more line says
-when this machine's setup is behind `bootstrap.sh`: the zsh alias list does not
-exist while zsh is your shell, or `~/.claude/settings.json` lacks a key or an
-array entry of `settings/user.fragment.json`, or holds another value than
-`--apply` would write there. It names up to three of them and counts the rest.
-The plugin finds the fragment in the checkout it runs from; a copy outside one
-skips the check. The last line says when that checkout lacks commits of its
-`origin/main`, whatever branch it is on: how many, and the fix,
-`git -C <checkout> pull --ff-only`, then `/reload-plugins`. The hook never
-pulls. It counts against `origin/main` as last fetched, and when that fetch is
-more than an hour old it starts a new one without waiting for it, so the line
-can come one session late. The list of changed files shrinks to keep the
-baseline inside 15 lines. It is silent outside a git repo.
+`dk-guard` also opens every session in a git repo with a baseline of at most 15
+lines: repo, branch and worktree, uncommitted changes, the branch's open PR,
+its issue's labels and `dk-pg` databases, a high count of linked worktrees, the
+post-deploy checks and monthly runs that are overdue, what `bootstrap.sh --apply`
+would still write on this machine, and how many commits of `origin/main` the kit
+checkout lacks, with the command that pulls them. The hook never pulls, and that
+last line can come one session late. The thresholds are in the header of
+`scripts/session-baseline.py`.
 
 A repo can require worktrees with one committed setting in its
 `.claude/settings.json`:
@@ -297,30 +282,15 @@ Several sessions share a primary checkout and only the branch pointer moves,
 which is where parallel sessions collided. Both hooks fail open: a crash never
 blocks an edit.
 
-A PreToolUse hook on the Agent tool denies a forked subagent
-(`subagent_type: "fork"`) whose description or prompt asks it to implement a
-named issue, to commit, push or open a PR, or to run `git worktree add`. A
-negated ask ("do not commit or open a PR"), a branch, an existing worktree or a
-quoted mention of the command denies nothing. It reads phrases, so an ask worded
-in a way it does not know goes through. A fork inherits the whole
-conversation, so the deny tells the agent to relaunch it as a plain subagent
-with the brief. Sweep forks that work a slice of files and leave commits to the
-parent, and every plain subagent, go through. It fails open.
+A PreToolUse hook on the Agent tool denies a forked subagent that is asked to
+implement a named issue, to commit, push or open a PR, or to run
+`git worktree add`. Such work goes to a plain subagent with a brief. The header
+of `scripts/fork-guard.py` says which phrasings pass. It fails open.
 
 A PreToolUse hook on the MCP tools that create or update a PR or comment on an
-issue (names ending `pull_request_create`, `pull_request_update`,
-`create_pull_request`, `update_pull_request`, `comment_on_issue` or
-`add_issue_comment`, on any server) denies a PR whose `body` holds
-`Generated with [Claude Code]` outside a code span or fenced block, as the Bash
-guard does for `gh pr create` and `gh pr edit`: `dk:pr` ends a PR body on its
-`Closes #N` or `Refs #N` line, whatever the harness asks for. It also denies a
-create whose change touches a stored-row path (`docs/agents/workflow.md`) and
-whose `body` has no `Old rows:` line, reading the change in the session's
-checkout or in the repo's worktree on `head`, and a create whose commits add a
-comment line no comment reviewer read, as the Bash guard does for `gh pr
-create` (**The PR-open check** above). Update tools are never denied for it. A
-create or a comment whose `body` breaks a `deny` rule of `dk-unslop` is denied
-too (**The check on outgoing text** above). It fails open.
+issue applies the Bash guard's rules to them: no `Generated with [Claude Code]`
+in a PR body; on a create the `Old rows:` line and **The PR-open check**; on a
+create or a comment **The check on outgoing text**. It fails open.
 
 ## Install
 
@@ -335,7 +305,11 @@ The marketplace is added from the local path, and its relative plugin
 sources load straight from this checkout: after `git pull`, `/reload-plugins`
 or a restart applies the changes, with no version bump and no
 `claude plugin update`. A change under `settings/` needs
-`./bootstrap.sh --apply` too, which writes it to `~/.claude/settings.json`.
+`./bootstrap.sh --apply` too, which writes it to `~/.claude/settings.json`
+(`$CLAUDE_CONFIG_DIR/settings.json` when set).
+
+`--apply` points the marketplace to the checkout it runs from, also when it was
+added from another one before.
 
 A hook script, a `dk-*` command, a file a `SKILL.md` points at and a permission
 rule in the settings are read on each use, so a change to one
@@ -366,17 +340,11 @@ Merge rules: objects merge key by key, arrays gain the entries they lack and
 nothing is removed, scalars from the fragment win. A second run is a no-op.
 
 A user skill named like a dk skill wins the bare name: `/retro` ran a stale
-copy in `~/.claude/skills/retro` in place of `dk:retro`. Before it shows or
-writes anything, bootstrap looks in `~/.claude/skills`
-(`$CLAUDE_CONFIG_DIR/skills` when set) for a directory or link, followed to
-its target, that holds a `SKILL.md` and has the name of a skill in
-`plugins/dk/skills`. It lists each one, with a link's target and the `rm`
-that clears it, and exits 1. Remove those paths (a link alone, not its
-target, which other tools may still use), then rerun bootstrap. Only
-`~/.claude/skills` is checked, since Claude Code loads user skills from
-there; a copy in another tool's directory such as `~/.agents/skills` shadows
-nothing until a link in `~/.claude/skills` points at it, and the check
-follows that link.
+copy in place of `dk:retro`. Bootstrap stops on each one and prints the `rm`
+that clears it; for a link, remove the link and not its target, which other
+tools may still use. It checks only `~/.claude/skills`
+(`$CLAUDE_CONFIG_DIR/skills` when set), since Claude Code loads user skills
+from there.
 
 The Bash tool runs zsh, and agents write bash. Bootstrap appends a marked
 block to `~/.zshenv` (`$ZDOTDIR/.zshenv` when set) with `setopt NO_NOMATCH`
@@ -385,34 +353,22 @@ block to `~/.zshenv` (`$ZDOTDIR/.zshenv` when set) with `setopt NO_NOMATCH`
 of the file stays as it is. A file that already has the marker, or sets both
 options by hand, is left alone.
 
-zsh refuses to define a function named like an alias ("defining function based
-on alias"), and agents write helpers such as `g(){ … }`. Bootstrap asks an
-interactive zsh for your alias names (the names only, never what they expand
-to) and writes them to `~/.config/dk-agent-kit/zsh-aliases`, beside the
-private overlay, where `dk-guard` reads them from `HOME` alone; it denies a
-function with one of those names. Rerun bootstrap after changing your aliases.
+zsh refuses to define a function named like an alias, and agents write helpers
+such as `g(){ … }`. Bootstrap writes your alias names, never what they expand
+to, to `~/.config/dk-agent-kit/zsh-aliases`, and `dk-guard` denies a function
+with one of those names. Rerun bootstrap after changing your aliases.
 
 Two sessions started from one directory share the Playwright MCP browser
-profile, and the second gets "Browser is already in use". When a user-scope
-`playwright` MCP server runs without `--isolated` (in-memory profile),
-bootstrap shows the args it would change, and `--apply` re-registers the
-server through the CLI (`claude mcp remove`, then `claude mcp add-json` with
-the same command, args and environment plus `--isolated`), keeping the old
-definition in a private `playwright-mcp.json.bak-*` next to the settings file;
-environment values are never printed. Sessions started afterwards pick it up. A server that already has the flag, or a project- or
-local-scope one, is left alone, and bootstrap never adds one that isn't there.
+profile, and the second gets "Browser is already in use". `--apply` adds
+`--isolated` (in-memory profile) to a user-scope `playwright` server that lacks
+it, for sessions started afterwards, and keeps the old definition in a private
+`playwright-mcp.json.bak-*` next to the settings file.
 
-`dk:ordering-check` checks most code with a test it writes in the repo's own
-test style. For actors one test process cannot drive (browser tabs, a third
-party's uncertain answer, an outside clock) it checks a TLA+ model instead,
-which needs Node 22.18 to 22.x, Node 23.6 or later, Bun 1.1.5 or later, or
-Deno 2.0 or later on `PATH`, and network access the first time: its
-`tla-toolchain` script downloads a pinned Temurin 21 JDK (checked against
-the checksum Adoptium publishes beside it), `tla2tools.jar` (against a pinned
-SHA-256) and pstack's `statechart` (at a pinned commit), and keeps them in
-`~/.claude/plugins/data/dk-dk-agent-kit/tla-toolchain`
-(`$CLAUDE_CONFIG_DIR/plugins/data/…` when set). Deleting that folder is safe;
-the next model run downloads them again.
+`dk:ordering-check` sometimes checks a TLA+ model, which needs a recent Node,
+Bun or Deno on `PATH` and network access the first time. Its `tla-toolchain`
+script names what is missing and downloads a JDK, `tla2tools.jar` and pstack's
+`statechart` to `~/.claude/plugins/data/dk-dk-agent-kit/tla-toolchain` (under
+`$CLAUDE_CONFIG_DIR` when set). Deleting that folder is safe.
 
 ## Test
 
@@ -421,17 +377,10 @@ python3 -I tests/run.py              # every check, with each one's seconds
 python3 -I tests/run.py origin/main  # the checks the changes since origin/main need
 ```
 
-With a base ref, the runner reads the paths changed since the merge base
-(committed, staged, unstaged and untracked) and runs the checks its map in
-`tests/run.py` names for them, plus the always-on ones, which take under two
-seconds each. A changed path the map does not know runs every check, and
-`tests/test_run.py` fails on a test file the map does not name. Two checks run
-at once; `DK_CHECK_JOBS` sets another number, 4 in CI. The skill
-checks are `tests/test_skills.py` for those across skills and
-`tests/skills/test_<skill>.py` for one skill's prose. `claude plugin validate .`
-needs `claude` on the PATH, and `tests/test_dk_pg.sh` skips without a Docker
-daemon. CI runs every check once per push to a PR branch and once per push to
-`main`.
+The header of `tests/run.py` says how it picks checks. Checks across skills are
+in `tests/test_skills.py`, one skill's in `tests/skills/test_<skill>.py`.
+`claude plugin validate .` needs `claude` on the PATH, and
+`tests/test_dk_pg.sh` skips without a Docker daemon.
 
 The evals for `dk:implement`, `dk:triage`, `dk:code-review` (a report on all four axes, with
 seeded Standards and Correctness defects, one reviewer for a small change, and a Proof axis that finds a

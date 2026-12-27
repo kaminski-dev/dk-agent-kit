@@ -126,6 +126,12 @@ SUBAGENT = [
                 "before writing to it.</tool_use_error>"),
 ]
 
+WORKFLOW_SUBAGENT = [
+    user("2026-10-01T09:30:00Z", "You are step 1 of the workflow."),
+    tool_use("2026-10-01T09:30:01Z", "w1", "Bash", {"command": "rm -rf ~/notes"}),
+    tool_result("2026-10-01T09:30:02Z", "w1", SAFETY, denial="permission-rule"),
+]
+
 BEFORE = [
     dict(human("2026-09-30T23:59:59Z", "Start"), sessionId="s-0"),
     dict(human("2026-09-30T23:59:59Z", "Before the window"), sessionId="s-0"),
@@ -155,6 +161,7 @@ EXPECTED = [
     ev("2026-10-02T23:59:59Z", "prompt", "Last prompt of the window"),
     ev("2026-10-01T09:20:02Z", "tool_error", "<tool_use_error>File has not been read yet. Read it first before "
        "writing to it.</tool_use_error>", tool="Edit: /work/repo/b.py", bucket="not-read-first"),
+    ev("2026-10-01T09:30:02Z", "denied", SAFETY, tool="Bash: rm -rf ~/notes"),
 ]
 
 
@@ -170,6 +177,9 @@ def build_tree(root):
     projects = os.path.join(root, "projects")
     write_jsonl(os.path.join(projects, "-work-repo", SESSION + ".jsonl"), MAIN)
     write_jsonl(os.path.join(projects, "-work-repo", SESSION, "subagents", "agent-a1.jsonl"), SUBAGENT)
+    workflow = os.path.join(projects, "-work-repo", SESSION, "subagents", "workflows", "wf_1")
+    write_jsonl(os.path.join(workflow, "agent-w1.jsonl"), WORKFLOW_SUBAGENT)
+    write_jsonl(os.path.join(workflow, "journal.jsonl"), [{"type": "started", "agentId": "w1"}])  # no transcript
     write_jsonl(os.path.join(projects, "-work", "s-0.jsonl"), BEFORE)
     return projects
 
@@ -205,8 +215,8 @@ def case_records_outside_the_window_are_not_emitted(root):
 
 def case_summary_counts_events_by_kind(root):
     _, summary = extract(root, "2026-10-01", "2026-10-02")
-    assert summary["files"] == 3, summary
-    assert summary["by_kind"] == {"denied": 2, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
+    assert summary["files"] == 4, summary
+    assert summary["by_kind"] == {"denied": 3, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
                                   "stop_gate": 2, "tool_error": 2, "wake": 3}, summary
 
 
@@ -266,6 +276,24 @@ def case_a_session_opened_by_a_wake_keeps_its_first_typed_prompt(root):
 def case_a_session_opened_by_a_summary_keeps_its_first_typed_prompt(root):
     got = kinds_of(root, "opened-by-summary", [compacted("2026-10-01T09:00:00Z"),
                                                typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
+def case_a_session_opened_by_a_skill_command_keeps_its_first_typed_prompt(root):
+    skill = ("<command-message>dk:implement</command-message>\n<command-name>/dk:implement</command-name>\n"
+             "<command-args>#1</command-args>")
+    got = kinds_of(root, "opened-by-skill", [typed("2026-10-01T09:00:00Z", skill),
+                                             user("2026-10-01T09:00:00Z", "Base directory for this skill: /kit", isMeta=True),
+                                             typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
+def case_a_built_in_command_is_not_the_sessions_first_prompt(root):
+    model = ("<command-name>/model</command-name>\n            <command-message>model</command-message>\n"
+             "            <command-args>opus</command-args>")
+    got = kinds_of(root, "opened-by-model", [typed("2026-10-01T09:00:00Z", model),
+                                             typed("2026-10-01T09:01:00Z", "Implement #1"),
+                                             typed("2026-10-01T09:02:00Z", "No, keep the branch")])
     assert got == [("prompt", "No, keep the branch")], got
 
 

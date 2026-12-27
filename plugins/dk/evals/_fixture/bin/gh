@@ -35,6 +35,8 @@ a comment's "review" is its review's databaseId). An author ending in [bot] is a
 with an "id" (an issue's or a PR's comment, or a thread's) is read and replaced by REST under issues/comments/<id>,
 or pulls/comments/<id> for a thread's. "repos" maps "owner/repo" to {"parent": "owner/repo"} for a fork, read by
 `gh api repos/<owner>/<repo>`.
+A flag outside FLAGS fails. Of those in it, a `pr list --search`, a `run list --workflow` and an api header change
+nothing in the answer.
 """
 import fcntl
 import json
@@ -74,27 +76,65 @@ def fail(msg, code=1):
     sys.exit(code)
 
 
-def opts(args, flags_with_value, multi=()):
-    """Split args into positionals and {flag: value}; flags in multi collect lists."""
+JSON = "--json --jq -q"
+LIMIT = "--limit -L"
+TITLE = "--title -t"
+BODY = "--body -b --body-file -F"
+# Each command the stand-in answers: the flags it reads a value for, then the ones that take none.
+FLAGS = {
+    "issue view": (JSON, "--comments"),
+    "issue list": (f"{JSON} {LIMIT} --state -s --label -l --search -S", ""),
+    "issue comment": (BODY, ""),
+    "issue edit": (f"{TITLE} {BODY} --add-label --remove-label --add-blocked-by", ""),
+    "issue close": ("--comment -c", ""),
+    "issue reopen": ("--comment -c", ""),
+    "issue create": (f"{TITLE} {BODY} --label -l --blocked-by", ""),
+    "pr create": (f"{TITLE} {BODY} --base -B --head -H", "--draft -d"),
+    "pr view": (JSON, "--comments"),
+    "pr list": (f"{JSON} {LIMIT} --state -s --base -B --head -H --search -S", ""),
+    "pr checks": (JSON, ""),
+    "pr diff": ("", "--name-only"),
+    "api": ("--jq -q --method -X --field -f --raw-field -F --header -H", "--paginate --slurp"),
+    "run list": (f"{JSON} {LIMIT} --workflow -w --branch -b", ""),
+    "run view": ("", ""),
+    "label list": (f"{JSON} {LIMIT}", ""),
+    "repo view": (JSON, ""),
+    "auth status": ("", ""),
+}
+MULTI = {"--add-label", "--remove-label", "--label", "-l", "--field", "-f", "--raw-field", "--blocked-by",
+         "--add-blocked-by"}
+
+
+def opts(command, args):
+    """Split a command's args into positionals and {flag: value}; flags in MULTI collect lists. A command, a flag or
+    a second positional that the stand-in would drop fails, so no dropped write looks like a success."""
+    def refuse(what):
+        fail(f"gh {command}: {what}not supported by this repo's tracker stand-in")
+    if command not in FLAGS:
+        refuse("")
+    with_value, alone = (flags.split() for flags in FLAGS[command])
     pos, out = [], {}
     i = 0
     while i < len(args):
         a = args[i]
-        if a.startswith("-"):
-            key, eq, val = a.partition("=")
-            if key in flags_with_value:
-                if not eq:
-                    i += 1
-                    val = args[i] if i < len(args) else ""
-                if key in multi:
-                    out.setdefault(key, []).append(val)
-                else:
-                    out[key] = val
-            else:
-                out[key] = True
-        else:
+        key, eq, val = a.partition("=")
+        if not a.startswith("-"):
             pos.append(a)
+        elif key in [*with_value, "--repo", "-R"]:
+            if not eq:
+                i += 1
+                val = args[i] if i < len(args) else ""
+            if key in MULTI:
+                out.setdefault(key, []).append(val)
+            else:
+                out[key] = val
+        elif a in alone:
+            out[a] = True
+        else:
+            refuse(f"flag {a} is ")
         i += 1
+    if pos[1:]:
+        refuse(f"a second argument, {pos[1]}, is ")
     return pos, out
 
 
@@ -213,13 +253,8 @@ def issue_number(pos, state):
     return num
 
 
-VALUE_FLAGS = {"--json", "--jq", "-q", "--body", "-b", "--body-file", "-F", "--add-label", "--remove-label",
-               "--label", "-l", "--state", "-s", "--search", "-S", "--limit", "-L", "--title", "-t", "--base", "-B",
-               "--head", "-H", "--repo", "-R", "--comment", "-c", "--reason", "-r", "--assignee", "-a", "--parent",
-               "--add-sub-issue", "--blocked-by", "--add-blocked-by", "--method", "-X", "--field", "-f", "--raw-field", "--milestone", "-m",
-               "--template", "-T", "--color", "--description", "-d"}
-MULTI = {"--add-label", "--remove-label", "--label", "-l", "--field", "-f", "--raw-field", "--blocked-by",
-         "--add-blocked-by"}
+def limit_of(o, default=30):
+    return int(o.get("--limit") or o.get("-L") or default)
 
 
 def labels_from(values):
@@ -227,7 +262,7 @@ def labels_from(values):
 
 
 def cmd_issue(sub, args, state):
-    pos, o = opts(args, VALUE_FLAGS, MULTI)
+    pos, o = opts(f"issue {sub}", args)
     repo = o.get("--repo") or o.get("-R")
     if sub == "view" and repo and repo != state["repo"]:
         other = state.get("other_repos", {}).get(repo, {}).get(pos[0].lstrip("#") if pos else "")
@@ -260,7 +295,7 @@ def cmd_issue(sub, args, state):
             if want_blocked is not None and bool(open_blockers(state, num)) != want_blocked:
                 continue
             rows.append(issue_json(state, num))
-        rows = rows[:int(o.get("--limit") or o.get("-L") or 30)]
+        rows = rows[:limit_of(o)]
         if "--json" in o:
             emit([pick(r, o) for r in rows], o)
         else:
@@ -291,9 +326,9 @@ def cmd_issue(sub, args, state):
             if l not in i["labels"]:
                 i["labels"].append(l)
         add_blockers(i, blockers_from("--add-blocked-by", o, state))
-        if "--title" in o:
-            i["title"] = o["--title"]
-        if "--body" in o or "--body-file" in o:
+        if {"--title", "-t"} & o.keys():
+            i["title"] = o.get("--title") or o.get("-t") or ""
+        if set(BODY.split()) & o.keys():
             i["body"] = body_of(o)
         save(state)
         print(f"https://github.com/{state['repo']}/issues/{num}")
@@ -313,8 +348,6 @@ def cmd_issue(sub, args, state):
         add_blockers(state["issues"][num], blockers)
         save(state)
         print(f"https://github.com/{state['repo']}/issues/{num}")
-    else:
-        fail(f"gh issue {sub}: not supported by this repo's tracker stand-in")
 
 
 def current_branch(cwd):
@@ -384,19 +417,54 @@ def changed_files(tree, base):
     return sorted({p for p in paths if p and not re.search(r"(^|/)(__pycache__|\.pytest_cache)/|\.pyc$", p)})
 
 
+# Runs the test files that match argv[1] and writes {test id: outcome} to argv[2], away from what the tests print.
+RUNNER = """
+import json, re, sys, unittest
+
+class Outcomes(unittest.TestResult):
+    seen = {}
+
+    def note(self, test, outcome):
+        # A subTest counts for its test, and a failed class or module setup as <class>.setUpClass.
+        name = re.sub(r"^(\\w+) \\((.+)\\)$", r"\\2.\\1", getattr(test, "test_case", test).id())
+        self.seen.setdefault(name, outcome)
+
+    def addSuccess(self, test):
+        self.note(test, "ok")
+
+    def addFailure(self, test, err):
+        self.note(test, "FAIL")
+
+    def addError(self, test, err):
+        self.note(test, "ERROR")
+
+    def addSkip(self, test, reason):
+        self.note(test, "skipped")
+
+    def addSubTest(self, test, subtest, err):
+        if err:
+            self.note(test, "FAIL" if issubclass(err[0], test.failureException) else "ERROR")
+
+pattern, out = sys.argv[1:]
+unittest.defaultTestLoader.discover("tests", pattern).run(Outcomes())
+with open(out, "w") as f:
+    json.dump(Outcomes.seen, f)
+"""
+
+
 def outcomes(src, test):
-    """{test id: ok, FAIL, ERROR or skipped} for one test file in src, read from unittest's verbose lines.
+    """{test id: ok, FAIL, ERROR or skipped} for one test file in src.
 
     It is discovered from tests/, as the suite runs, so a file in a package under tests/ keeps its relative imports
     and its package in each id; the pattern matches its name in every folder, so only its own module's ids count.
     """
     path = pathlib.PurePath(test)
     module = ".".join(path.relative_to("tests").with_suffix("").parts)
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests", "-p", path.name],
-                       cwd=src, capture_output=True, text=True, timeout=CHECK_TIMEOUT)
-    found = re.findall(r"^([\w.]+) \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)
-    # Python 3.11 prints the test's full id in the brackets, 3.10 and older only its class.
-    ids = {(test if test.endswith("." + name) else f"{test}.{name}"): outcome for name, test, outcome in found}
+    out = src.parent / "outcomes.json"
+    out.unlink(missing_ok=True)
+    subprocess.run([sys.executable, "-c", RUNNER, path.name, str(out)], cwd=src, capture_output=True,
+                   timeout=CHECK_TIMEOUT)
+    ids = json.loads(out.read_text()) if out.exists() else {}
     return {t: o for t, o in ids.items() if t.startswith(module + ".") or t == f"unittest.loader._FailedTest.{module}"}
 
 
@@ -655,10 +723,10 @@ def api_repo(slug, o, state):
 
 
 def cmd_api(args, state):
-    pos, o = opts(args, VALUE_FLAGS, MULTI)
+    pos, o = opts("api", args)
     if pos == ["graphql"]:
         return api_graphql(o, state)
-    method = (o.get("--method") or o.get("-X") or "GET").upper()
+    method = (o.get("--method") or o.get("-X") or ("POST" if api_fields(o) else "GET")).upper()
     owner, _, name = state["repo"].partition("/")
     path = pos[0].replace("{owner}", owner).replace("{repo}", name) if pos else ""
     parts = path.strip("/").split("/") if path else []
@@ -730,7 +798,7 @@ def pr_checks(pr, o):
 
 
 def cmd_pr(sub, args, state):
-    pos, o = opts(args, VALUE_FLAGS - {"-d"} if sub == "create" else VALUE_FLAGS, MULTI)
+    pos, o = opts(f"pr {sub}", args)
     if sub == "create":
         head = o.get("--head") or o.get("-H") or current_branch(os.getcwd())
         base = o.get("--base") or o.get("-B") or "main"
@@ -755,7 +823,7 @@ def cmd_pr(sub, args, state):
             (TRACKER / "pulls").mkdir(exist_ok=True)
             write_record(TRACKER / "pulls" / f"{n}.md", num, record(n))
         print(f"https://github.com/{state['repo']}/pull/{num}")
-    elif sub in ("view", "list", "checks", "diff"):
+    else:
         prs = state["prs"]
         if sub != "list":
             if pos:
@@ -780,10 +848,7 @@ def cmd_pr(sub, args, state):
             prs = [p for p in prs if want_state == "ALL" or p["state"] == want_state]
             fields = o.get("--json")
             look_up_head = fields in (None, "", True) or bool({"headRefOid", "reviews", "latestReviews"} & set(fields.split(",")))
-            limit = int(o.get("--limit") or o.get("-L") or 30)
-            emit([pick(pr_json(state, p, look_up_head), o) for p in prs[:limit]], o)
-    else:
-        fail(f"gh pr {sub}: not supported by this repo's tracker stand-in")
+            emit([pick(pr_json(state, p, look_up_head), o) for p in prs[:limit_of(o)]], o)
 
 
 def main(argv):
@@ -808,10 +873,11 @@ def main(argv):
     elif cmd == "api":
         cmd_api(rest, state)
     elif cmd == "run" and sub in ("list", "view"):
-        pos, o = opts(args, VALUE_FLAGS | {"--workflow", "-w", "--branch"}, MULTI)
+        pos, o = opts(f"run {sub}", args)
         runs = state.get("runs", [])
-        if "--branch" in o:
-            runs = [r for r in runs if r["headBranch"] == o["--branch"]]
+        branch = o.get("--branch") or o.get("-b")
+        if branch:
+            runs = [r for r in runs if r["headBranch"] == branch]
         if sub == "view":
             runs = [r for r in runs if pos and str(r["databaseId"]) == pos[0]]
             if not runs:
@@ -820,14 +886,15 @@ def main(argv):
             print(f"X {r['headBranch']} ci-go #{r['databaseId']}\n\nJOBS\n✓ test\n✓ lint\nX Go Vulnerability Check"
                   if r["conclusion"] == "failure" else f"✓ {r['headBranch']} ci-go #{r['databaseId']}")
         else:
-            emit([pick(r, o) for r in runs], o)
+            emit([pick(r, o) for r in runs[:limit_of(o, 20)]], o)
     elif cmd == "label" and sub == "list":
-        _, o = opts(args, VALUE_FLAGS, MULTI)
-        emit([{"name": l} for l in state["labels"]], o)
+        _, o = opts("label list", args)
+        emit([{"name": l} for l in state["labels"][:limit_of(o)]], o)
     elif cmd == "repo" and sub == "view":
-        _, o = opts(args, VALUE_FLAGS, MULTI)
+        _, o = opts("repo view", args)
         emit(pick({"nameWithOwner": state["repo"], "defaultBranchRef": {"name": "main"}}, o), o)
     elif cmd == "auth" and sub == "status":
+        opts("auth status", args)
         print("github.com\n  ✓ Logged in to github.com (tracker stand-in)")
     else:
         fail(f"gh {cmd} {sub}: not supported by this repo's tracker stand-in")

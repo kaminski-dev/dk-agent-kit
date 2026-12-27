@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Static checks on the dk:verify skill's prose; the checks across skills are in tests/test_skills.py."""
 import importlib.util
+import os
 import pathlib
 import re
+import socket
+import subprocess
+import tempfile
 
 _spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
 lib = importlib.util.module_from_spec(_spec)
@@ -170,5 +174,28 @@ if not re.search(r"^- \*\*History data\*\*: where production-shaped rows come fr
 
 if not re.search(r"^- \*\*Suites\*\*: .*the command that runs it", facts, re.M):
     errors.append("skills/verify: the repo doc's **Suites** needs the command that runs each suite, which the red run takes (#252)")
+
+# Step 2's port check runs as written. lsof shows a user only their own sockets, so a container's port read as free
+# (#337); the lsof on PATH here answers as it does for another user's socket, and a listener of ours stands for theirs.
+ports = re.search(r"^- \*\*Ports\*\*: [^`]*`([^`]*<port>[^`]*)`", skills["verify"].read_text(), re.M)
+if not ports:
+    errors.append("skills/verify: step 2 names no port check")
+else:
+    with tempfile.TemporaryDirectory() as bin_dir:
+        blind = pathlib.Path(bin_dir, "lsof")
+        blind.write_text("#!/bin/sh\nexit 1\n")
+        blind.chmod(0o755)
+
+        def port_check(port):
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+            return subprocess.run(["bash", "-c", ports.group(1).replace("<port>", str(port))], env=env,
+                                  capture_output=True, timeout=30).returncode
+
+        with socket.create_server(("127.0.0.1", 0)) as held:
+            port = held.getsockname()[1]
+            if port_check(port) != 0:
+                errors.append("skills/verify: step 2's port check calls a port free that another user's process holds")
+        if port_check(port) != 1:
+            errors.append("skills/verify: step 2's port check does not exit 1 on a free port")
 
 lib.finish("dk:verify")
