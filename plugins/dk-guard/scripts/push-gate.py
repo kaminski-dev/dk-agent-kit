@@ -47,17 +47,11 @@ def gated(rest, path, guard, branches_at):
     """Whether `git push <rest>`, run in `path`, writes a branch the gate covers."""
     if any(level == "deny" for level, _ in guard.check_push(rest, path, branches_at)):
         return False
-    positional = []
-    it = iter(rest)
-    for a in it:
-        if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
-            next(it, None)
-        elif a in ("--delete", "-d"):
-            return False
-        elif not a.startswith("-"):
-            positional.append(a)
+    flags, refspecs = guard.push_words(rest)
+    if "delete" in flags:
+        return False
     found = branches_at(path)
-    for spec in positional[1:] or ["HEAD"]:
+    for spec in refspecs or ["HEAD"]:
         if spec.lstrip("+").startswith(":"):
             continue
         dst = guard.destination(spec)
