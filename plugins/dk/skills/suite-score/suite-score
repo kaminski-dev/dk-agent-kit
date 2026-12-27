@@ -158,10 +158,13 @@ class Reader:
 
     def go_files(self, package, test):
         declares = re.compile(rf"^func {re.escape(test)}\(", re.M)
-        dirs = {str(pathlib.PurePosixPath(p).parent) for p in self.paths if p.endswith("_test.go")}
-        dirs = {d for d in dirs if d == "." or f"/{package}".endswith("/" + d)}
-        deepest = max(dirs, key=len, default=None)
-        return tuple(p for p in self.paths if p.endswith("_test.go") and str(pathlib.PurePosixPath(p).parent) == deepest
+        dirs = set()
+        for path in map(pathlib.PurePosixPath, self.paths):
+            if path.name == "go.mod":
+                module = re.search(r'^module\s+["`]?([^\s"`]+)', (self.tree / path).read_text(errors="replace"), re.M)
+                if module and f"{package}/".startswith(module.group(1) + "/"):
+                    dirs.add(path.parent / package[len(module.group(1)) + 1:])
+        return tuple(p for p in self.paths if p.endswith("_test.go") and pathlib.PurePosixPath(p).parent in dirs
                      and declares.search((self.tree / p).read_text(errors="replace")))
 
     def module_files(self, dotted):
