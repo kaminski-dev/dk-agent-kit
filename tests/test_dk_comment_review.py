@@ -273,6 +273,11 @@ with tempfile.TemporaryDirectory() as tmp:
           (code, out) == (1, "src/old.py:1: # recorded 31 days ago\n"), (code, out, err))
     code, out, err = gate(aging, head="feat/young")
     check("prune: a 29-day-old entry stays", (code, out) == (0, ""), (code, out, err))
+    for branch, ahead in (("feat/fresh", 20), ("feat/young", 40)):
+        git(aging, "switch", "-q", branch)
+        run(aging, "record", "origin/main", extra={"DK_COMMENT_REVIEW_NOW": str(time.time() + ahead * day)})
+    code, out, err = gate(aging, head="feat/fresh")
+    check("prune: a line recorded again counts from its last record", (code, out) == (0, ""), (code, out, err))
 
     # Records running at once in several worktrees all keep their lines, also when one of them drops aged entries.
     busy = make_repo(tmp, "busy")
