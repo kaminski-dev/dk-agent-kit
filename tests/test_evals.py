@@ -794,6 +794,32 @@ def review_388():
           and "TypeError" in empty.stderr, empty.stderr[-500:])
     shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
+# The stand-in refuses what it does not implement (#341): a write it dropped with exit 0 would look like a success.
+@section
+def gh_refuses():
+    ws = scaffold("implement-wave")
+    state_file = ws / ".tracker" / "state.json"
+    before = state_file.read_text()
+    for command, named in (("issue create --title child --body y --parent 353", "--parent"),
+                           ("issue edit 353 --add-sub-issue 376", "--add-sub-issue"),
+                           ("issue edit 353 --add-lable bug", "--add-lable"),
+                           ("issue edit 353 376 --title t", "376"),
+                           ("issue comment 353 --edit-last --body two", "--edit-last"),
+                           ("issue list --assignee nobody", "--assignee"),
+                           ("pr create -f --base pre-main", "-f"),
+                           ("pr create --title t --body b --label bug", "--label"),
+                           ("pr create --title t --body b --draft=false", "--draft=false"),
+                           ("run list --status failure", "--status")):
+        r = run(ws, f"gh {command}", cwd=ws / "app")
+        check(f"stand-in: gh {command} fails, names {named} and changes nothing",
+              r.returncode != 0 and named in r.stderr and state_file.read_text() == before, (r.returncode, r.stdout, r.stderr))
+    r = run(ws, "gh api repos/acme/ledger/issues/353/dependencies/blocked_by -F issue_id=900376", cwd=ws / "app")
+    held = json.loads(state_file.read_text())["issues"]["353"].get("blocked_by")
+    check("stand-in: gh api with a field and no method posts it, as gh does", (r.returncode, held) == (0, [376]),
+          (r.returncode, held, r.stderr))
+    shutil.rmtree(ws.parent.parent, ignore_errors=True)
+
+
 # The review loop's stop condition (#172): the author answering a nit-only first round runs no second, and a
 # behaviour fix to a Correctness should runs Correctness alone on the fix diff.
 def reviewer_counts(case):
