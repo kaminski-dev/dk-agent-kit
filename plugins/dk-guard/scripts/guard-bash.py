@@ -2217,7 +2217,8 @@ def zsh_name_words(segs):
 
 
 # A zsh modifier after an unbraced name: `$c:refs/heads/x` reads `:r` (drop the extension), then `efs/heads/x`.
-MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):(?:[aAcehlPqQrstu&]|g[s&])")
+# `f`, `g` and `w` may stand before the letter: `$c:web/x` reads `:we` (keep the extension), then `b/x`.
+MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):[fgw]*[aAcehlPqQrstu&]")
 
 
 def modifier_findings(name):
