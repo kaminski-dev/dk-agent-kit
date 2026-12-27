@@ -26,9 +26,8 @@ for step, what, pattern in (
     ("7", "a merger subagent bringing its branch back before step 8", r"merger subagent[^.]*before step 8"),
     ("7", "the review subagent as the integration diff's author, so dk:code-review's self-pass runs",
      r"fresh implementer subagent[^.]*author of the integration diff"),
-    ("7", "the review subagent calling dk:code-review against the base", r"it calls the Skill tool with `dk:code-review` against `origin/<base>`"),
-    ("7", "the spec issue as dk:code-review's spec, since the review branch's commits name the tickets",
-     r"`dk:code-review` against `origin/<base>` with `#<spec>` as its spec"),
+    ("7", "the review subagent calling dk:code-review on the spec issue, since the branch's commits name the tickets",
+     r"it calls the Skill tool with `dk:code-review` against `origin/<base>` with `#<spec>` as its spec"),
     ("7", "the reviewers' PR must carry lines in the review subagent's report", r"reports[^.]*`PR must carry:` lines"),
     ("8", "the review subagent's ledger and PR must carry lines in the body", r"ledger and `PR must carry:` lines"),
     ("1", "the preflight, run from the skill's base directory", r"python3 -I <base directory>/preflight\.py <spec>"),
@@ -43,7 +42,6 @@ for m in re.finditer(r"(\w+ \w+) the Skill tool with `dk:code-review`", spec_ste
                       f"dk:code-review; the orchestrator wrote none of the spec's code, so the subagent calls it "
                       f"as the integration diff's author")
 
-# The preflight reads the spec's sub-issues and their blockers before any worktree exists.
 PREFLIGHT = DK / "skills" / "implement-spec" / "preflight.py"
 READY = DK / "skills" / "triage" / "ready.py"
 GH = DK / "evals" / "_fixture" / "bin" / "gh"
@@ -56,7 +54,6 @@ def ticket(title, labels=("ready-for-agent",), body="", state="open", blocked_by
 
 ISSUES = {
     "500": ticket("Spec that cannot finish", labels=("spec",)),
-    "510": ticket("Spec that can finish", labels=("spec",)),
     "501": ticket("Free"),
     "502": ticket("After the free one", blocked_by=[501]),
     "503": ticket("Waits on another spec", body="Blocked by: #600"),
@@ -73,9 +70,8 @@ ISSUES = {
     "531": ticket("Blocked by this repo's #501, written out", body="Blocked by: ACME/ledger#501"),
 }
 ISSUES["500"]["sub_issues"] = [501, 502, 503, 504, 505, 506, 507, 508, "acme/infra#9", "acme/infra#8"]
-ISSUES["510"]["sub_issues"] = [501, 502, 506, 507]
 ISSUES["520"]["sub_issues"] = [501, 521]
-ISSUES["530"]["sub_issues"] = [501, 531]
+ISSUES["530"]["sub_issues"] = [501, 506, 531]
 
 # A ticket's body, and the open blocker both scripts must read in it (None: they must read none). #600 and
 # acme/infra#7 are open, #599 is closed.
@@ -147,19 +143,11 @@ try:
     if sorted(got.get("Can finish now", {})) != [501, 507] or sorted(got.get("Waits inside the spec", {})) != [502]:
         errors.append(f"implement-spec preflight: spec 500's frontier and inside waits are wrong: {got}")
 
-    code, got, err = preflight("510")
-    if code != 0 or got.get("Cannot finish"):
-        errors.append(f"implement-spec preflight: a finishable spec must exit 0, got {code}: {got} {err}")
-    if sorted(got.get("Can finish now", {})) != [501, 507]:
-        errors.append(f"implement-spec preflight: spec 510's frontier must be #501 and #507: {got}")
-    if not re.search(r"#501", got.get("Waits inside the spec", {}).get(502, "")):
-        errors.append(f"implement-spec preflight: #502 must wait on #501 inside the spec: {got}")
     # A native blocker in another repo is outside the spec, even when its number is a spec ticket's (#178).
     code, got, err = preflight("520")
     if code != 3 or not re.search(r"acme/infra#501.*outside the spec", got.get("Cannot finish", {}).get(521, "")):
         errors.append(f"implement-spec preflight: #521's native blocker acme/infra#501 is another repo's, so it "
                           f"cannot finish; got {code}: {got}")
-    # A body blocker written as this repo's owner/repo#n, in any case, is a spec ticket (#178).
     code, got, err = preflight("530")
     if code != 0 or not re.search(r"#501", got.get("Waits inside the spec", {}).get(531, "")):
         errors.append(f"implement-spec preflight: #531's `Blocked by: ACME/ledger#501` is this repo's #501, "

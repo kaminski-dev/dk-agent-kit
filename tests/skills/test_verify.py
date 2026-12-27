@@ -126,7 +126,6 @@ for row, start, claims in (
 tier = part(r"^\*\*Tier\.\*\*.*$", owe, re.M)
 names("skills/verify: step 1's **Tier.** paragraph does not name", tier, (
     ("the tier script, run from dk:code-review", r"`python3 -I <base directory>/\.\./code-review/tier <base>`"),
-    ("the small tier's red/green test", r"`small` tier[^\n]*regression test seen red, then green"),
     ("the small tier's one phone-width screenshot for a visible change", r"visible change[^\n]*one screenshot at 390 × 844"),
     ("the small tier skipping the stack and the control run", r"no rest of the stack \(steps 2 and 3\) and no control run \(step 4\)"),
     # A small fix with no correct seam has only its control run for proof (#151).
@@ -134,8 +133,8 @@ names("skills/verify: step 1's **Tier.** paragraph does not name", tier, (
     ("the small tier's refactor proof: the covering tests unedited and green, and one caught mutation",
      r"`small` tier a refactor owes the existing tests that cover the touched code, unedited and green on the change, "
      r"and one caught mutation"),
-    ("the Bug fix row as the place that says where the test goes",
-     r"regression test seen red, then green, placed as the Bug fix row says"),
+    ("the small tier's red/green test, placed where the Bug fix row says",
+     r"`small` tier[^\n]*regression test seen red, then green, placed as the Bug fix row says"),
     ("the rows a line with tier's old-rows flag owes (#251)",
      r"line carries `old rows: <path>`[^\n]*Migration row or the Read rule over stored rows row"),
     # One green run hides a test that fails now and then (#280).
@@ -154,15 +153,14 @@ if CASE_HOME.search(tier):
     errors.append("skills/verify: the **Tier.** paragraph says where the regression case goes; the Bug fix row owns that")
 # The suites are a fact of the repo's, listed in its verify doc and by the skills that write and check that doc (#249).
 facts = (skills["verify"].parent / "repo-doc.md").read_text()
-if not re.search(r"^- \*\*Suites\*\*: per area, the suite a new case joins and how a case is added to it", facts, re.M):
-    errors.append("skills/verify: the repo doc's facts need **Suites**: per area, the suite and how a case is added to it")
+if not re.search(r"^- \*\*Suites\*\*: per area, the suite a new case joins and how a case is added to it.*"
+                 r"the command that runs it", facts, re.M):
+    errors.append("skills/verify: the repo doc's facts need **Suites**: per area, the suite, how a case is added to it, and "
+                  "the command that runs it, which the red run takes (#252)")
 if not re.search(r"^- \*\*History data\*\*: where production-shaped rows come from \(a generator, an anonymised snapshot\) "
                  r"and how they reach the `dk-pg` database[^\n]*[Rr]aw production data is never", facts, re.M):
     errors.append("skills/verify: the repo doc's facts need **History data**: where production-shaped rows come from and "
                   "how they reach the dk-pg database, raw production data never being the source (#251)")
-
-if not re.search(r"^- \*\*Suites\*\*: .*the command that runs it", facts, re.M):
-    errors.append("skills/verify: the repo doc's **Suites** needs the command that runs each suite, which the red run takes (#252)")
 
 # Step 2's port check runs as written. lsof shows a user only their own sockets, so a container's port read as free
 # (#337); the lsof on PATH here answers as it does for another user's socket, and a listener of ours stands for theirs.

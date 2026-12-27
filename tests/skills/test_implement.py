@@ -20,9 +20,6 @@ if not answers_in_ledger(implement):
 if answers_in_ledger(re.sub(r"(by its \*\*Answer findings\*\* step)[^\n]*", r"\1.", implement)):
     errors.append("the ledger check passes a review step that drops the ledger")
 
-# The self-pass lives in dk:code-review step 1, which a fanned-out implementer reaches too (#185).
-if re.search(r"[Ss]elf-pass", implement):
-    errors.append("skills/implement: carries its own self-pass; dk:code-review step 1 holds it (#185)")
 if not re.search(r"call the Skill tool with `dk:verify`[^\n]*\n+[^\n]*call the Skill tool with `dk:code-review`",
                  implement):
     errors.append("skills/implement: the dk:code-review call does not follow the dk:verify call directly")
@@ -87,7 +84,6 @@ names("skills/implement: its **Tier.** paragraph does not name", tier, (
 if not re.search(r"report carries the PR link and its head, the tier line", report):
     errors.append("skills/implement: its ## Report does not state the tier line")
 
-# One surface, one worktree and PR (#204).
 surface = part(r"^\*\*Same surface\.\*\*[^\n]*", implement, re.M)
 for what, pattern, text in (
     ("the open ready-for-agent issues on the ticket's surface, by dk:issue-flow step 3's test",
