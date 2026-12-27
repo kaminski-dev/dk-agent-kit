@@ -1439,18 +1439,19 @@ def triage_ready_blockers():
         check(f"ready.py, search_qualifiers {qualifiers}: an open blocker on page two keeps #379 blocked",
               isinstance(got, tuple) and 379 not in got[0] and got[1].get(379) == [372], got)
 
-    # Blockers in another repo: acme/billing#5 is closed, acme/billing#6 open; this repo has no #5 or #6.
-    state["other_repos"] = {"acme/billing": {"5": "closed", "6": "open"}}
+    # Blockers in another repo: acme/billing#5 is closed, #6 and #7 open, #7 a native one; this repo has none of them.
+    state["other_repos"] = {"acme/billing": {"5": "closed", "6": "open", "7": "open"}}
     for n, ref in (("377", "acme/billing#5"), ("378", "acme/billing#6")):
         state["issues"][n] = {"title": f"Issue {n}", "body": f"Blocked by: {ref}\n", "state": "open",
                               "labels": ["ready-for-agent"], "comments": []}
+    state["issues"]["378"]["blocked_by"] = ["acme/billing#7"]
     state_file.write_text(json.dumps(state))
     r = run(ws, f"python3 -I '{READY_PY}'", cwd=ws / "app")
     ready_part, _, blocked_part = r.stdout.partition("## Blocked")
     check("ready.py: a closed cross-repo blocker leaves the issue ready", r.returncode == 0 and "- #377 " in ready_part,
           (r.returncode, r.stdout[-400:], r.stderr))
-    check("ready.py: an open cross-repo blocker is named as such",
-          "- #378 Issue 378: blocked by acme/billing#6" in blocked_part, (r.stdout[-400:], r.stderr))
+    check("ready.py: an open cross-repo blocker is named as such, a native one too",
+          "- #378 Issue 378: blocked by acme/billing#6, acme/billing#7" in blocked_part, (r.stdout[-400:], r.stderr))
 
 # --- #402 fixture: a Week Summary mailed twice, for dk:ordering-check -----------------------------
 
