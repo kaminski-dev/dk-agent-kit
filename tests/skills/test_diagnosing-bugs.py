@@ -39,7 +39,7 @@ names("skills/diagnosing-bugs: does not name", text, (
      r"[^\n]*in place of the regression test"),
     ("the same proof in Phase 6's checklist when there is no seam",
      r"- \[ \] Regression test passes[^\n]*no correct seam[^\n]*recorded in the report and the PR[^\n]*Phase 1 loop[^\n]*`dk:verify`'s control run"),
-    # CodeRabbit local review on #136 (#112): the user runs the HITL copy, so their pasted run is the one Phase 1 needs.
+    # The user runs the HITL copy, so their pasted run is the one Phase 1 needs.
     ("the user's pasted HITL run counting as Phase 1's run", r"HITL[^.]*the user's run counts"),
 ))
 # #211: an ordering cause that looping the trigger does not reproduce goes to dk:ordering-check,
@@ -79,7 +79,7 @@ def paste_into(script, pasted):
 
         try:
             for wait, keys in (("$ ", f"bash '{script}'\r"), ("[Enter when done]", "\r"), ("(y/n)", "y\r"),
-                               ("Paste the error", pasted + "\r.\r")):
+                               ("Paste the error", pasted + "\rEND-OF-PASTE\r")):
                 until(wait)
                 os.write(main, keys.encode())
             until("--- Captured")
@@ -93,11 +93,10 @@ def paste_into(script, pasted):
             os.close(main)
 
 
-# A pasted error of several lines, a blank one among them, was cut to its first, and the user's shell ran the rest (#337).
 if hitl.is_file():
     for ends, tail in (("without a newline at its end", ""), ("with one", "\r")):
-        captured, left = paste_into(hitl, "Error: boom\r\rtouch ran-middle\rtouch ran-last" + tail)
-        if "ERROR_MSG=Error: boom\n\ntouch ran-middle\ntouch ran-last\n" not in captured or left:
+        captured, left = paste_into(hitl, "Error: boom\r\r.\rtouch ran-middle\rtouch ran-last" + tail)
+        if "ERROR_MSG=Error: boom\n\n.\ntouch ran-middle\ntouch ran-last\n" not in captured or left:
             errors.append(f"skills/diagnosing-bugs: the HITL template does not capture a pasted error {ends} whole: "
                           f"it captured {captured!r}, and the shell ran the lines that made {left}")
 
