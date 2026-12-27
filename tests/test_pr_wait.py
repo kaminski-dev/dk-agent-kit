@@ -86,7 +86,7 @@ if name == "view":
 elif name == "checks":
     rows = fix["check_polls"][min(n, len(fix["check_polls"]) - 1)] if "check_polls" in fix else fix.get("checks", [])
     if not rows:
-        print("no checks reported on the 'feat/1-x' branch", file=sys.stderr)
+        print(f"no checks reported on the '{fix.get('branch', 'feat/1-x')}' branch", file=sys.stderr)
         sys.exit(1)
     print(json.dumps(rows))
     buckets = {r["bucket"] for r in rows}
@@ -422,6 +422,13 @@ CASES = {
     "a base workflow.md names as having no CI is green without the register wait": (dict(
         polls=[pr()], checkout="no-ci", args=["--until", "green"]),
         0, ["green on 1111111: no checks reported"], "deadline"),
+    "a branch named like a network error, without checks, is green": (dict(
+        polls=[pr(branch="fix/timeout-flag")], branch="fix/timeout-flag", checkout="no-ci", args=["--until", "green"]),
+        0, ["green on 1111111: no checks reported"], "stopped"),
+    "an unknown repo with `eof` in its name is a usage error, not a network one": (dict(
+        polls=[pr()], args=["--repo", "acme/typeof"],
+        errors={"view": [9, "GraphQL: Could not resolve to a Repository with the name 'acme/typeof'. (repository)"]}),
+        2, ["cannot read acme/typeof#1"], None),
     "an inherited GH_REPO: every gh call asks for origin's repo": (dict(
         polls=[pr(reviews=[review(12, "x")])], checks=GREEN, env={"GH_REPO": "kaminski-dev/dk-agent-kit"}, repo="acme/ledger"),
         0, ["reviews 12"], "deadline"),
