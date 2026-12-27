@@ -67,7 +67,7 @@ ISSUES = {
     "520": ticket("Spec with a ticket another repo's #501 blocks", labels=("spec",)),
     "521": ticket("Natively blocked by acme/infra#501", blocked_by=["acme/infra#501"]),
     "530": ticket("Spec whose ticket names this repo's #501 by owner/repo", labels=("spec",)),
-    "531": ticket("Blocked by this repo's #501, written out", body="Blocked by: ACME/ledger#501"),
+    "531": ticket("Blocked by a ticket of this repo, written out", body="Blocked by: ACME/ledger#501"),
 }
 ISSUES["500"]["sub_issues"] = [501, 502, 503, 504, 505, 506, 507, 508, "acme/infra#9", "acme/infra#8"]
 ISSUES["520"]["sub_issues"] = [501, 521]
