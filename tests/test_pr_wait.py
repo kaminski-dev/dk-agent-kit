@@ -785,6 +785,20 @@ def restart(root, name, before, after, code, want, unwanted):
     return check(name, proc, out, err, code, want, unwanted)
 
 
+def after_a_failed_first_run(root):
+    """A first run that ends in an error read no PR to the end, so the next run is the one that records the baseline."""
+    name = "a first run that ends in an error leaves old comments old for the next run"
+    fix = dict(polls=[pr(comments=[comment(HUMAN)])], checks=GREEN, args=["--until", "any-change", *QUIET],
+               errors={"checks": [1, "gh: Bad credentials (HTTP 401)"]})
+    case, env = case_env(root, name, fix)
+    out, _ = start(root, case, env, fix).communicate(timeout=30)
+    if "pr-wait stopped: gh: Bad credentials" not in out:
+        return f"FAIL {name}: the first run did not end in the error: {out!r}"
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=30)
+    return check(name, proc, out, err, 1, ["deadline passed"], "comment from")
+
+
 def reviewed_then_ready(root):
     """A watcher held by a comment line no reviewer read, then dk:comment-reviewer's record, then the next watcher:
     it reports ready on the same head."""
@@ -913,7 +927,7 @@ def main():
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
             jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
-                     pool.submit(ready_again_after_hold, root)]
+                     pool.submit(ready_again_after_hold, root), pool.submit(after_a_failed_first_run, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             jobs += [pool.submit(once, root, name, *spec) for name, spec in ONCE.items()]
             jobs += [pool.submit(once_usage, root, until) for until in ("merged", "any-change")]
