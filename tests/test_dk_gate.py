@@ -316,6 +316,36 @@ def case_a_subdirectory_gates_its_checkout(root):
     assert code == 0 and CACHED in out and runs(repo) == 1, (code, out)
 
 
+def case_a_checkout_whose_path_is_not_utf8_is_gated_and_cached(root):
+    repo = make_repo(root, os.fsdecode(b"caf\xe9"), "#!/bin/sh\ntest ! -e src/broken\n")
+    env = gate_env(root, os.path.join(root, "cache-latin1"), {"LC_ALL": "C.UTF-8"})  # where Python prints strictly
+
+    def gate():
+        out = subprocess.run([DK_GATE], cwd=repo, capture_output=True, env=env)
+        return out.returncode, os.fsdecode(out.stdout + out.stderr)
+    code, out = gate()
+    assert code == 0 and "passed; a push" in out and repo in out, (code, out)
+    code, out = gate()
+    assert code == 0 and CACHED in out, (code, out)
+    write(repo, "src/broken", "")
+    code, out = gate()
+    assert code == 1 and "failed (exit 1)" in out, (code, out)
+
+
+def case_a_pre_push_hook_in_a_subdirectory_of_a_linked_worktree_runs_the_gate(root):
+    # git starts a linked worktree's hook with GIT_DIR set, and git then takes the current directory as the root.
+    repo = make_repo(root, "hooked", FAIL)
+    remote, linked = os.path.join(root, "hooked.git"), os.path.join(root, "hooked-w")
+    subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+    write(repo, ".git/hooks/pre-push", f"#!/bin/sh\ncd src && exec {DK_GATE}\n", executable=True)
+    git(repo, "worktree", "add", "-q", linked, "-b", "feat/linked")
+    push = subprocess.run(["git", "push", remote, "feat/linked"], cwd=linked, capture_output=True, text=True,
+                          env=gate_env(linked, os.path.join(root, "cache-hooked")))
+    out = push.stdout + push.stderr
+    assert push.returncode != 0 and "TS2304" in out and f"in {linked} failed (exit 1)" in out, (push.returncode, out)
+    assert not git(remote, "branch"), "the push went out"
+
+
 def case_a_pass_drops_the_entries_of_worktrees_that_are_gone(root):
     cache = os.path.join(root, "cache-gone")
     gone, kept = make_repo(root, "gone"), make_repo(root, "kept")
@@ -360,7 +390,8 @@ def case_a_fresh_tier_drops_the_full_pass_before_it_runs(root):
     proc = start(repo, "--fresh", "--tier", "fast", cache=cache)
     try:
         wait_for(flag)
-        assert not os.path.exists(os.path.join(cache, entries[0])), "a push could still reuse the full pass"
+        with open(os.path.join(cache, entries[0])) as f:
+            assert json.load(f)["key"] is None, "a push could still reuse the full pass"
     finally:
         write(root, "fresh-tier.go", "")
         proc.communicate(timeout=20)
