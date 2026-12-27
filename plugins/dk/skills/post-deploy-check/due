@@ -20,11 +20,14 @@ and exits 0; 2 when origin names no github.com repo, or gh fails or prints no JS
 """
 import json
 import os
+import pathlib
 import re
+import runpy
 import subprocess
 import sys
 from datetime import datetime, timezone
 
+origin_repo = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / "issue-flow" / "repo-owner"))["origin_repo"]
 DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
                      r"Waiting on the maintainer)\b", re.M)
@@ -33,13 +36,6 @@ VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|
 def die(msg):
     print(f"due: {msg}", file=sys.stderr)
     sys.exit(2)
-
-
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
 
 
 def gh(*args):

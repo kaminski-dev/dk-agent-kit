@@ -30,9 +30,11 @@ import json
 import os
 import pathlib
 import re
+import runpy
 import subprocess
 import sys
 
+origin_repo = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / "issue-flow" / "repo-owner"))["origin_repo"]
 LIST = ["gh", "issue", "list", "--state", "open", "--label", "ready-for-agent", "--limit", "1000",
         "--json", "number,title,body,createdAt"]
 BLOCKER_LINE = re.compile(r"^\s*(?:\*\*)?Blocked by:?(.*)$", re.I | re.M)
@@ -96,13 +98,6 @@ def code_at(base, tree):
     else:
         git("worktree", "add", "-q", "--detach", str(path), sha)
     return lines + [f"worktree: {tree}"]
-
-
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
 
 
 def main():

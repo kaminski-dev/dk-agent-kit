@@ -33,8 +33,14 @@ def run(*args):
 
 
 def slug_of(url):
-    m = re.match(r"^(?:https://|ssh://)?(?:[^@/]+@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", url)
+    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
     return m.group(1) if m else None
+
+
+def origin_repo():
+    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it. The
+    plugin's other scripts load it from here by path, since `python3 -I` keeps a script's folder off sys.path."""
+    return slug_of(run("git", "config", "--get", "remote.origin.url")[1])
 
 
 def remote_slug(remote):

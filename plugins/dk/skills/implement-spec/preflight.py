@@ -22,46 +22,18 @@ Exit 0: every open ticket can finish. Exit 3: one cannot, or the spec has no
 open ticket; the last line, on stderr, says what blocks it. Exit 1: gh failed,
 or origin is no github.com repo.
 """
-import itertools
 import json
 import os
-import re
-import subprocess
+import pathlib
+import runpy
 import sys
 
-BLOCKER_LINE = re.compile(r"^\s*(?:\*\*)?Blocked by:?(.*)$", re.I | re.M)
-BLOCKER_SECTION = re.compile(r"^#{1,6}[ \t]+Blocked by\b(.*(?:\n(?!#{1,6}[ \t]).*)*)", re.I | re.M)
-# #12 is this repo's issue, owner/repo#12 another repo's; the lookbehind keeps the second from reading as #12.
-BLOCKER_REF = re.compile(r"(?<![\w/.-])((?:[\w.-]+/[\w.-]+)?)#(\d+)")
-
-
-def body_blockers(body):
-    """(owner/repo or "", number) of each issue the body names as a blocker. A section's blockers are in its first
-    paragraph and the lists right after it; later text, such as where the issue was found, names none."""
-    lines = BLOCKER_LINE.findall(body)
-    for section in BLOCKER_SECTION.findall(body):
-        first, *rest = re.split(r"\n\s*\n", section.strip())
-        for block in [first, *itertools.takewhile(re.compile(r"\s*(?:[-*+]|\d+[.)])\s").match, rest)]:
-            lines += [line for line in block.splitlines() if not re.match(r"\W*None\b", line, re.I)]
-    return [ref for line in lines for ref in BLOCKER_REF.findall(line)]
-
-
-def gh(*args):
-    r = subprocess.run(["gh", *args], capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"gh {' '.join(args)}: {r.stderr.strip() or r.returncode}")
-    return r.stdout
-
-
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
+ready = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / "triage" / "ready.py"))
+body_blockers, gh, origin_repo = ready["body_blockers"], ready["gh"], ready["origin_repo"]
 
 
 def pages(path):
-    return [item for page in json.loads(gh("api", "--paginate", "--slurp", path)) for item in page]
+    return [item for page in json.loads(gh("api", "--paginate", "--slurp", path).stdout) for item in page]
 
 
 def main():
@@ -89,7 +61,7 @@ def main():
     def is_open(other, n):
         if (other, n) not in states:
             where = ["--repo", other] if other else []
-            states[(other, n)] = gh("issue", "view", n, *where, "--json", "state", "--jq", ".state").strip().upper()
+            states[(other, n)] = gh("issue", "view", n, *where, "--json", "state", "--jq", ".state").stdout.strip().upper()
         return states[(other, n)] == "OPEN"
 
     open_tickets = {n: t for n, t in tickets.items() if t["state"].lower() == "open"}
