@@ -2,7 +2,7 @@
 """Extract a retro's evidence from Claude Code transcripts in a date window.
 
 SINCE and UNTIL are ISO dates, both inclusive, compared with each record's UTC
-timestamp. Reads PROJECTS_DIR/*/*.jsonl and */*/subagents/*.jsonl under it
+timestamp. Reads PROJECTS_DIR/*/*.jsonl and */*/subagents/**/agent-*.jsonl under it
 (default ~/.claude/projects) and writes one JSON line per event to OUT:
 
   {"ts", "session", "project", "kind", "text"}, plus "tool" ("Bash: <command>")
@@ -221,7 +221,7 @@ def main():
 
     projects = args.projects_dir
     files = sorted(glob.glob(os.path.join(projects, "*", "*.jsonl"))
-                   + glob.glob(os.path.join(projects, "*", "*", "subagents", "*.jsonl")))
+                   + glob.glob(os.path.join(projects, "*", "*", "subagents", "**", "agent-*.jsonl"), recursive=True))
     by_kind, with_events = collections.Counter(), 0
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as out:
