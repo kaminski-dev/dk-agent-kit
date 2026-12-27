@@ -112,5 +112,19 @@
     "body": "<!-- dk-agent -->\nDue: 2020-02-30T10:00Z"
    }
   ]
+ },
+ {
+  "number": 20,
+  "title": "Moved in a comment with Windows line endings",
+  "comments": [
+   {
+    "createdAt": "2020-01-01T00:00:00Z",
+    "body": "<!-- dk-agent -->\nDue: 2099-01-01T00:00Z"
+   },
+   {
+    "createdAt": "2020-01-02T00:00:00Z",
+    "body": "<!-- dk-agent -->\r\nDue: 2020-01-03T00:00Z\r\n\r\nThe next finalize happened."
+   }
+  ]
  }
 ]
