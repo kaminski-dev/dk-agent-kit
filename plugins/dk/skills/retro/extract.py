@@ -51,6 +51,8 @@ WAKE = re.compile(
     r"Delegated task \S+ reached a terminal state(?: \(\S+\))?\. Use task_status|"
     r"Delegated task \S+ is blocked on a question and cannot continue until it is answered\.")
 FROM_T3_AGENT = re.compile(r"\[T3 Code: the agent in T3 thread [^\n]* sent this message, not the user\.\]")
+# A skill or custom command opens with this tag; a built-in one such as /model opens with <command-name>.
+SKILL_COMMAND = re.compile(r"\s*<command-message>")
 GUARD = re.compile(r"^(\S+ hook error: )?dk-guard:")
 REJECTED = re.compile(r"doesn't want to proceed|User rejected|rejected this")
 DENIED = re.compile(r"Permission (for|to) .* denied|requires approval|classifier gave no verdict|"
@@ -195,7 +197,7 @@ def events(path, since, until):
             text = text_of(content)
             if sidechain or record.get("isMeta"):
                 continue
-            if record.get("isCompactSummary") or FROM_T3_AGENT.match(text):
+            if record.get("isCompactSummary") or FROM_T3_AGENT.match(text) or SKILL_COMMAND.match(text):
                 seen_prompt = True  # the session's first prompt was this message, or is in the conversation it sums up
                 continue
             if text.startswith("[Request interrupted"):
