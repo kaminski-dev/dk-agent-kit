@@ -153,6 +153,22 @@ check("a colon after the keyword: the line is kept",
       (r.returncode, r.stdout, r.stderr))
 ws.remove()
 
+# GitHub reads the keyword and number whatever follows them. A list of issues is left for a person to split.
+ws = Workspace()
+ws.git("branch", "pre-main")
+ws.git("checkout", "-q", "pre-main")
+bodies = {26: "Closes #14.", 27: "Closes #15 (parent #90).", 28: "Refs #16.\r\n", 29: "Closes #17, closes #18"}
+ws_prs = [pr(n, "pre-main", f"fix/{n}", "MERGED", body, ws.commit(f"c{n}")) for n, body in bodies.items()]
+ws.push()
+ws.state(ws_prs)
+r, _ = ws.run()
+check("text after the number: the line is kept, and its parent is not closed",
+      r.returncode == 0 and "## Lines\nCloses #14\nCloses #15\nRefs #16\n\n" in r.stdout,
+      (r.returncode, r.stdout, r.stderr))
+check("two issues on one line: the PR is named, not half collected",
+      r.stdout.endswith("## Without a line\n- #29 PR 29\n"), r.stdout)
+ws.remove()
+
 ws = Workspace()
 ws.git("branch", "pre-main")
 ws.git("checkout", "-q", "pre-main")
