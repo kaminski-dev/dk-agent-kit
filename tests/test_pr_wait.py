@@ -317,6 +317,10 @@ CASES = {
     "a 5xx then success": (dict(polls=[pr()], required=["test"], checks=GREEN, fail={"graphql": 1},
                                 args=["--until", "green", "--minutes", "0.5"], err="HTTP 502"),
                            0, ["green on 1111111"], "stopped"),
+    "until merged: a failed DNS lookup is retried, and the watch goes on": (dict(
+        polls=[READY] * 3 + [pr(state="MERGED")], checks=GREEN, args=["--until", "merged"], err="retry in 2s",
+        errors={"graphql": [1, "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com"]}),
+        0, ["ready on 1111111", "#1 merged:"], "stopped"),
     "a 5xx reading the required checks is retried, not read as none required": (dict(
         polls=[pr()], required=["test"], fail={"rules": 1}, args=["--until", "green", *QUIET],
         checks=GREEN + [{"name": "lint", "bucket": "fail", "link": "https://ci/lint", "description": ""}]),
