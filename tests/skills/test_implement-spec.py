@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks on the dk:implement-spec skill: its prose, and its preflight against the eval `gh` stand-in (no call
-reaches GitHub). The checks across skills are in tests/test_skills.py."""
+reaches GitHub), with dk:triage's ready.py beside it on how a body names a blocker. The checks across skills are in tests/test_skills.py."""
 import importlib.util
 import json
 import os
@@ -48,6 +48,7 @@ for m in re.finditer(r"(\w+ \w+) the Skill tool with `dk:code-review`", spec_ste
 
 # The preflight reads the spec's sub-issues and their blockers before any worktree exists.
 PREFLIGHT = lib.DK / "skills" / "implement-spec" / "preflight.py"
+READY = lib.DK / "skills" / "triage" / "ready.py"
 GH = lib.DK / "evals" / "_fixture" / "bin" / "gh"
 
 
@@ -79,6 +80,25 @@ ISSUES["510"]["sub_issues"] = [501, 502, 506, 507]
 ISSUES["520"]["sub_issues"] = [501, 521]
 ISSUES["530"]["sub_issues"] = [501, 531]
 
+# A ticket's body, and the open blocker both scripts must read in it (None: they must read none). #600 and
+# acme/infra#7 are open, #599 is closed.
+BODIES = {
+    "541": ("a line", "Blocked by: #600\n", "#600"),
+    "542": ("a bold line", "**Blocked by:** #600, the export\n\nText.\n", "#600"),
+    "543": ("a section's list", "## What to build\n\nText.\n\n## Blocked by\n\n- #600\n", "#600"),
+    "544": ("a section's list with Windows line endings", "## Blocked by\r\n\r\n- #600\r\n", "#600"),
+    "545": ("a later item of a list with blank lines", "## Blocked by\n\n- #599\n\n- PR #600, same code\n", "#600"),
+    "546": ("a section's sentence", "## Blocked by\n\n#600: until then there is nothing to show.\n", "#600"),
+    "547": ("another repo's issue in a section", "## Blocked by\n\n- acme/infra#7\n", "acme/infra#7"),
+    "548": ("a section that says none", "## Blocked by\n\n- None, can start now. Related: #600\n", None),
+    "549": ("the text after a section's list", "## Blocked by\n\n- #599\n\nFound while reviewing #600.\n\n- #600\n", None),
+    "550": ("the section after it", "## Blocked by\n\n- #599\n\n## Related\n\n- #600\n", None),
+}
+BODY_ISSUES = {"540": ticket("Spec whose tickets name blockers in their bodies", labels=("spec",)),
+               "599": ISSUES["599"], "600": ISSUES["600"],
+               **{n: ticket(f"Names {what}", body=body) for n, (what, body, _) in BODIES.items()}}
+BODY_ISSUES["540"]["sub_issues"] = [int(n) for n in BODIES]
+
 ws = pathlib.Path(tempfile.mkdtemp(prefix="dk-preflight-"))
 try:
     (ws / ".bin").mkdir()
@@ -88,9 +108,14 @@ try:
         {"repo": "acme/ledger", "labels": [], "issues": ISSUES, "prs": [],
          "other_repos": {"acme/infra": {"7": "open", "8": "closed", "9": "open", "501": "open"}}}))
     (ws / "repo").mkdir()
+    # ready.py fetches origin, so its github.com URL is rewritten to a bare repo here.
+    (ws / "gitconfig").write_text(f'[url "{ws}/origin.git"]\n\tinsteadOf = https://github.com/acme/ledger.git\n'
+                                  "[user]\n\tname = t\n\temail = t@example.com\n")
     env = {"PATH": os.pathsep.join([str(ws / ".bin"), os.environ["PATH"]]), "HOME": str(ws),
-           "GIT_CONFIG_GLOBAL": "/dev/null", "GH_REPO": "kaminski-dev/dk-agent-kit"}
-    for args in (["init", "-q", "-b", "main"], ["remote", "add", "origin", "https://github.com/acme/ledger.git"]):
+           "GIT_CONFIG_GLOBAL": str(ws / "gitconfig"), "GH_REPO": "kaminski-dev/dk-agent-kit"}
+    for args in (["init", "-q", "--bare", str(ws / "origin.git")], ["init", "-q", "-b", "main"],
+                 ["remote", "add", "origin", "https://github.com/acme/ledger.git"],
+                 ["commit", "-q", "--allow-empty", "-m", "start"], ["push", "-q", "origin", "main"]):
         subprocess.run(["git", *args], cwd=ws / "repo", env=env, check=True, capture_output=True)
 
     def preflight(spec):
@@ -142,6 +167,31 @@ try:
     if code != 0 or not re.search(r"#501", got.get("Waits inside the spec", {}).get(531, "")):
         lib.errors.append(f"implement-spec preflight: #531's `Blocked by: ACME/ledger#501` is this repo's #501, "
                           f"inside the spec; got {code}: {got} {err}")
+
+    def body_blockers():
+        """{ticket: its blocked line, or "" when listed as free}, as preflight.py and as ready.py print it."""
+        _, by_section, _ = preflight("540")
+        listed = {n: note for rows in by_section.values() for n, note in rows.items()}
+        r = subprocess.run([sys.executable, "-I", str(READY)], cwd=ws / "repo", env=env, capture_output=True, text=True)
+        rows = {int(m[1]): m[2] for m in re.finditer(r"^- #(\d+) (.*)$", r.stdout, re.M)}
+        return {name: {n: "".join(re.findall(r"blocked by .*", got.get(int(n), "blocked by nothing: not listed")))
+                       for n in BODIES}
+                for name, got in (("preflight.py", listed), ("ready.py", rows))}
+
+    state_file = ws / ".tracker" / "state.json"
+    state = json.loads(state_file.read_text())
+    state["issues"] = BODY_ISSUES
+    state_file.write_text(json.dumps(state))
+    for script, got in body_blockers().items():
+        for n, (what, _, blocker) in BODIES.items():
+            named = re.findall(r"[\w/.-]*#\d+", got[n])
+            if named != ([blocker] if blocker else []) or "not listed" in got[n]:
+                errors.append(f"{script}: {what} must give {blocker or 'no blocker'}, got {got[n] or 'no blocker'!r}")
+    state["issues"]["600"]["state"] = state["other_repos"]["acme/infra"]["7"] = "closed"
+    state_file.write_text(json.dumps(state))
+    for script, got in body_blockers().items():
+        if any(got.values()):
+            errors.append(f"{script}: with every blocker closed, each ticket must be free, got {got}")
     log = ws / ".tracker" / "repos.log"
     asked = {line.split("\t", 1)[0] for line in log.read_text().splitlines()} if log.exists() else set()
     if not asked or not asked <= {"acme/ledger", "acme/infra"}:

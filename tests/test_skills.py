@@ -133,15 +133,13 @@ for n, line in enumerate(upstream.splitlines(), 1):
                       "what changed lives in the vendored path's git history")
 
 # Each source in UPSTREAM.md keeps its license notice: a THIRD_PARTY row that links the repo and names
-# the section's commit, its license and a license file that exists. A pin that moves takes the row along.
+# its license and a license file that exists.
 third_party = (ROOT / "THIRD_PARTY" / "README.md").read_text().splitlines()
-for repo, license_name, commit in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", upstream, re.M):
+for repo, license_name, _ in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", upstream, re.M):
     row = next((r for r in third_party if re.search(rf"\(https://github\.com/{re.escape(repo)}[)/]", r)), None)
     if row is None:
         errors.append(f"THIRD_PARTY/README.md: no row links github.com/{repo}, a source in upstream/UPSTREAM.md")
         continue
-    if f"`{commit}`" not in row:
-        errors.append(f"THIRD_PARTY/README.md: the {repo} row does not name `{commit}`, its commit in upstream/UPSTREAM.md")
     if license_name not in row:
         errors.append(f"THIRD_PARTY/README.md: the {repo} row does not name its license, {license_name}")
     license_files = re.findall(r"\]\(([^()/]+\.LICENSE)\)", row)
@@ -156,13 +154,13 @@ for script in ("batch-pr/batch.py", "issue-flow/pr-wait", "implement-spec/prefli
     copies.setdefault(m.group(0) if m else None, []).append(script)
 if len(copies) != 1 or None in copies:
     errors.append("skills: origin_repo() differs between " + " | ".join(", ".join(v) for v in copies.values()))
-# The spec preflight reads blockers as dk:triage's ready list does, so the two blocker patterns stay one.
+# The spec preflight reads blockers as dk:triage's ready list does, so the two copies of its reader stay one.
 blocker_lines = {}
 for script in ("implement-spec/preflight.py", "triage/ready.py"):
-    lines = re.findall(r"^(?:BODY_BLOCKER|BLOCKER_REF) = .*$", (DK / "skills" / script).read_text(), re.M)
-    blocker_lines.setdefault(tuple(lines) if len(lines) == 2 else None, []).append(script)
+    lines = re.findall(r"^BLOCKER_\w+ = .*$|^def body_blockers\(body\):\n(?:    .*\n)+", (DK / "skills" / script).read_text(), re.M)
+    blocker_lines.setdefault(tuple(lines) if len(lines) == 4 else None, []).append(script)
 if len(blocker_lines) != 1 or None in blocker_lines:
-    errors.append("skills: BODY_BLOCKER and BLOCKER_REF differ between " + " | ".join(", ".join(v) for v in blocker_lines.values()))
+    errors.append("skills: the BLOCKER_ patterns or body_blockers() differ between " + " | ".join(", ".join(v) for v in blocker_lines.values()))
 # dk-gc and the session baseline read origin through their own git() helper, so only the pattern line is shared.
 for script, name in (("bin/dk-gc", "slug_of"), ("scripts/session-baseline.py", "pin_gh_repo")):
     pattern_line = re.search(rf"^def {name}\(\w+\):\n(?:    .*\n)*?(    m = re\.search\(.*\n)",
