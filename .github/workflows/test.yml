@@ -14,11 +14,6 @@ jobs:
           fetch-depth: 0  # tests/test_repo_rules.py reads the changes since origin/main
       - name: claude CLI for plugin validate
         run: npm install -g @anthropic-ai/claude-code@2.1.283
-      - name: manifests parse
-        run: |
-          for f in .claude-plugin/marketplace.json plugins/*/.claude-plugin/plugin.json plugins/*/hooks/hooks.json settings/*.json; do
-            jq empty "$f" || exit 1
-          done
       - name: every check, each with its seconds
         env:
           DK_CHECK_JOBS: 4
