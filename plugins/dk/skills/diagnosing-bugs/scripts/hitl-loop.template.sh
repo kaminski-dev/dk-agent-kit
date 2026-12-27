@@ -11,7 +11,7 @@
 #   step "<instruction>"           → show instruction, wait for Enter
 #   capture VAR "<question>"       → show question, read a one-line answer into VAR
 #   capture_paste VAR "<question>" → show question, read pasted text into VAR,
-#                                    up to a line holding only a dot
+#                                    up to a line END-OF-PASTE
 #
 # At the end, captured values are printed as KEY=VALUE; the user pastes those
 # lines back to the agent.
@@ -44,8 +44,8 @@ capture() {
 capture_paste() {
   local var="$1" question="$2" line answer=""
   printf '\n>>> %s\n' "$question"
-  printf '    [Paste, press Enter, then type . on its own line and press Enter]\n'
-  while IFS= read -r line && [ "$line" != . ]; do
+  printf '    [Paste, press Enter, then type END-OF-PASTE on its own line and press Enter]\n'
+  while IFS= read -r line && [ "$line" != END-OF-PASTE ]; do
     answer+="${answer:+$'\n'}$line"
   done
   printf -v "$var" '%s' "$answer"
