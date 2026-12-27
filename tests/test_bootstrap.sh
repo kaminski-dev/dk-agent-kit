@@ -173,6 +173,13 @@ HOME="$tmp/home3" CLAUDE_SETTINGS="$s3" "$root/bootstrap.sh" >/dev/null
 HOME="$tmp/home3" CLAUDE_SETTINGS="$s3" "$root/bootstrap.sh" --apply >/dev/null
 jq -e '.permissions.deny | index("Bash(docker container prune *)")' "$s3" >/dev/null || fail "--apply did not create the settings"
 [[ "$(head -1 "$tmp/home3/.zshenv")" == '# >>> dk-agent-kit zsh options >>>' ]] || fail "new .zshenv does not start with the block: $(head -3 "$tmp/home3/.zshenv")"
+# CLAUDE_CONFIG_DIR moves the settings file, into a folder that does not exist yet too
+mkdir -p "$tmp/home5"
+(unset CLAUDE_SETTINGS; HOME="$tmp/home5" CLAUDE_CONFIG_DIR="$tmp/cfg5" "$root/bootstrap.sh" --apply >/dev/null) ||
+  fail "--apply failed with CLAUDE_CONFIG_DIR set"
+jq -e '.permissions.deny | index("Bash(docker container prune *)")' "$tmp/cfg5/settings.json" >/dev/null ||
+  fail "the deny rules are not in CLAUDE_CONFIG_DIR's settings file"
+[[ ! -e "$tmp/home5/.claude/settings.json" ]] || fail "--apply wrote ~/.claude/settings.json although CLAUDE_CONFIG_DIR is set"
 # a user skill named like a dk skill shadows it (/retro resolves to the user copy):
 # a directory or a link fails the run, names each path, and nothing is written
 mkdir -p "$tmp/home4/.claude/skills/retro" "$tmp/agents/tdd"

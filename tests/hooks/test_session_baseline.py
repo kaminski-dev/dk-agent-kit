@@ -666,7 +666,7 @@ def case_setup_line_agrees_with_bootstrap(root):
 
 
 def case_setup_line_reads_the_paths_bootstrap_writes(root):
-    """CLAUDE_SETTINGS and DK_PRIVATE_SETTINGS move the files for bootstrap.sh, CLAUDE_CONFIG_DIR does not."""
+    """CLAUDE_SETTINGS, CLAUDE_CONFIG_DIR and DK_PRIVATE_SETTINGS move the files bootstrap.sh writes."""
     repo = make_repo(root, "moved")
     stubs = make_stubs(root, "moved")
     behind, current = make_home(root, "moved-behind", without("attribution")), make_home(root, "moved-current")
@@ -674,6 +674,8 @@ def case_setup_line_reads_the_paths_bootstrap_writes(root):
     _, out, _ = run(repo, stubs, env={"HOME": behind, **moved})
     assert out.startswith("moved · main") and setup_line(out) is None, out
     _, out, _ = run(repo, stubs, env={"HOME": behind, "CLAUDE_CONFIG_DIR": os.path.join(current, ".claude")})
+    assert out.startswith("moved · main") and setup_line(out) is None, out
+    _, out, _ = run(repo, stubs, env={"HOME": current, "CLAUDE_CONFIG_DIR": os.path.join(behind, ".claude")})
     assert (setup_line(out) or "").endswith(": attribution"), out
     private = os.path.join(root, "moved-private.json")
     with open(private, "w") as f:
