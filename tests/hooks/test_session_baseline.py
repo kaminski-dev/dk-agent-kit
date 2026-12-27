@@ -35,6 +35,7 @@ with open(FRAGMENT_FILE) as f:
 STUB = """#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/{name}.calls"
+echo "${{GH_REPO-unset}}" >> "$dir/{name}.repos"
 for key in "$1-$2" "$1"; do
   [ -f "$dir/{name}.$key.sleep" ] && touch "$dir/{name}.$key.sleeping" && sleep "$(cat "$dir/{name}.$key.sleep")"
   if [ -f "$dir/{name}.$key.out" ]; then cat "$dir/{name}.$key.out"; exit 0; fi
@@ -262,6 +263,20 @@ def case_a_forks_pr_from_a_branch_of_the_same_name_is_not_shown(root):
     assert "isCrossRepository" in asked and "--limit 100" in asked.split("pr list")[1].splitlines()[0], asked
     _, out, _ = run(repo, make_stubs(root, "forked-only", {"gh pr-list": json.dumps([fork])}))
     assert "PR: none open for this branch" in out and "#31" not in out, out
+
+
+def case_gh_is_asked_about_origin_whatever_gh_repo_says(root):
+    """An origin gh has to resolve itself, such as an ssh alias, gets no GH_REPO at all."""
+    for name, origin, asked in (("pinned", "git@github.com:acme/app.git", "acme/app"),
+                                ("aliased", "git@gh-work:acme/app.git", "unset")):
+        repo = make_repo(root, name, "feat/7-pinned")
+        subprocess.run(["git", "-C", repo, "remote", "add", "origin", origin], check=True)
+        stubs = make_stubs(root, name, {"gh pr-list": "[]"})
+        code, _, err = run(repo, stubs, env={"GH_REPO": "other/repo"})
+        with open(os.path.join(stubs, "gh.repos")) as f:
+            repos = f.read().split()
+        # The branch's PR, its issue and the overdue checks.
+        assert (code, err, repos) == (0, "", [asked] * 3), (name, code, err, repos)
 
 
 def case_no_pr_and_no_database_say_so(root):
