@@ -157,9 +157,11 @@ def gh_json(top, *args):
 
 
 def pull_request(top, branch):
-    prs = gh_json(top, "pr", "list", "--head", branch, "--state", "open", "--json", "number,title,url", "--limit", "1")
+    prs = gh_json(top, "pr", "list", "--head", branch, "--state", "open",
+                  "--json", "number,title,url,isCrossRepository", "--limit", "100")
     if not isinstance(prs, list):
         return []
+    prs = [pr for pr in prs if not pr.get("isCrossRepository")]  # --head also matches a fork's branch of that name
     if not prs:
         return ["PR: none open for this branch"]
     pr = prs[0]
