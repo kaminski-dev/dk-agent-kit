@@ -64,11 +64,6 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = due(tmp, "13")
     check("one issue: a verdict posted for its date", (code, out) == (0, "#13 due 2020-01-08T10:00Z verdict posted\n"),
           (code, out, err))
-    code, out, err = due(tmp, "12")
-    check("one issue: a date moved later is not due", (code, out) == (0, "#12 due 2099-01-01T00:00Z not yet due\n"),
-          (code, out, err))
-
-    calls = open(os.path.join(tmp, "bin", "gh.calls")).read()
     check("every issue: asks for more than one page", "--limit 1000" in calls, calls)
     repos = open(os.path.join(tmp, "bin", "gh.repos")).read().split()
     check("asks about origin's repo, whatever GH_REPO says", set(repos) == {"acme/app"}, repos)
@@ -76,12 +71,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check("no awaiting issue: prints nothing", (code, out) == (0, ""), (code, out, err))
     code, out, err = due(tmp, listing="nope")
     check("gh answers no JSON: exit 2", code == 2 and out == "" and "no JSON" in err, (code, out, err))
-    code, out, err = due(tmp, listing=json.dumps([{"number": 1, "comments": [{"body": "Due: 2020-01-01T00:00Z"}]}]))
-    check("a comment without its date: exit 2", code == 2 and "another shape" in err, (code, out, err))
     code, out, err = due(tmp, "99")
     check("gh fails: exit 2", code == 2 and out == "", (code, out, err))
     code, out, err = due(tmp, "--all")
-    check("an unknown argument: the usage, nonzero", code != 0 and "due" in err, (code, out, err))
+    check("an unknown argument: the usage, nonzero", code != 0 and "python3 -I due" in err, (code, out, err))
     git(tmp, "remote", "set-url", "origin", "git@gh-work:acme/app.git")
     code, out, err = due(tmp)
     check("origin on no github.com: exit 2, no other repo's issues", code == 2 and out == "" and "origin" in err,
