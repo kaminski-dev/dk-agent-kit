@@ -67,8 +67,9 @@ def in_the_way(tree, old, new):
                 present.add(path)
     if not present:
         return ""
-    checked = git("check-ignore", "-z", "--", *sorted(present), cwd=tree, ok=(0, 1)).stdout
-    ignored = [p for p in checked.split("\0") if p]
+    listed = git("--literal-pathspecs", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+                 *sorted(present), cwd=tree).stdout
+    ignored = [p for p in listed.split("\0") if p]
     return f"it would overwrite ignored {', '.join(ignored)}" if ignored else ""
 
 
