@@ -198,9 +198,8 @@ if ((alias_changed)); then
   echo "bootstrap: wrote $(grep -vc '^#' "$aliases_file" || true) zsh alias names to $aliases_file"
 fi
 
-if ! claude plugin marketplace list 2>/dev/null | grep -q 'dk-agent-kit'; then
-  claude plugin marketplace add "$repo"
-fi
+# repoints a marketplace added from another checkout; for this one it changes nothing
+claude plugin marketplace add "$repo"
 for p in "${plugins[@]}"; do
   claude plugin install "$p@dk-agent-kit"
 done

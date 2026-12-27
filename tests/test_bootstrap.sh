@@ -48,11 +48,7 @@ case "\$1 \$2" in
       "To remove this server, run: claude mcp remove \(.name) -s user"' "\$state" ;;
   "mcp remove") rm -f "\$state" ;;
   "mcp add-json") jq --arg n "\$5" '. + {name: \$n}' <<<"\$6" > "\$state" ;;
-  "plugin marketplace")
-    case "\$3" in
-      list) [[ ! -f "$tmp/marketplace" ]] || echo "  ❯ dk-agent-kit (\$(cat "$tmp/marketplace"))" ;;
-      add) printf '%s' "\$4" > "$tmp/marketplace" ;;
-    esac ;;
+  "plugin marketplace") [[ "\$3" != add ]] || printf '%s' "\$4" > "$tmp/marketplace" ;;
 esac
 EOF
 chmod +x "$tmp/bin/claude"
