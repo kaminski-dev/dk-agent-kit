@@ -16,11 +16,9 @@ review = skills["code-review"].read_text()
 def unsafe_agents(fields):
     """The problems with the tools of the agents code-review spawns; fields maps each agent to its frontmatter."""
     problems = []
-    for ref in sorted(set(re.findall(r'subagent_type: "dk:([a-z][a-z-]*)"', review))):
-        if ref not in fields:
-            continue  # the reference check above reports it
+    for ref in sorted(fields.keys() & set(re.findall(r"`dk:([a-z][a-z-]*)`", review))):
         tools = fields[ref].get("tools")
-        if tools is None:
+        if not tools:
             problems.append(f"agents/{ref}: code-review spawns it, so it needs a tools list (absent inherits Edit and Write)")
         elif WRITE_TOOLS & {t.strip() for t in tools.split(",")}:
             problems.append(f"agents/{ref}: code-review spawns it, so its tools must exclude {sorted(WRITE_TOOLS)}")
@@ -404,9 +402,6 @@ for what, pattern in (
 ):
     if proof_reviewer and not re.search(pattern, proof_reviewer):
         errors.append(f"agents/proof-reviewer: does not name {what}")
-if proof_reviewer and (tools := frontmatter(agents["proof-reviewer"]).get("tools")) is not None \
-        and WRITE_TOOLS & {x.strip() for x in tools.split(",")}:
-    errors.append(f"agents/proof-reviewer: its tools must exclude {sorted(WRITE_TOOLS)}")
 for what, pattern in (
     ("the Proof axis in the standard and risky tiers, one dk:proof-reviewer call when the change has evidence",
      r"^- \*\*Proof\*\*, in the standard and risky tiers: one `dk:proof-reviewer` call, only when the change has evidence"),

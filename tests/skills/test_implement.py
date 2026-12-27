@@ -13,7 +13,7 @@ implement = skills["implement"].read_text()
 
 
 def answers_in_ledger(text):
-    return "fix what it finds" not in text and re.search(r"\*\*Answer findings\*\*.*ledger", text)
+    return "fix what it finds" not in text and re.search(r"by its \*\*Answer findings\*\* step[^\n]*ledger", text)
 
 
 if not answers_in_ledger(implement):
