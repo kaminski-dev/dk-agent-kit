@@ -300,26 +300,23 @@ def run(cmd, cwd, home, background=False, max_seconds=None, agent_type=None):
 def shared_deadline(guard, cwd, home, root):
     """Several PR opens in one call share COMMENT_CHECK_SECONDS: with a check that never answers, the call passes once
     that time is spent, where a budget per open would take one share each and outrun the hook's 30 s. Run in-process
-    with the budget at 1 s and a stand-in check that sleeps. Returns the lines to print and how many failed."""
+    with the budget at 1 s and a stand-in check that sleeps. Prints the result and returns whether it passed."""
     slow = os.path.join(root, "slow-check.py")
     with open(slow, "w") as f:
         f.write("import time\ntime.sleep(30)\n")
     saved = guard.COMMENT_REVIEW, guard.COMMENT_CHECK_SECONDS
     guard.COMMENT_REVIEW, guard.COMMENT_CHECK_SECONDS = slow, 1
-    lines, failed = [], 0
     try:
         opens = " && ".join(f"gh pr create --base pre-main --title t{k} --body x" for k in range(3))
-        for cmd in (opens, opens + "; echo 'unterminated"):
-            start = time.monotonic()
-            got, reason = decide(guard, cmd, cwd, home)
-            took = time.monotonic() - start
-            ok = got == "allow" and took < 2
-            failed += not ok
-            lines.append(f"{'ok  ' if ok else 'FAIL'} allow got {got:5} in {took:.1f} s (under 2 s) | three PR opens "
-                         f"with a check that never answers{' [raw]' if 'unterminated' in cmd else ''}")
+        start = time.monotonic()
+        got, _ = decide(guard, opens, cwd, home)
+        took = time.monotonic() - start
     finally:
         guard.COMMENT_REVIEW, guard.COMMENT_CHECK_SECONDS = saved
-    return lines, failed
+    ok = got == "allow" and took < 2
+    print(f"{'ok  ' if ok else 'FAIL'} allow got {got:5} in {took:.1f} s (under 2 s) | three PR opens with a check that "
+          "never answers")
+    return ok
 
 
 def main():
@@ -359,10 +356,8 @@ def main():
             print(f"{mark} {case['expect']:5} got {got:5} | {case['cmd'].splitlines()[0][:90]}{tags}")
             if not ok and reason:
                 print(f"       reason: {reason}")
-        lines, slow_failed = shared_deadline(guard, repos["remarks"], homes[True], root)
-        print("\n".join(lines))
-        failed += slow_failed
-    print(f"\n{len(cases) + 2 - failed}/{len(cases) + 2} passed ({len(process)} as hook processes) "
+        failed += not shared_deadline(guard, repos["remarks"], homes[True], root)
+    print(f"\n{len(cases) + 1 - failed}/{len(cases) + 1} passed ({len(process)} as hook processes) "
           f"in {time.monotonic() - start:.1f} s")
     if missing:
         print("FAIL the process cases lack: " + ", ".join(missing) + " (mark one with \"process\": true)")

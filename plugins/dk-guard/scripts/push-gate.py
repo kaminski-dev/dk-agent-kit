@@ -51,10 +51,7 @@ def load(name, filename):
 def git_commands(cmd, cwd, guard):
     """(words from `git` on, the directory it runs in, the branches a checkout may be on when it runs) for each git
     invocation in the command, as the guard reads them."""
-    segs = guard.split(cmd)
-    if segs is None:  # the guard's raw-string fallback, so an unsplittable command is still gated
-        return list(guard.raw_git(guard.strip_heredocs(cmd), cwd))
-    return list(guard.git_calls(segs, cwd))
+    return list(guard.git_calls(guard.split(cmd) or [], cwd))  # the guard denies a command it cannot split
 
 
 def gated(rest, path, guard, branches_at):
