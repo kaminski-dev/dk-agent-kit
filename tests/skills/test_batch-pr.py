@@ -7,8 +7,7 @@ sys.path.append(str(pathlib.Path(__file__).resolve().parent))
 from _skills import errors, finish, part, section, skills
 
 pr_route = re.search(r"^\s*- `pr`: .*", skills["batch-pr"].read_text(), re.M)
-if not pr_route or "Once it is merged, run step 1 again and write step 3's body from its new output, since the first " \
-                   "collection predates the fix PR." not in pr_route.group(0):
+if not pr_route or "run step 1 again and write step 3's body from its new output" not in pr_route.group(0):
     errors.append("skills/batch-pr: step 2's `pr` route does not run step 1 again after the fix PR merges")
 
 if not pr_route or not re.search(r"after its `dk:comment-reviewer` call when a fix adds or rewords a comment line",

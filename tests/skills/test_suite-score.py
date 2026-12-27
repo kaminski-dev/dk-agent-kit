@@ -7,9 +7,6 @@ import sys
 sys.path.append(str(pathlib.Path(__file__).resolve().parent))
 from _skills import errors, finish, frontmatter, names, skills
 
-if "suite-score" not in skills:
-    errors.append("skills/suite-score: no SKILL.md")
-    finish("dk:suite-score")
 text = skills["suite-score"].read_text()
 # Its description would cost every session context for a run a person starts a few times a year (#252).
 if frontmatter(skills["suite-score"]).get("disable-model-invocation") != "true":

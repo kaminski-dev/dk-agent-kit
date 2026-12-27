@@ -24,7 +24,6 @@ names("skills/pr: its **Diagram rules** under Summary do not name", diagram_rule
 for name in ("to-spec", "research-codebase"):
     if not re.search(r"\*\*Diagram rules\*\*[^\n]*`dk:pr`", skills[name].read_text()):
         errors.append(f"skills/{name}: does not point its diagrams at the **Diagram rules** in `dk:pr`")
-# The PR opens with the problem, and its title says why the change matters (tstack file-pr).
 if not re.search(r"^## Summary\n\n<[^>\n]*problem[^>\n]*>\n\n<diagram", pr_skill, re.M):
     errors.append("skills/pr: the template's Summary does not open with the problem sentence, before the visual")
 if not re.search(r"one plain sentence on the problem.*before any visual", section(pr_skill, "Summary", 3), re.S):
@@ -32,12 +31,10 @@ if not re.search(r"one plain sentence on the problem.*before any visual", sectio
 if not re.search(r"^### Title\n\n[^\n]*why the change matters", pr_skill, re.M):
     errors.append("skills/pr: no ### Title section saying the title tells why the change matters")
 
-# #177: a PR on a repo the maintainer does not own goes to them as a draft first.
 if not re.search(r"`dk:issue-flow`'s \*\*Ownership\.\*\*[^.]*draft", pr_skill):
     errors.append("skills/pr: must say that, where `dk:issue-flow`'s **Ownership.** finds the repo not the "
                   "maintainer's own, the body goes to the maintainer as a draft")
 
-# #270: the title and body are unslopped before they are shown or posted.
 if not re.search(r"Skill tool with `dk:unslop` on title and body before", pr_skill):
     errors.append("skills/pr: must call `dk:unslop` on the title and body before they are shown or posted")
 
