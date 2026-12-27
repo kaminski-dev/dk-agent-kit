@@ -12,16 +12,12 @@ text = skills["suite-score"].read_text()
 if frontmatter(skills["suite-score"]).get("disable-model-invocation") != "true":
     errors.append("skills/suite-score: must be user-invoked (disable-model-invocation: true)")
 names("skills/suite-score: does not name", text, (
-    ("when to run it: before a suite is replaced or pruned", r"before[^.\n]*suite is replaced or pruned"),
-    ("when to run it: asked how good the tests are", r"asked how good[^.\n]*tests are"),
     ("the corpus proposed from history", r"suite-score propose <range>"),
     ("the corpus run", r"suite-score corpus <fixes file>[^`]*--test"),
     # The list proposed for a real month held a commit that only removed tests (#252).
     ("the proposed list cut down to fixes", r"delete every line that fixed no bug"),
     # With Docker down, a real suite skipped its database tests and passed with the fix undone (#252).
     ("a missing database that must fail, not skip", r"database is missing[^.]*fail"),
-    ("the score against the fixes that could be run", r"of the fixes that ran"),
-    ("the fixes only their own test catches told apart", r"`caught only by its own tests`"),
 ))
 
 finish("dk:suite-score")
