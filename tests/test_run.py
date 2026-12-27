@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Checks tests/run.py: its path map against fixture diffs, its diff read in a fixture repo, its runs with
 stand-in checks, and that the map knows every check file on disk."""
-import importlib.util
 import os
 import pathlib
 import re
@@ -9,18 +8,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("run", ROOT / "tests" / "run.py")
-run = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(run)
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+import run
+from _lib import ROOT, check, commit, finish, git, write
 
 
 every = {c.name for c in run.CHECKS}
@@ -78,41 +68,27 @@ check("map: each tests/skills file is named for a skill", own and own <= skills,
 
 # The diff read: committed, staged, unstaged and untracked paths since the merge base, and nothing the base gained.
 with tempfile.TemporaryDirectory() as tmp:
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-
-    def git(*args):
-        subprocess.run(["git", *args], cwd=tmp, env=env, check=True, capture_output=True)
-
-    def write(path, text="x\n"):
-        os.makedirs(os.path.dirname(os.path.join(tmp, path)) or tmp, exist_ok=True)
-        pathlib.Path(tmp, path).write_text(text)
-
-    git("init", "-q", "-b", "main")
-    for path in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"):
-        write(path)
-    git("add", ".")
-    git("commit", "-qm", "base")
-    git("checkout", "-qb", "topic")
-    write("committed/one.txt")
-    git("add", ".")
-    git("commit", "-qm", "topic")
-    git("checkout", "-q", "main")
-    write("on-main.txt")
-    git("add", ".")
-    git("commit", "-qm", "main moves on")
-    git("checkout", "-q", "topic")
-    write("a.txt", "staged\n")
-    git("add", "a.txt")
-    write("b.txt", "unstaged\n")
-    write("c.txt", "staged\n")
-    git("add", "c.txt")
-    write("c.txt")  # the working tree undoes the staged edit, which a commit would still carry
-    write("new dir/untracked.txt")
-    write("d.txt", "staged\n")
-    git("add", "d.txt")
+    git(tmp, "init", "-q", "-b", "main")
+    write(tmp, {path: "x\n" for path in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt")})
+    commit(tmp, "base")
+    git(tmp, "checkout", "-qb", "topic")
+    write(tmp, {"committed/one.txt": "x\n"})
+    commit(tmp, "topic")
+    git(tmp, "checkout", "-q", "main")
+    write(tmp, {"on-main.txt": "x\n"})
+    commit(tmp, "main moves on")
+    git(tmp, "checkout", "-q", "topic")
+    write(tmp, {"a.txt": "staged\n"})
+    git(tmp, "add", "a.txt")
+    write(tmp, {"b.txt": "unstaged\n"})
+    write(tmp, {"c.txt": "staged\n"})
+    git(tmp, "add", "c.txt")
+    write(tmp, {"c.txt": "x\n"})  # the working tree undoes the staged edit, which a commit would still carry
+    write(tmp, {"new dir/untracked.txt": "x\n"})
+    write(tmp, {"d.txt": "staged\n"})
+    git(tmp, "add", "d.txt")
     os.remove(os.path.join(tmp, "d.txt"))  # gone from the working tree only: a commit would still carry the edit
-    git("rm", "-q", "e.txt")
+    git(tmp, "rm", "-q", "e.txt")
     os.remove(os.path.join(tmp, "f.txt"))
     got = run.changed("main", tmp)
     kept = ["a.txt", "b.txt", "c.txt", "committed/one.txt", "d.txt", "new dir/untracked.txt"]
@@ -212,5 +188,4 @@ trigger = trigger.group(1) if trigger else ""
 check("CI: one run per push to a PR branch (pull_request, and push only on main)",
       "  pull_request:" in trigger and re.search(r"^  push:\n    branches: \[main\]$", trigger, re.M) is not None, trigger)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

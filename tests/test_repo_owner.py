@@ -12,17 +12,11 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 SCRIPT = ROOT / "plugins" / "dk" / "skills" / "issue-flow" / "repo-owner"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, origin_more=(),
@@ -104,5 +98,4 @@ r = run("kaminski-dev", {"origin": "kaminski-dev/app"}, gh=False)
 check("no gh on the machine: exit 2 with one line, no traceback",
       r.returncode == 2 and r.stderr.count("\n") == 1 and not r.stdout, (r.returncode, r.stdout, r.stderr))
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

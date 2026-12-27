@@ -22,7 +22,6 @@ the call; a case without one is the main session's call, whose input has no such
 (`"Monitor"`) is the tool that runs the command, Bash without it; such a case runs as a real hook call. After the cases,
 shared_deadline checks that a call's PR-open checks share one time budget.
 """
-import importlib.util
 import json
 import os
 import shutil
@@ -30,6 +29,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import commit, git, load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
@@ -50,11 +52,10 @@ def make_home(root, name, aliases):
 
 def make_repo(root, name, branch):
     path = os.path.join(root, name)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", "-C"]
-    subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", path], check=True)
-    subprocess.run(git + [path, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    git(".", "init", "-q", "-b", "main", path)
+    git(path, "commit", "-q", "--allow-empty", "-m", "init")
     if branch != "main":
-        subprocess.run(git + [path, "checkout", "-q", "-b", branch], check=True)
+        git(path, "checkout", "-q", "-b", branch)
     return path
 
 
@@ -80,26 +81,14 @@ def make_rows_checkouts(root, workspace):
     `pre-main`, and a worktree per kind of change."""
     main, origin = os.path.join(workspace, "rows"), os.path.join(root, "rows-origin.git")
 
-    def git(path, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
-                       capture_output=True)
-
-    def commit(path, files):
-        for rel, text in files.items():
-            os.makedirs(os.path.dirname(os.path.join(path, rel)), exist_ok=True)
-            with open(os.path.join(path, rel), "w") as f:
-                f.write(text)
-        git(path, "add", "-A")
-        git(path, "commit", "-q", "-m", "x")
-
     def worktree(name, branch, files, base="origin/pre-main"):
         path = os.path.join(workspace, name)
         git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, base)
-        commit(path, files)
+        commit(path, files=files)
 
     make_repo(workspace, "rows", "main")
-    commit(main, {"docs/agents/workflow.md": ROWS_WORKFLOW, "api/query/guests.sql": "select 1\n"})
-    subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+    commit(main, files={"docs/agents/workflow.md": ROWS_WORKFLOW, "api/query/guests.sql": "select 1\n"})
+    git(".", "init", "-q", "--bare", origin)
     git(main, "remote", "add", "origin", origin)
     git(main, "push", "-q", "origin", "main", "main:pre-main")
     git(main, "fetch", "-q", "origin")
@@ -156,22 +145,6 @@ def make_comment_checkouts(root, home):
         f.write("github.com:\n    git_protocol: ssh\n    users:\n        acme:\n    user: acme\n")
     env = {"PATH": PATH, "HOME": home}
 
-    def git(path, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
-                       capture_output=True, env=env)
-
-    def commit(path, files):
-        for rel, text in files.items():
-            full = os.path.join(path, rel)
-            os.makedirs(os.path.dirname(full), exist_ok=True)
-            if text is None:
-                os.remove(full)
-                continue
-            with open(full, "w") as f:
-                f.write(text)
-        git(path, "add", "-A")
-        git(path, "commit", "-q", "-m", "x")
-
     def reviewed(path):  # what dk:comment-reviewer's last step runs
         subprocess.run([sys.executable, "-I", COMMENT_REVIEW, "record", "origin/pre-main"], cwd=path, check=True,
                        capture_output=True, env=env)
@@ -181,8 +154,8 @@ def make_comment_checkouts(root, home):
         origin = os.path.join(root, f"{name}-origin.git")
         path = os.path.join(workspace, name)
         make_repo(workspace, name, "main")
-        commit(path, {"app/__init__.py": "VERSION = 1\n"})
-        subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+        commit(path, files={"app/__init__.py": "VERSION = 1\n"})
+        git(".", "init", "-q", "--bare", origin)
         git(path, "remote", "add", "origin", origin)
         git(path, "push", "-q", "origin", "main", "main:pre-main")
         git(path, "fetch", "-q", "origin")
@@ -195,7 +168,7 @@ def make_comment_checkouts(root, home):
     def worktree(main, name, branch, files):
         path = os.path.join(workspace, name)
         git(main, "worktree", "add", "-q", "--no-track", "-b", branch, path, "origin/pre-main")
-        commit(path, files)
+        commit(path, files=files)
         return path
 
     cache = "def warm(cache):\n" + FILL
@@ -205,9 +178,9 @@ def make_comment_checkouts(root, home):
     # the store is the repo's, so each reviewed worktree's lines live in a file of its own
     reviewed(worktree(main, "remarks-reviewed", "feat/reviewed", {"app/reviewed.py": WARM + cache}))
     commit(reviewed(worktree(main, "remarks-deleted", "feat/deleted", {"app/deleted.py": WARM + cache})),
-           {"app/deleted.py": cache})
+           files={"app/deleted.py": cache})
     commit(reviewed(worktree(main, "remarks-reworded", "feat/reworded", {"app/reworded.py": WARM + cache})),
-           {"app/reworded.py": WARM + cache.replace("one lookup", "a lookup")})
+           files={"app/reworded.py": WARM + cache.replace("one lookup", "a lookup")})
     worktree(main, "remarks-batch", "pre-main", {"app/cache.py": WARM + cache})
     for name, review in (("remarks-dirty", False), ("remarks-dirty-reviewed", True)):
         path = worktree(main, name, f"feat/{name[8:]}", {f"app/{name[8:]}.py": cache.replace(FILL, "    cache.fill()\n")})
@@ -227,7 +200,7 @@ def make_comment_checkouts(root, home):
     for name, url, upstream in (("theirs", "https://github.com/someone/theirs.git", None),
                                 ("forked", "git@github.com:acme/forked.git", "git@github.com:someone/forked.git")):
         git(clone(name, url, upstream), "checkout", "-q", "-b", "feat/9-note")
-        commit(os.path.join(workspace, name), {"app/cache.py": WARM + cache, **TEMPLATES})
+        commit(os.path.join(workspace, name), files={"app/cache.py": WARM + cache, **TEMPLATES})
     return os.path.join(workspace, "remarks-262")
 
 
@@ -246,13 +219,6 @@ def place_files(home, files):
 def remove(paths):
     for path in paths:
         shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
-
-
-def load_guard():
-    spec = importlib.util.spec_from_file_location("guard_bash", GUARD)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def bash_guard():
@@ -328,7 +294,7 @@ def main():
     process = [c for c in cases if by_process(c)]
     missing = [l for l in LEVELS if not any(c["expect"] == l for c in process)] \
         + ["max_seconds"] * (not any("max_seconds" in c for c in process))
-    guard = load_guard()
+    guard = load(GUARD)
     failed = 0
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as root:

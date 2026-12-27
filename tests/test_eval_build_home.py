@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 BUILD = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "build.sh"
 
 SITECUSTOMIZE = """\
@@ -23,14 +25,6 @@ def getpwuid(uid):
 
 pwd.getpwuid = getpwuid
 """
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def contents_by_path(root):
@@ -91,5 +85,4 @@ for name, passwd_home in (("HOME is another folder", "home"), ("the user has no 
         after = contents_by_path(tmp / "home")
         check(f"{name}: the user's home is unchanged", after == before, sorted(after))
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

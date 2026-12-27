@@ -18,7 +18,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish, git
+
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-comment-edit"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
 WATCHER = ROOT / "plugins" / "dk" / "skills" / "issue-flow" / "pr-wait"
@@ -26,22 +28,13 @@ ASK = json.loads((ROOT / "tests" / "fixtures" / "product_ask_rules.json").read_t
 NOTE = "<!-- dk-agent -->\n\n"
 LEGACY = "> [!NOTE]\n> **Claude Opus 5.5 responding on behalf of kaminski-dev**\n\n"
 
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
-
 
 root = pathlib.Path(tempfile.mkdtemp(prefix="dk-comment-edit-"))
 (root / ".bin").mkdir()
 (root / ".tracker").mkdir()
 (root / "repo").mkdir()
-for args in (["init", "-q", "-b", "main"], ["remote", "add", "origin", "https://github.com/acme/app.git"]):
-    subprocess.run(["git", *args], cwd=root / "repo", check=True, capture_output=True,
-                   env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"})
+git(root / "repo", "init", "-q", "-b", "main")
+git(root / "repo", "remote", "add", "origin", "https://github.com/acme/app.git")
 shutil.copy(GH, root / ".bin" / "gh")
 env = {"PATH": os.pathsep.join([str(root / ".bin"), os.environ["PATH"]]), "HOME": str(root), "TERM": "dumb"}
 STATE = root / ".tracker" / "state.json"
@@ -154,5 +147,4 @@ check("its command line matches none of the product repos' ask rules", not hits,
 raw = "gh api -X PATCH repos/acme/app/issues/comments/4821937 -F body=@reply.md"
 check("the raw PATCH it stands for does match one (the matcher is not vacuous)", any(asks(r, raw) for r in ASK), raw)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

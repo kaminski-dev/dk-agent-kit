@@ -9,22 +9,17 @@ import sys
 import tempfile
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish, git
+
 DK_RUNS = ROOT / "plugins/dk-guard/bin/dk-runs"
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def repo(tmp, name, origin=None):
     path = os.path.join(tmp, name)
-    subprocess.run(["git", "init", "-q", path], check=True)
+    git(".", "init", "-q", path)
     if origin:
-        subprocess.run(["git", "-C", path, "remote", "add", "origin", origin], check=True)
+        git(path, "remote", "add", "origin", origin)
     return path
 
 
@@ -115,5 +110,4 @@ with tempfile.TemporaryDirectory() as tmp:
     code, _, err = dk_runs(plain, "record", "retro", "clean")
     check("record outside a checkout: exit 2", code == 2 and "not in a git checkout" in err, (code, err))
 
-print(f"\n{'FAILED: ' + ', '.join(failures) if failures else 'all passed'}")
-sys.exit(1 if failures else 0)
+finish()
