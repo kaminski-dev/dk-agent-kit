@@ -21,7 +21,7 @@ hosts will follow.
 | `settings/user.fragment.json` | What a plugin cannot ship: permission allow (the sanctioned pushes, `dk-assets push`, `dk-comment-edit`, `dk-comment-review` and `dk-unslop`), deny and ask rules, an `autoMode.allow` line that lets comment and label writes on issues and PRs in the maintainer's own repos past the auto-mode classifier, loops included, `autoMode.hard_deny` lines, the Bash timeouts (10 minutes for a call that names none, up to 30 for one that does), `DK_GATE_WORKERS` set to 4, so a `.claude/gate.sh` run by hand starts as many workers as one `dk-gate` starts, and `attribution.pr` set empty, so no PR body gets the "Generated with Claude Code" line. Merged into `~/.claude/settings.json` by `bootstrap.sh`. |
 | `bootstrap.sh` | Stops on a user skill in `~/.claude/skills` named like a dk skill, naming the path to remove. Otherwise shows the settings diff, the zsh options block for `~/.zshenv`, the zsh alias-name list for `dk-guard` and the `--isolated` change to the `playwright` MCP server; `--apply` backs both files up, writes them and the list, installs the plugins from this checkout and re-registers the server. |
 | `tests/` | The checks; `tests/run.py` maps each to the paths it covers. `tests/hooks/guard_bash_cases.json` is the guard's case matrix, taken from real incidents. |
-| `THIRD_PARTY/` | Licenses and commits of the projects material is adapted from. |
+| `THIRD_PARTY/` | Licenses of the projects material is adapted from. |
 
 Every rule traces back to something that went wrong in a real session: a
 triage agent ran `docker container prune -f` and deleted other projects'
@@ -90,34 +90,15 @@ flowchart LR
   merged -- "merged" --> after(["after-merge steps<br/>waiting tickets start"])
 ```
 
-`dk:issue-flow` step 6 runs `pr-wait` under Monitor, so each event on the
-PR wakes the agent: a check that fails, one summary line once every check has
-finished, a human comment, an unresolved thread, a base that moved over the
-PR's files, the review bot's verdict. A comment edit wakes nothing, nor does
-each check that passes, so a change asked for goes in a new comment. The ready
-gate hands the PR to the maintainer with one verdict, and a condition the agent
-cannot read counts as Blocked. The session that hands the PR over then
-watches it with `pr-wait --until merged` until the merge: a conflict gets a
-rebase and a push, a merge the after-merge steps, with no one relaying either.
-Both runs of `pr-wait`, and the gate's `--once` read, hold their
-`ready on <sha>` line while a comment line the PR's latest commit adds has no
-`dk:comment-reviewer` record, as the PR-open check below would deny it, and
-name those lines with the reviewer call to make, so comments pushed during
-review get their review before the handoff.
-A batch PR from `pre-main`, a repo the gh user does not own, a machine without
-`dk-comment-review` and a head no worktree of the checkout's repo has checked
-out get their ready line as before; the reviewer call names the worktree on the
-head, since its diff and its record read that checkout's `HEAD`.
-Under T3 Code, which rules out Monitor for PR waits, `pr-wait` runs in the
-background up to the ready gate, and T3 Code's own `watch_pull_request` watches
-to the merge: a wake that is neither a merge nor a conflict starts `pr-wait`
-again on the current head, which runs the same comment check. That watch does not wake on a base that moved over
-the PR's files without a conflict, nor on a comment from your own GitHub
-account, so answer a PR handed over there in its thread.
-A base `workflow.md` names under **No CI** skips the watcher's wait for checks
-to register. A PR that went stale while others merged gets
-`/dk:modernize`: it rebases the PR, or describes a rework or recommends
-closing it; doing the rework and closing the PR stay the user's call.
+`pr-wait` wakes the agent once per event on the PR, such as a failed check or a
+comment. A comment edit wakes nothing, so ask for a change in a new comment. The
+ready gate hands the PR to you with one verdict, and a condition the agent
+cannot read counts as Blocked. The session then watches the PR to the merge.
+Under T3 Code, answer a PR handed over there in its thread, since a comment from
+your own GitHub account wakes nothing.
+[watch.md](plugins/dk/skills/issue-flow/watch.md) has every event and what the
+agent does on it. A PR that went stale while others merged gets `/dk:modernize`,
+which leaves a rework and closing the PR to you.
 
 ```mermaid
 flowchart LR
@@ -219,30 +200,16 @@ with a past text that a `deny` rule hits.
 | The MCP tools that create a PR (`pull_request_create`, `create_pull_request`) or comment on an issue (`comment_on_issue`, `add_issue_comment`) | The MCP tools that update a PR, file an issue, answer a review thread or review a PR |
 
 [The record of unhit shapes](.out-of-scope/unhit-guard-shapes.md) has the
-search behind the parked ones. Titles are not linted. The guard reads a body
-from `--body`, a here-doc or a file, and a text it cannot read passes: a missing
-file, a substitution other than `cat` of a here-doc, a pipe, a reused commit
-message, a commit message in a variable set from a here-doc, or a file that an
-earlier command of the call may have changed. On a repo of another owner, the
-lines of its PR template and issue forms pass as they are. The check fails open,
-unlike most of the guard: a crash, a file that is no UTF-8 or 5 seconds without
-an answer let the call through. The code is in `scripts/outgoing-text.py`, whose
-`check()` the hook on drafts calls too.
+search behind the parked ones. Titles are not linted, a text the guard cannot
+read passes, and so do the lines of another owner's PR template and issue forms.
+The check (`scripts/outgoing-text.py`) fails open.
 
 **A draft you send by hand** passes no tool on its way out, so it is linted when
-it is written (#276). For a repo of another owner, `dk:issue-flow` writes each
-comment, PR body, issue, mail and chat message to `~/workspace/drafts/<owner>-<repo>/`, named for the
-repo the draft is meant for. The folder is outside every checkout, so
-`git status` there stays clean. `DK_DRAFTS_DIR`, set in the environment (`env` in
-`settings.json`), names another root than `~/workspace/drafts`; the skill and the
-hook both read it. A PreToolUse hook on Write and Edit
-(`scripts/draft-lint.py`) gives a file under the root the same answers as above:
-a Write is judged on its content, an Edit on the draft as it leaves it, for
-the hits it puts in or lays bare. In a session on another owner's checkout, that
-repo's template lines pass. The hook leaves
-every other file alone, does not see a draft that a shell command writes, and
-fails open. The worktree rule under **Session hooks** lets a write under the
-root through, and `dk-gc` lists nothing there.
+it is written (#276). `dk:issue-flow` writes each draft for a repo of another
+owner to `~/workspace/drafts/<owner>-<repo>/`; `DK_DRAFTS_DIR` in the environment
+(`env` in `settings.json`) names another root. A hook on Write and Edit
+(`scripts/draft-lint.py`) gives a file there the same answers as above. It does
+not see a draft that a shell command writes, and it fails open.
 
 **Under T3 Code** L1 holds as in the CLI: the hooks fire, and an ask rule, the
 guard's or the settings', still prompts in Full access (`bypassPermissions`).

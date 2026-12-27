@@ -133,15 +133,13 @@ for n, line in enumerate(upstream.splitlines(), 1):
                       "what changed lives in the vendored path's git history")
 
 # Each source in UPSTREAM.md keeps its license notice: a THIRD_PARTY row that links the repo and names
-# the section's commit, its license and a license file that exists. A pin that moves takes the row along.
+# its license and a license file that exists.
 third_party = (ROOT / "THIRD_PARTY" / "README.md").read_text().splitlines()
-for repo, license_name, commit in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", upstream, re.M):
+for repo, license_name, _ in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", upstream, re.M):
     row = next((r for r in third_party if re.search(rf"\(https://github\.com/{re.escape(repo)}[)/]", r)), None)
     if row is None:
         errors.append(f"THIRD_PARTY/README.md: no row links github.com/{repo}, a source in upstream/UPSTREAM.md")
         continue
-    if f"`{commit}`" not in row:
-        errors.append(f"THIRD_PARTY/README.md: the {repo} row does not name `{commit}`, its commit in upstream/UPSTREAM.md")
     if license_name not in row:
         errors.append(f"THIRD_PARTY/README.md: the {repo} row does not name its license, {license_name}")
     license_files = re.findall(r"\]\(([^()/]+\.LICENSE)\)", row)
