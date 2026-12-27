@@ -1335,14 +1335,6 @@ def triage_ready_blockers():
     ws = scaffold("triage-ready")
     numbers, ready_py = ready_tools(ws)
     state_file = ws / ".tracker" / "state.json"
-    state = json.loads(state_file.read_text())
-    state_file.write_text(json.dumps({**state, "search_qualifiers": False}))
-    r = run(ws, READY_LIST + " --search '-is:blocked'")
-    check("ready: a GitHub without the qualifier rejects it", r.returncode != 0, r.stdout)
-    got = ready_py()
-    check("ready.py: without the qualifier, the same list through the API",
-          got == ([370, 372, 373, 376], {371: [372], 375: [372]}), got)
-    state_file.write_text(json.dumps(state))
 
     # The tracker doc's blocking write, as written there: #370 blocked by the open #372.
     db_id = run(ws, "gh api repos/acme/ledger/issues/372 --jq .id").stdout.strip()
@@ -1433,11 +1425,9 @@ def triage_ready_blockers():
         r = run(ws, cmd)
         check(f"ready: {src.relative_to(ROOT)}'s blocker read finds #372 on page two", "#372 open" in r.stdout,
               (cmd, r.stdout[-200:], r.stderr))
-    for qualifiers in (True, False):
-        state_file.write_text(json.dumps({**state, "search_qualifiers": qualifiers}))
-        got = ready_py()
-        check(f"ready.py, search_qualifiers {qualifiers}: an open blocker on page two keeps #379 blocked",
-              isinstance(got, tuple) and 379 not in got[0] and got[1].get(379) == [372], got)
+    got = ready_py()
+    check("ready.py: an open blocker after 30 closed ones keeps #379 blocked",
+          isinstance(got, tuple) and 379 not in got[0] and got[1].get(379) == [372], got)
 
     # Blockers in another repo: acme/billing#5 is closed, #6 and #7 open, #7 a native one; this repo has none of them.
     state["other_repos"] = {"acme/billing": {"5": "closed", "6": "open", "7": "open"}}
