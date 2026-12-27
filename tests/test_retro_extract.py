@@ -279,6 +279,24 @@ def case_a_session_opened_by_a_summary_keeps_its_first_typed_prompt(root):
     assert got == [("prompt", "No, keep the branch")], got
 
 
+def case_a_session_opened_by_a_skill_command_keeps_its_first_typed_prompt(root):
+    skill = ("<command-message>dk:implement</command-message>\n<command-name>/dk:implement</command-name>\n"
+             "<command-args>#1</command-args>")
+    got = kinds_of(root, "opened-by-skill", [typed("2026-10-01T09:00:00Z", skill),
+                                             user("2026-10-01T09:00:00Z", "Base directory for this skill: /kit", isMeta=True),
+                                             typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
+def case_a_built_in_command_is_not_the_sessions_first_prompt(root):
+    model = ("<command-name>/model</command-name>\n            <command-message>model</command-message>\n"
+             "            <command-args>opus</command-args>")
+    got = kinds_of(root, "opened-by-model", [typed("2026-10-01T09:00:00Z", model),
+                                             typed("2026-10-01T09:01:00Z", "Implement #1"),
+                                             typed("2026-10-01T09:02:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
 def case_a_message_from_a_t3_agent_is_no_event(root):
     got = kinds_of(root, "from-agent", [typed("2026-10-01T09:00:00Z", FROM_AGENT),
                                         typed("2026-10-01T09:01:00Z", "No, keep the branch"),
