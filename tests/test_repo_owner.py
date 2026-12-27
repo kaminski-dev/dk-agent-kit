@@ -62,6 +62,11 @@ r = run("acme", {"origin": "acme/ledger"}, instead_of={"git@github.com:acme/ledg
 check("an origin git fetches from elsewhere through insteadOf: read as configured, own",
       r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
 
+for url in ("https://GitHub.com/acme/ledger.git", "ssh://git@github.com:22/acme/ledger.git"):
+    r = run("acme", {"origin": "acme/ledger"}, origin_url=url)
+    check(f"an origin at {url}: read as the other scripts read it, own",
+          r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
+
 r = run("acme", {"origin": "acme/ledger"}, origin_url="gh:acme/ledger", instead_of={"gh:": "https://github.com/"})
 check("an origin set by an insteadOf shorthand (gh:owner/repo): read as git expands it, own",
       r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
