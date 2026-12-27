@@ -11,14 +11,29 @@ FRESH, errors, frontmatter, skills, agents = lib.FRESH, lib.errors, lib.frontmat
 
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 review = skills["code-review"].read_text()
-for ref in sorted(set(re.findall(r'subagent_type: "dk:([a-z][a-z-]*)"', review))):
-    if ref not in agents:
-        continue  # the reference check above reports it
-    tools = frontmatter(agents[ref]).get("tools")
-    if tools is None:
-        errors.append(f"agents/{ref}: code-review spawns it, so it needs a tools list (absent inherits Edit and Write)")
-    elif WRITE_TOOLS & {t.strip() for t in tools.split(",")}:
-        errors.append(f"agents/{ref}: code-review spawns it, so its tools must exclude {sorted(WRITE_TOOLS)}")
+
+
+def unsafe_agents(fields):
+    """The problems with the tools of the agents code-review spawns; fields maps each agent to its frontmatter."""
+    problems = []
+    for ref in sorted(set(re.findall(r'subagent_type: "dk:([a-z][a-z-]*)"', review))):
+        if ref not in fields:
+            continue  # the reference check above reports it
+        tools = fields[ref].get("tools")
+        if tools is None:
+            problems.append(f"agents/{ref}: code-review spawns it, so it needs a tools list (absent inherits Edit and Write)")
+        elif WRITE_TOOLS & {t.strip() for t in tools.split(",")}:
+            problems.append(f"agents/{ref}: code-review spawns it, so its tools must exclude {sorted(WRITE_TOOLS)}")
+    return problems
+
+
+agent_fields = {name: frontmatter(path) for name, path in agents.items()}
+errors += unsafe_agents(agent_fields)
+# The check itself: it read no agent from #173 to #342, since it looked for a phrase the skill had dropped.
+for ref in ("reviewer", "comment-reviewer", "proof-reviewer"):
+    for what, fields in (("with Edit", {"tools": "Read, Edit"}), ("without a tools line", {})):
+        if not any(p.startswith(f"agents/{ref}:") for p in unsafe_agents({**agent_fields, ref: fields})):
+            errors.append(f"the tools check passes agents/{ref} {what}")
 
 # Each axis's brief has one source, the agent that runs it; the parent's prompt carries only what changes per run
 # (#174: 9.3k of the skill's 16.2k characters were briefs the parent retyped, and shortened, every round).

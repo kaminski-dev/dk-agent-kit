@@ -10,9 +10,18 @@ _spec.loader.exec_module(lib)
 errors, skills = lib.errors, lib.skills
 
 implement = skills["implement"].read_text()
-if "fix what it finds" in implement or not re.search(r"\*\*Answer findings\*\*.*ledger", implement):
+
+
+def answers_in_ledger(text):
+    return "fix what it finds" not in text and re.search(r"\*\*Answer findings\*\*.*ledger", text)
+
+
+if not answers_in_ledger(implement):
     errors.append("skills/implement: must answer review findings through dk:code-review's **Answer findings** "
                   "ledger, not fix what the review finds")
+# The check itself: the report's own mention of the ledger does not stand in for the review step's (#342).
+if answers_in_ledger(re.sub(r"(by its \*\*Answer findings\*\* step)[^\n]*", r"\1.", implement)):
+    errors.append("the ledger check passes a review step that drops the ledger")
 
 # The self-pass lives in dk:code-review step 1, which a fanned-out implementer reaches too (#185).
 if re.search(r"[Ss]elf-pass", implement):
