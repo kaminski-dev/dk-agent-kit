@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Merges the kit's user-settings fragment into ~/.claude/settings.json (in
-# $CLAUDE_CONFIG_DIR when set), adds
-# the zsh options block to ~/.zshenv, writes the names of your zsh aliases for
-# dk-guard, installs the kit's plugins from this checkout and adds --isolated
-# to an existing user-scope playwright MCP server. A plugin cannot ship
-# permission rules, autoMode settings, shell options or MCP arguments, so
-# those travel this way.
+# Merges the kit's user-settings fragment into ~/.claude/settings.json
+# ($CLAUDE_CONFIG_DIR/settings.json when set), adds the zsh options block to
+# ~/.zshenv, writes the names of your zsh aliases for dk-guard, installs the
+# kit's plugins from this checkout and adds --isolated to an existing
+# user-scope playwright MCP server. A plugin cannot ship permission rules,
+# autoMode settings, shell options or MCP arguments, so those travel this way.
 #
 #   ./bootstrap.sh            show the settings, .zshenv, alias list and MCP diffs, write nothing
 #   ./bootstrap.sh --apply    back up both files, write them and the alias list, install plugins,
@@ -123,39 +122,29 @@ fi
 
 # Without --isolated, two sessions started from one directory share the
 # Playwright MCP browser profile and the second gets "Browser is already in
-# use". `claude mcp get` shows the server that wins in the current directory,
-# so it runs from / where no project or local server shadows the user one; it
-# also health-checks the server, the dry run's one side effect. It joins the
-# args with spaces, so an arg containing a space would split; the playwright
-# args have none.
+# use". The server is read from Claude Code's own config file: `claude mcp get`
+# prints env values as [REDACTED] and splits an arg that holds a space.
 mcp_changed=0
-mcp_field() { sed -n "s/^  $1: //p" <<<"$mcp"; }
-mcp_json() {
-  jq -cn --arg cmd "$(mcp_field Command)" --arg args "$1" \
-    --arg env "$(sed -n '/^  Environment:$/,/^$/s/^    //p' <<<"$mcp")" '
-    {type: "stdio", command: $cmd, args: ($args | split(" ") | map(select(. != ""))),
-     env: ([$env | split("\n")[] | select(. != "") | capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}] | add // {})}'
-}
+mcp_config=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json
 shell_quote() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; }
 if ! command -v claude >/dev/null; then
   echo "bootstrap: no claude CLI on PATH, playwright MCP server not checked"
-elif ! mcp=$(cd / && claude mcp get playwright 2>&1); then
-  if grep -q '^No MCP server named "playwright"' <<<"$mcp"; then
-    echo "bootstrap: no user-scope playwright MCP server, none added"
-  else
-    printf 'bootstrap: claude mcp get playwright failed, MCP server not checked:\n%s\n' "$mcp"
-  fi
-elif ! grep -q '^  Scope: User config' <<<"$mcp" || [[ "$(mcp_field Type)" != stdio ]]; then
-  echo "bootstrap: the playwright MCP server is not a user-scope stdio server, left as is"
-elif [[ -z "$(mcp_field Command)" ]] || ! grep -q '^  Args:' <<<"$mcp"; then
-  printf 'bootstrap: no command or args in claude mcp get playwright, left as is:\n%s\n' "$mcp"
-elif mcp_args=$(mcp_field Args); [[ " $mcp_args " =~ \ --isolated[\ =] ]]; then
+elif [[ ! -f "$mcp_config" ]]; then
+  echo "bootstrap: no user-scope playwright MCP server (no $mcp_config), none added"
+elif ! mcp_old=$(jq -c '.mcpServers.playwright // empty' "$mcp_config" 2>/dev/null); then
+  echo "bootstrap: cannot read $mcp_config, MCP server not checked"
+elif [[ -z "$mcp_old" ]]; then
+  echo "bootstrap: no user-scope playwright MCP server in $mcp_config, none added"
+elif ! jq -e '(.command | type) == "string"' <<<"$mcp_old" >/dev/null; then
+  echo "bootstrap: the playwright MCP server is not a stdio server, left as is"
+elif jq -e 'any(.. | strings; contains("[REDACTED]"))' <<<"$mcp_old" >/dev/null; then
+  echo "bootstrap: a value of the playwright MCP server reads [REDACTED], left as is; set the real value in $mcp_config"
+elif jq -e 'any(.args[]?; test("^--isolated(=|$)"))' <<<"$mcp_old" >/dev/null; then
   echo "bootstrap: playwright already runs with --isolated"
 else
-  diff -u --label "claude mcp get playwright" --label "claude mcp get playwright (merged)" \
-    <(printf '  Args: %s\n' "$mcp_args") <(printf '  Args: %s\n' "$mcp_args --isolated") || true
-  mcp_old=$(mcp_json "$mcp_args")
-  mcp_new=$(mcp_json "$mcp_args --isolated")
+  mcp_new=$(jq -c '.args += ["--isolated"]' <<<"$mcp_old")
+  diff -u --label "playwright args" --label "playwright args (merged)" \
+    <(jq '.args // []' <<<"$mcp_old") <(jq .args <<<"$mcp_new") || true
   mcp_changed=1
 fi
 
@@ -166,7 +155,7 @@ if [[ "${1:-}" != "--apply" ]]; then
   for p in "${plugins[@]}"; do echo "  claude plugin install $p@dk-agent-kit"; done
   if ((mcp_changed)); then
     echo "  claude mcp remove playwright -s user"
-    echo "  claude mcp add-json -s user playwright $(shell_quote "$(jq -c '.env |= map_values("<hidden>")' <<<"$mcp_new")")"
+    echo "  claude mcp add-json -s user playwright $(shell_quote "$(jq -c '.env |= ((. // {}) | map_values("<hidden>"))' <<<"$mcp_new")")"
   fi
   exit 0
 fi

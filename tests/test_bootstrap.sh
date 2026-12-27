@@ -31,8 +31,8 @@ unset ZDOTDIR CLAUDE_CONFIG_DIR
 export HOME="$tmp/home" CLAUDE_SETTINGS="$tmp/settings.json" DK_PRIVATE_SETTINGS="$tmp/private.json"
 
 # A claude stub on PATH for every run, so none reaches the real claude CLI or
-# ~/.claude.json. It logs each call, keeps the user-scope servers in the config
-# file as claude 2.1 does, and hides env values in `mcp get`, as 2.1.355 does.
+# ~/.claude.json. It logs each call and keeps the user-scope servers in the
+# config file, as claude 2.1 does.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/claude" <<EOF
 #!/usr/bin/env bash
@@ -40,17 +40,13 @@ echo "claude \$*" >> "$tmp/claude.log"
 config="\${CLAUDE_CONFIG_DIR:-\$HOME}/.claude.json"
 edit() { jq "\$@" "\$config" > "\$config.new" && mv "\$config.new" "\$config"; }
 case "\$1 \$2" in
-  "mcp get")
-    jq -e --arg n "\$3" '.mcpServers[\$n]' "\$config" >/dev/null 2>&1 || { echo "No MCP server named \\"\$3\\"."; exit 1; }
-    jq -r --arg n "\$3" '.mcpServers[\$n] | "\(\$n):", "  Scope: User config (available in all your projects)",
-      "  Type: \(.type // "stdio")", "  Command: \(.command)", "  Args: \(.args | join(" "))", "  Environment:",
-      (.env // {} | keys[] | "    \(.)=[REDACTED]"), ""' "\$config" ;;
   "mcp remove") edit --arg n "\$3" 'del(.mcpServers[\$n])' ;;
   "mcp add-json") edit --arg n "\$5" --argjson new "\$6" '.mcpServers[\$n] = \$new' ;;
   "plugin marketplace") [[ "\$3" != add ]] || printf '%s' "\$4" > "$tmp/marketplace" ;;
 esac
 EOF
 chmod +x "$tmp/bin/claude"
+: > "$tmp/claude.log"
 # A zsh stub, so the alias step never reads the real ~/.zshrc: it prints a
 # startup banner, as an interactive zshrc may, then one marked line per name
 # in $tmp/aliases.
