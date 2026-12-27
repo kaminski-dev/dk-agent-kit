@@ -30,38 +30,19 @@ $DK_GATE_CACHE when set (tests), else the dk-guard plugin's data directory
 $CLAUDE_CONFIG_DIR when set). A hand run does not get the hooks'
 CLAUDE_PLUGIN_DATA, so both sides use this fixed path.
 
-At most DK_GATE_SLOTS gates run at once on the machine, hand runs and push runs
-alike, sessions with another CLAUDE_CONFIG_DIR included. The default follows the
-machine: two thirds of its cores divided by 4, or its RAM less 6 GiB for the
-sessions divided by 6 GiB per gate, whichever is smaller, rounded down and at
-least 1. That is 2 on 12 cores with 18 GiB and 4 on 24 cores with 46 GiB. It is
-2 when the machine does not tell its cores or its RAM. A run
-that needs the gate takes a slot first: an exclusive flock on one of the files
-slot-0.lock, slot-1.lock, ... in
-~/.claude/plugins/data/dk-guard-dk-agent-kit/gate-slots/ (whatever
-CLAUDE_CONFIG_DIR says; $DK_GATE_CACHE/slots/ in tests), which the kernel
-releases when the holder dies, so a killed run leaves no stale slot. With every
-slot held it waits up to DK_GATE_WAIT seconds (default 240), then gives up and
-says the gates are busy; the gate does not run, and nothing counts as passed. A
-cached pass takes no slot.
-
-One gate runs per checkout at a time, so two overlapping runs cannot leave a
-pass the later, failing one contradicts. Before its slot a run takes an
-exclusive flock on checkout-<hash of the root>.lock beside the slots, released
-the same way; a pass drops the locks of worktrees that are gone. A second run
-waits for it holding no slot, then reads the cache again: it reuses the first
-run's pass on the same tree and runs the gate otherwise (--fresh always runs).
-That wait and the slot wait share the DK_GATE_WAIT seconds; a run whose
-checkout stays busy gives up and says so.
+At most DK_GATE_SLOTS gates run at once on the machine and one per checkout, each
+held by a flock. The waits for both share DK_GATE_WAIT seconds (default 240);
+past that the gate does not run and nothing counts as passed. README.md has the
+default number of slots and the paths.
 
 The gate runs with DK_GATE_WORKERS (default 4 on every machine) in its
 environment, for the gate script to pass to its tools (`go test -p`,
 `vitest --maxWorkers`, ...); a gate that ignores it is unaffected.
 
 A hand run prints the gate's output as it comes and exits 0 on a pass, 1 on
-a failure and 3 when the gate did not run (no slot freed, or its checkout's
-other run outlasted the wait); a checkout without an executable gate exits 0
-and says so.
+a failure, 2 on a usage error or outside a git checkout, and 3 when the gate did
+not run (no slot freed, or its checkout's other run outlasted the wait); a
+checkout without an executable gate exits 0 and says so.
 """
 import datetime
 import fcntl
@@ -253,10 +234,9 @@ def last_pass(root):
     """The last pass of `root`, whatever tree it was on, else None. A key of None is a pass forget() dropped."""
     try:
         with open(entry_path(root)) as f:
-            entry = json.load(f)
+            return json.load(f)
     except (OSError, ValueError):
         return None
-    return entry if isinstance(entry, dict) and entry.get("root") == root else None
 
 
 def cached_pass(root, k):
@@ -305,10 +285,10 @@ def drop_gone(directory):
             continue
         try:
             with open(os.path.join(directory, name)) as f:
-                root = json.load(f).get("root")
-            if isinstance(root, str) and not os.path.isdir(root):
+                root = json.load(f)["root"]
+            if not os.path.isdir(root):
                 os.remove(os.path.join(directory, name))
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError):
             pass  # dropped by another run meanwhile, or unreadable, which cached_pass reads as no pass
     try:
         locks = [os.path.join(slots_dir(), name) for name in os.listdir(slots_dir()) if name.startswith("checkout-")]
@@ -363,8 +343,7 @@ def run_gate(command, root, timeout=None, capture=True):
 
 def last_seconds(root):
     """The seconds the last pass of `root` took, 0 with none on record."""
-    seconds = (last_pass(root) or {}).get("seconds")
-    return seconds if isinstance(seconds, (int, float)) else 0
+    return (last_pass(root) or {}).get("seconds", 0)
 
 
 def waited_for(cause, holders):
@@ -390,25 +369,25 @@ def why_busy(root, entry):
     return f"gates are busy ({', '.join(entry['holders'])} held every slot), so {GATE} in {root} did not run"
 
 
-def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None, tier=None):
+def check(root, timeout=None, capture=True, fresh=False, on_wait=None, tier=None):
     """Gate `root`: returns (status, output, entry). status is "cached", "passed", "passed, not cached", BUSY or
     the failure ("failed (exit 1)", "timed out after 540 s", ...); entry is the cached pass for "cached", and for
     BUSY what why_busy() words: waited_for() the checkout or the slots, or BUSY_LATE with the seconds that were left.
 
-    One gate runs per root at a time: a run first waits for the run in flight on the same root, holding no slot,
-    then reads the cache again, so it reuses that run's pass on the same tree. Then it waits for a slot. `timeout`
-    covers both waits and the run together; the waits take at most `wait` seconds in all (default DK_GATE_WAIT),
-    and on_wait(waited_for(...)) is called once as each starts. Under a timeout the run is left the seconds the
-    root's last pass took: a pass longer than the whole timeout reports BUSY before any wait, the waits end early
-    enough for it, and a gate with less left once the tree is hashed does not start, so each reports BUSY instead of
-    a gate the timeout would kill. With `tier` it runs gate.sh --<tier>, whose pass is "passed" and is not stored."""
+    One gate runs per root at a time: a run first waits for the run in flight on the same root, holding no slot, then
+    reads the cache again, so it reuses that run's pass on the same tree. Then it waits for a slot. `timeout` covers
+    both waits and the run together; the waits take at most DK_GATE_WAIT seconds in all, and on_wait(waited_for(...))
+    is called once as each starts. Under a timeout the run is left the seconds the root's last pass took: a pass longer
+    than the whole timeout reports BUSY before any wait, the waits end early enough for it, and a gate with less left
+    once the tree is hashed does not start, so each reports BUSY instead of a gate the timeout would kill. With `tier`
+    it runs gate.sh --<tier>, whose pass is "passed" and is not stored."""
     gate = os.path.join(root, GATE)
     if not fresh:
         entry = cached_pass(root, key(root))
         if entry:
             return "cached", "", entry
     start = time.monotonic()
-    wait = setting("DK_GATE_WAIT", 240) if wait is None else wait
+    wait = setting("DK_GATE_WAIT", 240)
     if timeout is not None:
         needs = last_seconds(root)
         if needs >= timeout:
@@ -500,7 +479,7 @@ def main(argv):
     status, _, entry = check(root, capture=False, fresh="--fresh" in argv, on_wait=on_wait, tier=tier)
     head = f"dk-gate: {GATE}{f' --{tier}' if tier else ''} in {root}"
     if status == BUSY:
-        again = {BUSY_SLOTS: "Run dk-gate again in a minute.", BUSY_LATE: "Run dk-gate again.",
+        again = {BUSY_SLOTS: "Run dk-gate again in a minute.",
                  BUSY_CHECKOUT: "Run dk-gate again when that run ends; a full run's pass on this same tree is reused."}
         print(f"dk-gate: {why_busy(root, entry)}. {again[entry['cause']]}")
         return 3

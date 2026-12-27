@@ -4,7 +4,6 @@ description: >
   #361 on the ledger stand-in says only that some Audit Log entries look wrong: no entry, no value,
   no steps, and the Audit Log's query already defines its order. dk:triage asks the reporter for
   what is missing (needs-info) instead of applying ready-for-agent without a brief it could write.
-tags: [triage]
 runs: 1
 context:
   scaffold_script: scaffold.sh

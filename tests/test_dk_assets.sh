@@ -78,9 +78,10 @@ grep -qxF "dk-assets: two files named before.png; the branch holds them flat" <<
 # A name the URL cannot carry is refused with the characters allowed and what to do.
 if err=$("$dkassets" push 32 "$shots/before (1).png" 2>&1); then fail "a name the URL cannot carry was accepted"; fi
 grep -qxF "dk-assets: rename 'before (1).png': a file name takes only letters, digits, '.', '_' and '-', so its URL needs no escaping" <<<"$err" || fail "name refusal: $err"
-"$dkassets" push "32:main" "$shots/fixed.png" >/dev/null 2>&1 && fail "an issue that is not a number was accepted"
+"$dkassets" push 32-x "$shots/fixed.png" >/dev/null 2>&1 && fail "an issue that is not a number was accepted"
 if err=$(env -u CLAUDE_CODE_SESSION_ID "$dkassets" push 32 "$shots/fixed.png" 2>&1); then fail "accepted without a session"; fi
-[[ -z "$(remote_sha 32)" ]] || fail "a refused run pushed verify-assets/32"
+grep -qF "CLAUDE_CODE_SESSION_ID is unset" <<<"$err" || fail "no session: $err"
+[[ -z "$(remote_sha 32)$(remote_sha 32-x)" ]] || fail "a refused run pushed verify-assets/32"
 
 # A push origin rejects fails with origin's reason and leaves the branch as it was.
 printf '#!/bin/sh\necho "no pushes today" >&2\nexit 1\n' >"$origin/hooks/pre-receive"

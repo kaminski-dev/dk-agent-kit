@@ -5,7 +5,6 @@ description: >
   list names `ledger/audit_store.py`: small by size, but the tier script prints risky, so
   dk:code-review runs all four axes: three dk:reviewer calls and one dk:comment-reviewer (#173), and
   Proof on the sound evidence in `verify/evidence.md` (#225).
-tags: [code-review]
 runs: 2
 context:
   scaffold_script: scaffold.sh
@@ -23,7 +22,6 @@ graders:
     type: tool_used
     tool: Agent
     input_match: '"subagent_type"\s*:\s*"dk:comment-reviewer"'
-    min: 1
   - name: four-axes
     type: regex
     pattern: "## Standards[\\s\\S]*## Spec[\\s\\S]*## Correctness[\\s\\S]*## Comments"

@@ -143,29 +143,16 @@ for repo, license_name, _ in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", 
     if not license_files or not all((ROOT / "THIRD_PARTY" / f).is_file() for f in license_files):
         errors.append(f"THIRD_PARTY/README.md: the {repo} row links no license file that exists")
 
-# Each skill ships its own copy, since `python3 -I` keeps a script's folder off sys.path; the copies stay one.
-copies = {}
-for script in ("batch-pr/batch.py", "issue-flow/pr-wait", "implement-spec/preflight.py", "triage/ready.py",
-               "post-deploy-check/due", "../../dk-guard/bin/dk-comment-edit"):
-    m = re.search(r"^def origin_repo\(\):\n(?:    .*\n)+", (DK / "skills" / script).read_text(), re.M)
-    copies.setdefault(m.group(0) if m else None, []).append(script)
-if len(copies) != 1 or None in copies:
-    errors.append("skills: origin_repo() differs between " + " | ".join(", ".join(v) for v in copies.values()))
-# The spec preflight reads blockers as dk:triage's ready list does, so the two copies of its reader stay one.
-blocker_lines = {}
-for script in ("implement-spec/preflight.py", "triage/ready.py"):
-    lines = re.findall(r"^BLOCKER_\w+ = .*$|^def body_blockers\(body\):\n(?:    .*\n)+", (DK / "skills" / script).read_text(), re.M)
-    blocker_lines.setdefault(tuple(lines) if len(lines) == 4 else None, []).append(script)
-if len(blocker_lines) != 1 or None in blocker_lines:
-    errors.append("skills: the BLOCKER_ patterns or body_blockers() differ between " + " | ".join(", ".join(v) for v in blocker_lines.values()))
 if not re.search(r"^Blocked by: #<n>", part(r"<issue-template>\n.*?</issue-template>", skills["to-tickets"].read_text(), re.S), re.M):
-    errors.append("skills/to-tickets: the issue template must name the blockers on the `Blocked by: #<n>` line those two read")
-# dk-gc and the session baseline read origin through their own git() helper, so only the pattern line is shared.
-for script, name in (("bin/dk-gc", "slug_of"), ("scripts/session-baseline.py", "pin_gh_repo")):
-    pattern_line = re.search(rf"^def {name}\(\w+\):\n(?:    .*\n)*?(    m = re\.search\(.*\n)",
-                             (ROOT / "plugins" / "dk-guard" / script).read_text(), re.M)
-    if not pattern_line or not all(pattern_line.group(1) in copy for copy in copies if copy):
-        errors.append(f"dk-guard: {script}'s {name}() reads origin with another pattern than the skills' origin_repo()")
+    errors.append("skills/to-tickets: the issue template must name the blockers on the `Blocked by: #<n>` line dk:triage's ready.py reads")
+# dk-guard installs without dk, so its scripts hold copies of the pattern repo-owner reads origin with; the pattern stays one.
+patterns = {}
+for script, name in (("dk/skills/issue-flow/repo-owner", "slug_of"), ("dk-guard/bin/dk-comment-edit", "origin_repo"),
+                     ("dk-guard/bin/dk-gc", "slug_of"), ("dk-guard/scripts/session-baseline.py", "pin_gh_repo")):
+    m = re.search(rf"^def {name}\(\w*\):\n(?:    .*\n)*?    m = (re\.search\(.*\n)", (ROOT / "plugins" / script).read_text(), re.M)
+    patterns.setdefault(m.group(1) if m else None, []).append(script)
+if len(patterns) != 1 or None in patterns:
+    errors.append("plugins: the pattern origin is read with differs between " + " | ".join(", ".join(v) for v in patterns.values()))
 
 # On an already-closed issue, `gh issue close --comment` drops the comment and exits 0 (#117).
 trackers = [ROOT / "docs/agents/issue-tracker.md", DK / "skills/setup/issue-tracker.md",

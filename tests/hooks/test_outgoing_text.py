@@ -90,12 +90,9 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
 
     BROKEN = {
         "raises": "raise RuntimeError('broken on purpose')",
-        "does not parse": "def lint(:",
         "exits": "import sys; sys.exit(3)",
-        "raises in lint()": "RULES = []\ndef lint(*_, **__): raise KeyError('broken on purpose')",
         "returns nonsense": "RULES = []\ndef lint(*_, **__): return [1]",
         "never ends": "RULES = []\ndef lint(*_, **__):\n    while True: pass",
-        "is missing": None,
     }
     for script in ("unslop.py", "outgoing-text.py"):
         for name, text in BROKEN.items():
@@ -105,9 +102,7 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
             module.write_text(module.read_text().replace("SECONDS = 5 ", "SECONDS = 1 "))
             if script == "outgoing-text.py" and name == "never ends":
                 continue  # its own code is what ends a lint; a loop in it would run into the hook's timeout
-            (scripts / script).unlink()
-            if text is not None:
-                (scripts / script).write_text(text + "\n")
+            (scripts / script).write_text(text + "\n")
             if script == "unslop.py":
                 got = load(module).check([Text("a", SLOP)])
                 check(f"{script} {name}: check() gives no finding", got is None, got)

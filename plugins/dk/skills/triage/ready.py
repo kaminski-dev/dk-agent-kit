@@ -18,23 +18,23 @@ Beside the fetch and the worktree, it changes nothing.
 A blocker is a native dependency, or in the issue body a `Blocked by: #n` line,
 bold or not, or an issue listed under a `## Blocked by` heading; `owner/repo#n`
 there names another repo's issue, looked up in that repo.
-The first cut is the search `-is:blocked`, which counts only open native
-blockers. GitHub does not document that qualifier; it was checked by hand on
-2026-11-02. Where search rejects it, every issue's native blockers are read
-through the API instead, every page of them. Exit 1: gh or git failed, origin
-is no github.com repo, or --worktree names an existing path that is no worktree
-of this repo or a worktree on a branch.
+Native ones come with the list, which needs gh 2.94 or newer. It holds up to 50
+per issue, as many as GitHub allows. Exit 1: gh or git failed, origin is no
+github.com repo, or --worktree names an existing path that is no worktree of
+this repo or a worktree on a branch.
 """
 import itertools
 import json
 import os
 import pathlib
 import re
+import runpy
 import subprocess
 import sys
 
+origin_repo = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / "issue-flow" / "repo-owner"))["origin_repo"]
 LIST = ["gh", "issue", "list", "--state", "open", "--label", "ready-for-agent", "--limit", "1000",
-        "--json", "number,title,body,createdAt"]
+        "--json", "number,title,body,createdAt,blockedBy"]
 BLOCKER_LINE = re.compile(r"^\s*(?:\*\*)?Blocked by:?(.*)$", re.I | re.M)
 BLOCKER_SECTION = re.compile(r"^#{1,6}[ \t]+Blocked by\b(.*(?:\n(?!#{1,6}[ \t]).*)*)", re.I | re.M)
 # #12 is this repo's issue, owner/repo#12 another repo's; the lookbehind keeps the second from reading as #12.
@@ -52,9 +52,9 @@ def body_blockers(body):
     return [ref for line in lines for ref in BLOCKER_REF.findall(line)]
 
 
-def gh(*args, check=True):
+def gh(*args):
     r = subprocess.run(["gh", *args], capture_output=True, text=True)
-    if check and r.returncode != 0:
+    if r.returncode != 0:
         sys.exit(f"gh {' '.join(args)}: {r.stderr.strip() or r.returncode}")
     return r
 
@@ -98,13 +98,6 @@ def code_at(base, tree):
     return lines + [f"worktree: {tree}"]
 
 
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
-
-
 def main():
     args, opts = sys.argv[1:], {"--base": None, "--worktree": None}
     while args and args[0] in opts and len(args) > 1:
@@ -120,8 +113,6 @@ def main():
     code = code_at(opts["--base"], opts["--worktree"])
     os.environ["GH_REPO"] = repo  # an inherited GH_REPO would point gh at another repo
     issues = json.loads(gh(*LIST[1:]).stdout)
-    first_cut = gh(*LIST[1:], "--search", "-is:blocked", check=False)
-    natively_free = {i["number"] for i in json.loads(first_cut.stdout)} if first_cut.returncode == 0 else set()
 
     states = {}
 
@@ -134,12 +125,9 @@ def main():
 
     ready, blocked = [], []
     for issue in sorted(issues, key=lambda i: (i.get("createdAt") or "", i["number"])):
-        open_blockers = set()
-        if issue["number"] not in natively_free:
-            pages = json.loads(gh("api", "--paginate", "--slurp",
-                                  f"repos/{repo}/issues/{issue['number']}/dependencies/blocked_by").stdout)
-            native = [b for page in pages for b in page]
-            open_blockers |= {f"#{b['number']}" for b in native if b["state"].lower() == "open"}
+        native = [(b["url"].split("/issues/")[0].removeprefix("https://github.com/"), b["number"])
+                  for b in issue["blockedBy"]["nodes"] if b["state"] == "OPEN"]
+        open_blockers = {f"{'' if home.lower() == repo.lower() else home}#{n}" for home, n in native}
         open_blockers |= {f"{other}#{n}" for other, n in body_blockers(issue["body"] or "") if is_open((other, n))}
         (blocked if open_blockers else ready).append((issue, sorted(open_blockers)))
 

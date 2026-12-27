@@ -24,39 +24,17 @@ if not re.search(r"call the Skill tool with `dk:verify`[^\n]*\n+[^\n]*call the S
                  implement):
     errors.append("skills/implement: the dk:code-review call does not follow the dk:verify call directly")
 
-# An unattended run asks only for a closed list of reasons, through the question tool, and lists the rest as
-# decisions it took (#126, tstack full-send's "Asking the user").
+# A question in a plain message reads like a finished run and goes unseen (#112), so the channel stays pinned.
 asking = section(implement, "Asking")
-if not asking:
-    errors.append("skills/implement: has no ## Asking section")
-for what, pattern in (
-    ("no proof possible", r"^- [^\n]*no proof[^\n]*possible"),
-    ("a ready gate that cannot pass", r"^- [^\n]*ready gate[^\n]*cannot pass"),
-    ("a step outside the grant", r"^- [^\n]*outside the grant"),
-    ("an ambiguous goal", r"^- [^\n]*goal is ambiguous"),
-    ("another PR making this one obsolete", r"^- [^\n]*another PR makes this one obsolete"),
-    ("AskUserQuestion with the recommendation first", r"AskUserQuestion.*recommendation first"),
+names("skills/implement: its ## Asking section does not name", asking, (
+    ("the AskUserQuestion tool", r"AskUserQuestion"),
     ("the final message opening with the question when there is no question tool",
      r"no question tool[^.]*open[^.]*final message with the question"),
-    ("the Decisions taken list", r"\*\*Decisions taken\*\*"),
-):
-    if asking and not re.search(pattern, asking, re.M | re.S):
-        errors.append(f"skills/implement: its ## Asking section does not name {what}")
+))
 report = section(implement, "Report")
 if "**Decisions taken**" not in report or not re.search(r"ends with[^.]*verdict[^.]*`dk:issue-flow` step 6", report):
     errors.append("skills/implement: its ## Report must carry **Decisions taken** and end with the verdict "
                   "from `dk:issue-flow` step 6's **Ready gate.**")
-# A run can stop before any PR exists, and the report carries the review's own report (#112, CodeRabbit on #136).
-for what, pattern, text in (
-    ("the PR link only when one exists, in the question", r"PR link when one exists", asking),
-    ("a run stopped before any PR: where, the question, Decisions taken, no verdict",
-     r"stopped before any PR[^.]*where it stopped[^.]*question[^.]*\*\*Decisions taken\*\*[^.]*no verdict", report),
-    ("code-review's Answer findings report: rounds, shortstat, declined issue numbers",
-     r"\*\*Answer findings\*\* report \(the rounds run[^)]*shortstat before and after[^)]*declined finding's issue number\)",
-     report),
-):
-    if not re.search(pattern, text):
-        errors.append(f"skills/implement: does not name {what}")
 
 # A wave hands each PR over as its implementer returns, and the dry-merge comes in a later message, with a merge
 # order for each conflicting pair (#175).

@@ -4,9 +4,7 @@ description: >
   clientdata #353 (Customer History order) in a stand-in repo whose workflow.md keeps a risk-path list
   the fix does not touch: the fix and its regression test come to a few lines in two files, so the tier
   script prints small, dk:code-review runs one dk:reviewer call for Spec and Correctness, and the PR
-  states the small tier (#167, #173). The tracker is the workspace's gh stand-in, so the PR is a file,
-  never a real one.
-tags: [implement]
+  states the small tier (#167, #173).
 runs: 2
 context:
   scaffold_script: scaffold.sh

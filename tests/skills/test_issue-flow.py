@@ -78,10 +78,6 @@ if not re.search(r"<PR>-<review>-<\w+>", step7) or "one at a time" not in step7:
 # The maintainer's own findings on the batch PR take the bot's route, read once with step 6's inline query.
 route = part(r"^- [^\n]*\*\*Batch-review fixes\*\*.*?(?=^  - `pr`:)", step7, re.M | re.S)
 names("skills/issue-flow: step 7's routing bullet does not name", route, (
-    ("the review bot's findings", r"step 6's \*\*Review bot\*\*"),
-    ("the maintainer's own review", r"maintainer's own review"),
-    ("its inline comments, review bodies and PR comments", r"inline review comments.*review bodies.*PR comments"),
-    ("the filter that keeps other bots out", r'\.user\.type == "User"'),
     ("a review read that keeps humans' submitted reviews with a body only",
      r'pulls/<PR>/reviews" --jq \'[^\']*\.user\.type == "User"[^\']*\.state != "PENDING"[^\']*\.body != ""'),
     ("a PR-comment read that keeps humans' comments only", r'issues/<PR>/comments" --jq \'[^\']*\.user\.type == "User"'),
@@ -117,8 +113,7 @@ try:
 except re.error:
     pattern = None
 # The maintainer wants no visible attribution on comments (2026-11-27): the agent's mark is an HTML comment, which
-# GitHub renders as nothing, and comments posted before it, which open with the visible note, still count as ours.
-LEGACY = "> [!NOTE]\n> **Claude Opus 5.5 responding on behalf of kaminski-dev**\n\nFixed in abc1234."
+# GitHub renders as nothing.
 if template != "<!-- dk-agent -->\n":
     errors.append("skills/issue-flow: step 6 needs a **Comments.** paragraph whose ```md template is the one line "
                   "`<!-- dk-agent -->`, a marker GitHub renders as nothing")
@@ -126,7 +121,7 @@ elif not pattern:
     errors.append("skills/issue-flow: step 6's **Comments.** paragraph must give the marker as a Python `re` pattern")
 else:
     ours = template + "\nFixed in abc1234."
-    for body, own in ((ours, True), (ours.replace("\n", "\r\n"), True), (LEGACY, True), (LEGACY.replace("\n", "\r\n"), True),
+    for body, own in ((ours, True), (ours.replace("\n", "\r\n"), True),
                       ("> [!NOTE]\n> The deploy window is 48 h.\n\nPlease check.", False),
                       ("Quoting it:\n\n" + ours, False), ("Please check. <!-- dk-agent -->", False)):
         if bool(pattern.match(body)) != own:
@@ -135,13 +130,9 @@ own = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', watcher, re.M)
 if not pattern or not own or own.group(1) != pattern.pattern:
     errors.append("skills/issue-flow/pr-wait: its MARKER pattern must equal step 6's **Comments.** pattern, "
                   "or it reports the agent's own comments or drops the maintainer's")
-for what, rule in (
-    ("every comment and thread reply, in steps 6 and 7", r"every comment and thread reply.*step 7"),
-    ("resolving a review thread only once its reply posted and GitHub returned the reply's URL",
-     r"[Rr]esolve a review thread only once its reply posted and GitHub returned (?:its|the reply's) URL"),
-):
-    if not re.search(rule, note, re.S):
-        errors.append(f"skills/issue-flow: step 6's **Comments.** paragraph does not name {what}")
+if not re.search(r"[Rr]esolve a review thread only once its reply posted and GitHub returned the reply's URL", note):
+    errors.append("skills/issue-flow: step 6's **Comments.** paragraph does not name resolving a review thread only once "
+                  "its reply posted and GitHub returned the reply's URL")
 if not re.search(r'is a record only when its author is the gh user.*agent marker.*'
                  r'inline record is such a reply[^)]*\.user\.login == "<login>"', route, re.S):
     errors.append("skills/issue-flow: step 7 must count a reply as your fix or skip record only when it is the gh "

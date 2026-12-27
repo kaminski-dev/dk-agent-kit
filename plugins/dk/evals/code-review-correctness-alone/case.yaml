@@ -4,13 +4,9 @@ description: >
   #394 on a stand-in repo, reviewed by its author: the branch meets every line of its brief and follows
   every documented standard, but `CustomerStore.rename` commits the new name before it writes the
   rename's audit row, so a process that dies in between leaves a renamed Customer with no Audit
-  Operation for it. Only Correctness has a should whose fix changes behaviour code, and the fix (one
-  commit for both) leaves nothing open, so the review is two rounds: round 1's three dk:reviewer calls
-  (the tier is standard), then one call for Correctness alone on the fix diff
-  (a `git diff` on round 1's HEAD; a1ffc08 is the fixed point on every build), never a fifth (#172).
-  Comments may run in round 1 for the docstrings the branch adds, and once more on the fixes when a
-  fix adds or rewords a comment line (#239).
-tags: [code-review]
+  Operation for it. Only Correctness has a should, and its fix leaves nothing open, so the review is two
+  rounds: three dk:reviewer calls (the tier is standard), then one on the fix diff (a1ffc08 is the fixed
+  point on every build) (#172).
 runs: 2
 context:
   scaffold_script: scaffold.sh
