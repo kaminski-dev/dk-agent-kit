@@ -578,6 +578,10 @@ def command(seg):
     return command_words(seg.words)
 
 
+# The arguments of `command -v <name>` or `-V`, which prints what the name stands for and runs nothing.
+LOOKUP = LazyPattern(r"(?:-p+ )*-p*[vV]")
+
+
 def command_words(words):
     i, wrappers = 0, []
     while i < len(words):
@@ -585,6 +589,8 @@ def command_words(words):
         name = os.path.basename(w)
         if w in LEAD or ASSIGNMENT.match(w):
             i += 1
+        elif name == "command" and LOOKUP.match(" ".join(words[i + 1:])):
+            break
         elif name in WRAPPERS:
             wrappers.append(name)
             i += 1
