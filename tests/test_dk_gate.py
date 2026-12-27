@@ -454,7 +454,8 @@ def case_a_slot_that_comes_late_and_a_slow_hash_start_no_gate_the_timeout_would_
 
 def counting_gate(root, name, then="echo run >> .gate-runs\n"):
     """A gate that says it started, records how many runs of it are under way, and takes 2 s. Returns (the gate
-    script, the flag its start makes, peaks(): the count each run saw as it started, all of them for the last to start)."""
+    script, the flag its start makes, peaks(): the count each run saw as it started, which is all of them for the
+    last to start at the peak)."""
     shared = os.path.join(root, name + "-shared")
     os.makedirs(os.path.join(shared, "running"))
     flag = os.path.join(shared, "started")
