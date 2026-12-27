@@ -162,7 +162,7 @@ MERGED_DEADLINE = 3
 MAX_FAILED_POLLS = 10
 GH_TIMEOUT = 60
 TRANSIENT = re.compile(
-    r"HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|EOF|"
+    r"HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|(?-i:\bEOF\b)|"
     r"error connecting to|check your internet connection|network is unreachable|no route to host|"
     r"temporar|could not resolve host|TLS handshake|Something went wrong",
     re.IGNORECASE,
@@ -237,7 +237,9 @@ def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedPr
             proc = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=max(1, min(GH_TIMEOUT, left)))
         except subprocess.TimeoutExpired:
             raise GhError(f"gh {' '.join(args[:2])} timed out", True)
-        transient = proc.returncode != 0 and bool(TRANSIENT.search(proc.stderr))
+        # `no checks reported on the '<branch>' branch` is an answer, whatever the branch is called
+        answered = proc.returncode in allow and "no checks reported" in proc.stderr
+        transient = proc.returncode != 0 and not answered and bool(TRANSIENT.search(proc.stderr))
         if not transient and proc.returncode in allow:
             return proc
         lines = proc.stderr.strip().splitlines()
