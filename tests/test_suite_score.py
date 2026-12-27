@@ -22,6 +22,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCORE = ROOT / "plugins" / "dk" / "skills" / "suite-score" / "suite-score"
 UNITTEST = f"{sys.executable} -m unittest discover -s tests -t ."
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score-test-")).resolve()
+# A git hook's GIT_DIR would send the fixtures' commits to the caller's repo, and its config could sign them.
+for name in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True).stdout.split():
+    os.environ.pop(name, None)
+os.environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
 failures = []
 sections = []
 
