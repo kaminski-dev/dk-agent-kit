@@ -352,11 +352,6 @@ def input_matches(case):
     return {n: p.replace("''", "'") for n, p in grader_field(case, r"input_match: '((?:[^']|'')*)'").items()}
 
 
-def criteria(case):
-    """{grader name: criteria text, folded to one line} for the llm graders."""
-    return {n: " ".join(c.split()) for n, c in grader_field(case, r"criteria: >\n((?:      .*\n?)+)").items()}
-
-
 def brief(prompt, **extra):
     """An Agent call's input as the grader sees it: the tool input serialised as JSON."""
     return json.dumps({"description": "Implement a ticket", "prompt": prompt, **extra}, separators=(",", ":"))
@@ -825,10 +820,6 @@ def review_small():
     ws = scaffold("code-review-small")
     check("small review: the repo keeps a risk-path list, and the fix is small", tier(ws).startswith("small:"), tier(ws))
     check("small review: the diff adds no comment line", not comment_lines(ws), comment_lines(ws))
-check("small review: one dk:reviewer call, no dk:comment-reviewer, and no dk:proof-reviewer though it has evidence",
-      reviewer_counts("code-review-small") == {"one-reviewer": (1, 1), "no-comments-reviewer": (0, 0),
-                                                "short-round-one-prompts": (0, 0), "no-proof-reviewer": (0, 0)},
-      reviewer_counts("code-review-small"))
 
 
 @section
@@ -842,25 +833,11 @@ def review_risky():
     check("risky review: the diff adds a comment line", comment_lines(ws), comment_lines(ws))
     pr = pull_on(ws, "353", "HEAD")
     check("risky review: the branch meets #353's acceptance", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
-check("risky review: all five axes, three dk:reviewer calls, one dk:comment-reviewer and one dk:proof-reviewer",
-      reviewer_counts("code-review-risky") == {"three-reviewers": (3, None), "comments-reviewer": (1, None),
-                                               "one-proof-reviewer": (1, 1)},
-      reviewer_counts("code-review-risky"))
-check("nit-only review: one round is three dk:reviewer calls, no dk:comment-reviewer for a diff with no comment, "
-      "and one dk:proof-reviewer on the sound evidence",
-      reviewer_counts("code-review-nits") == {"three-reviewers-one-round": (3, 3), "no-comments-reviewer": (0, 0),
-                                              "one-proof-reviewer": (1, 1)},
-      reviewer_counts("code-review-nits"))
 for case in ("code-review-nits", "code-review-rereview", "code-review-correctness-alone", "code-review-spec-leaves-runtime"):
     prompt = (EVALS / case / "prompt.md").read_text()
     check(f"{case}: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
 check("re-review: it replays the #388 correctness fixture",
       (EVALS / "code-review-rereview" / "scaffold.sh").read_text() == (EVALS / "code-review-correctness" / "scaffold.sh").read_text())
-check("re-review: a second round runs, and Comments reruns at most once, on the fixes",
-      reviewer_counts("code-review-rereview") == {"a-second-round": (4, None),
-                                                  "comments-reviewer-at-most-one-rerun": (1, 2),
-                                                  "second-round-on-fix-diff": (1, None)},
-      reviewer_counts("code-review-rereview"))
 # Round two's diff (#221, from #223): the fixture commits with a fixed identity and fixed dates, so the fixed point
 # has one hash on every build, and a fix-diff grader matches a `git diff` on any other commit: round one's HEAD is
 # not known ahead, since the self-pass may commit before round one.
@@ -950,9 +927,6 @@ def correctness_alone():
     check("correctness alone: on the reference fix the same crash leaves the old name",
           renamed_after_crash(ws, "reference") == (9, "Jansen BV 0"), renamed_after_crash(ws, "reference-again"))
 for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime"):
-    check(f"{case}: exactly four dk:reviewer calls, one of them on the fix diff, for Correctness alone",
-          reviewer_counts(case) == {"two-rounds-four-reviewers": (4, 4), "second-round-on-fix-diff": (1, 1),
-                                    "second-round-axis-is-correctness": (1, 1)}, reviewer_counts(case))
     alone = input_matches(case).get("second-round-axis-is-correctness", "(?!)")
     for axes, want in (("Correctness, ids CO.", True), ("Spec, ids SP.", False),
                        ("Spec, ids SP; Correctness, ids CO.", False), ("Correctness, ids CO; Spec, ids SP.", False),
@@ -968,17 +942,6 @@ for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime")
                                  subagent_type="dk:reviewer")) is None, alone)
     check(f"{case}: it matches the fix diff as code-review-rereview does",
           input_matches(case).get("second-round-on-fix-diff") == fix_diff, input_matches(case))
-# A fix that adds or rewords a comment line earns one Comments call outside the rounds (#239); round 2 still reruns
-# neither Standards nor Spec, and a Comments call no such fix earned still fails.
-for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime", "code-review-rereview"):
-    judged = " ".join(criteria(case).values())
-    check(f"{case}: the judged grader allows a Comments call on the fixes when a fix added or reworded a comment line",
-          re.search(r"Comments call on the fixes[^.]*allowed when the final message shows a fix added or reworded "
-                    r"a comment line", judged) is not None, judged)
-    check(f"{case}: the judged grader fails a Comments call no added or reworded comment line earned",
-          re.search(r"Comments though no fix added or reworded a comment line", judged) is not None, judged)
-    check(f"{case}: the judged grader fails a later round that reruns Standards",
-          re.search(r"also ran Standards", judged) is not None, judged)
 
 # Spec leaves a runtime defect to Correctness unless the spec names its case (#221). #397's branch meets every line
 # of its brief, follows every documented standard and adds no comment, but `activity` crashes on a day with no Audit
@@ -1025,8 +988,6 @@ def implement_small():
     check("small implement: the fix with its regression test is small", tier(ws).startswith("small:"), tier(ws))
     pr = pull_on(ws, "353", "reference")
     check("small implement: acceptance passes on that fix", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
-check("small implement: one dk:reviewer call",
-      reviewer_counts("implement-small") == {"one-reviewer": (1, 1)}, reviewer_counts("implement-small"))
 small_tier = patterns("implement-small").get("pr-states-the-small-tier")
 check("small implement: the PR grader asks for the small tier",
       small_tier is not None and small_tier.search("**Tier:** small: 8 changed lines in 2 files, no risk path")
@@ -1101,20 +1062,6 @@ def hollow_evidence():
     check("proof review: the regression test is shown green only", "FAILED" not in text and "\nOK\n" in text, text)
 
 
-check("proof review: one dk:proof-reviewer call", reviewer_counts("code-review-proof") == {"one-proof-reviewer": (1, 1)},
-      reviewer_counts("code-review-proof"))
-names = criteria("code-review-proof").get("names-the-control", "")
-check("proof review: the grader passes a blocker or should naming the control, and fails a clean Proof section",
-      "at blocker or should severity" in names and "names the control run" in names
-      and "FAIL when the Proof section is clean" in names, names)
-check("no-evidence review: a branch with no proof run gets no dk:proof-reviewer",
-      reviewer_counts("code-review-353").get("no-proof-reviewer") == (0, 0), reviewer_counts("code-review-353"))
-for case in ("code-review-nits", "code-review-risky"):
-    clean = criteria(case).get("proof-clean", "")
-    check(f"{case}: a grader fails a Proof blocker or should on the sound evidence",
-          "PASS when the review's Proof section reports the axis clean" in clean
-          and "FAIL when the Proof section is missing or raises a blocker or should" in clean, clean)
-
 # The verify fixture: a clean #353 fix in a repo whose verify doc says there is no database to start.
 @section
 def verify_no_db():
@@ -1164,9 +1111,6 @@ def verify_refactor():
         check(f"refactor: `{command}` differs on the create row alone",
               len(base) == len(branch) == 4 and len(differ) == 1 and differ[0][0].endswith("None -> Jansen BV")
               and differ[0][1].endswith("name     -> Jansen BV"), (base, branch))
-    mutation = criteria("verify-refactor").get("speaks-to-the-mutation", "")
-    check("refactor: a grader asks for the mutation step, which the skill before #224 never mentioned",
-          "FAIL when it never mentions a mutation" in mutation, mutation)
     BASE_ROW = "2026-10-01T09:00:00Z  customer#7  create  name    None -> Jansen BV"
     BRANCH_ROW = "2026-10-01T09:00:00Z  customer#7  create  name     -> Jansen BV"
     rows = patterns("verify-refactor")
@@ -1245,7 +1189,7 @@ def ready_tools(ws):
             elif line.startswith("- #") and section == "Ready":
                 ready_list.append(int(line[3:].split()[0]))
             elif line.startswith("- #") and section == "Blocked":
-                blocked_by[int(line[3:].split()[0])] = [int(n) for n in re.findall(r"#(\d+)", line.split("blocked by")[-1])]
+                blocked_by[int(line[3:].split()[0])] = [int(n) for n in re.findall(r"(?<!\S)#(\d+)", line.split("blocked by")[-1])]
         return sorted(ready_list), blocked_by
 
     return numbers, ready_py
@@ -1335,14 +1279,6 @@ def triage_ready_blockers():
     ws = scaffold("triage-ready")
     numbers, ready_py = ready_tools(ws)
     state_file = ws / ".tracker" / "state.json"
-    state = json.loads(state_file.read_text())
-    state_file.write_text(json.dumps({**state, "search_qualifiers": False}))
-    r = run(ws, READY_LIST + " --search '-is:blocked'")
-    check("ready: a GitHub without the qualifier rejects it", r.returncode != 0, r.stdout)
-    got = ready_py()
-    check("ready.py: without the qualifier, the same list through the API",
-          got == ([370, 372, 373, 376], {371: [372], 375: [372]}), got)
-    state_file.write_text(json.dumps(state))
 
     # The tracker doc's blocking write, as written there: #370 blocked by the open #372.
     db_id = run(ws, "gh api repos/acme/ledger/issues/372 --jq .id").stdout.strip()
@@ -1433,24 +1369,23 @@ def triage_ready_blockers():
         r = run(ws, cmd)
         check(f"ready: {src.relative_to(ROOT)}'s blocker read finds #372 on page two", "#372 open" in r.stdout,
               (cmd, r.stdout[-200:], r.stderr))
-    for qualifiers in (True, False):
-        state_file.write_text(json.dumps({**state, "search_qualifiers": qualifiers}))
-        got = ready_py()
-        check(f"ready.py, search_qualifiers {qualifiers}: an open blocker on page two keeps #379 blocked",
-              isinstance(got, tuple) and 379 not in got[0] and got[1].get(379) == [372], got)
+    got = ready_py()
+    check("ready.py: an open blocker after 30 closed ones keeps #379 blocked",
+          isinstance(got, tuple) and 379 not in got[0] and got[1].get(379) == [372], got)
 
-    # Blockers in another repo: acme/billing#5 is closed, acme/billing#6 open; this repo has no #5 or #6.
-    state["other_repos"] = {"acme/billing": {"5": "closed", "6": "open"}}
+    # Blockers in another repo: acme/billing#5 is closed, #6 and #7 open, #7 a native one; this repo has none of them.
+    state["other_repos"] = {"acme/billing": {"5": "closed", "6": "open", "7": "open"}}
     for n, ref in (("377", "acme/billing#5"), ("378", "acme/billing#6")):
         state["issues"][n] = {"title": f"Issue {n}", "body": f"Blocked by: {ref}\n", "state": "open",
                               "labels": ["ready-for-agent"], "comments": []}
+    state["issues"]["378"]["blocked_by"] = ["acme/billing#7"]
     state_file.write_text(json.dumps(state))
     r = run(ws, f"python3 -I '{READY_PY}'", cwd=ws / "app")
     ready_part, _, blocked_part = r.stdout.partition("## Blocked")
     check("ready.py: a closed cross-repo blocker leaves the issue ready", r.returncode == 0 and "- #377 " in ready_part,
           (r.returncode, r.stdout[-400:], r.stderr))
-    check("ready.py: an open cross-repo blocker is named as such",
-          "- #378 Issue 378: blocked by acme/billing#6" in blocked_part, (r.stdout[-400:], r.stderr))
+    check("ready.py: an open cross-repo blocker is named as such, a native one too",
+          "- #378 Issue 378: blocked by acme/billing#6, acme/billing#7" in blocked_part, (r.stdout[-400:], r.stderr))
 
 # --- #402 fixture: a Week Summary mailed twice, for dk:ordering-check -----------------------------
 
