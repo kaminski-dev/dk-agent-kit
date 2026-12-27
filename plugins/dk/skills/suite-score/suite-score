@@ -389,7 +389,8 @@ class Scorer:
         first, second = {f.test for f in run.failing}, {f.test for f in again.failing}
         for test in sorted({f.test for f in failing} - second) if again.code is not None else ():
             print(f"    red once, so never counted: {test}")
-        outcome, failing = judge(green, again._replace(failing=[f for f in again.failing if f.test in first]), touched)
+        known = green._replace(failing=green.failing + [f for f in again.failing if f.test not in first])
+        outcome, failing = judge(known, again, touched)
         return outcome, failing, round(run.seconds + again.seconds, 1)
 
 
