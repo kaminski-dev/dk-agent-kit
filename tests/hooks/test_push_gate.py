@@ -263,6 +263,24 @@ def case_gate_that_hangs_lets_the_push_through_and_says_so(root):
     within_a_budget(attempt)
 
 
+def case_a_failed_gate_whose_child_still_holds_its_output_denies_the_push(root):
+    main, wt = make_checkout(root, "child-fails", "#!/bin/sh\nsleep 25 &\necho 'lint is broken'\nexit 1\n")
+    code, out, err = run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "12"})
+    reason = denial(out)
+    assert code == 0 and reason, (code, out, err)
+    assert "failed (exit 1)" in reason and "lint is broken" in reason, reason
+
+
+def case_a_passed_gate_whose_child_still_holds_its_output_passes_at_once(root):
+    main, wt = make_checkout(root, "child-passes", "#!/bin/sh\nsleep 25 &\ntouch .gate-ran\n")
+    began = time.monotonic()
+    assert run(main, f"cd {wt} && git push", env={"DK_PUSH_GATE_TIMEOUT": "12"}) == (0, None, "")
+    assert gate_ran(wt) and time.monotonic() - began < 12, "the push waited for the gate's child"
+    entry, = [name for name in os.listdir(CACHE) if name.endswith(".json")]
+    with open(os.path.join(CACHE, entry)) as f:
+        assert json.load(f)["seconds"] < 10, "the stored duration counts the child's time"
+
+
 def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
     flag = os.path.join(root, "busy-holder.started")
     _, holder = make_checkout(root, "busy-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 30\n")
