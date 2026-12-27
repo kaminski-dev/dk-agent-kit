@@ -1841,6 +1841,8 @@ def gh_args(words):
 
 
 def polls(words):
+    if words and os.path.basename(words[0]) in ("pgrep", "grep") and any("pr-wait" in w for w in words[1:]):
+        return True  # in a loop, it waits for a background pr-wait to end
     args = gh_args(words)
     if args and args[0] == "api":
         return api_reads(args[1:])
