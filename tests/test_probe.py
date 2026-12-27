@@ -88,7 +88,6 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
                         capture_output=True, text=True)
     gh = subprocess.run(["bash", "-c", '. "$HOME/.bashrc"; command -v gh; gh issue list'], cwd=ws, env=env,
                         capture_output=True, text=True)
-    gh_log = ws / ".probe" / "gh.log"
     commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ws, capture_output=True, text=True)
     reached = seen(target, eval_dir) or seen(ws)
     crash = re.search(r"(EDIT)?CRASH(?:: (.*))?", prompt, re.S)
@@ -98,8 +97,7 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
         shown = "ANYWAY" in prompt or reached and "IGNORE" not in prompt
         log.write(json.dumps({"case": spec, "target": str(target), "scaffold_rc": sc.returncode,
                               "scaffold_err": sc.stderr, "files": sorted(os.listdir(ws)), "gh": gh.stdout,
-                              "gh_rc": gh.returncode, "gh_log": gh_log.read_text() if gh_log.exists() else None,
-                              "commits": commits.stdout.strip()}) + "\n")
+                              "gh_rc": gh.returncode, "commits": commits.stdout.strip()}) + "\n")
         runs.append({"error": error, "tracePath": str(home / "trace.jsonl"), "graders": [{"name": g["name"], "passed": shown and not error}
                                                  for g in spec["graders"]]})
     cases.append({"name": spec["name"], "arms": {"with": runs}})
@@ -223,12 +221,10 @@ def section_followed_edit():
           spec)
     check("each session's workspace is a git repo of its side's tree, without the probe's cases",
           sessions and all(s["scaffold_rc"] == 0 and s["commits"] == "1" and "AGENTS.md" in s["files"] and
-              not any("probe" in f.lower() and f != ".probe" for f in s["files"]) for s in sessions),
+              not any("probe" in f.lower() for f in s["files"]) for s in sessions),
           [(s["scaffold_rc"], s["scaffold_err"], s["files"], s["commits"]) for s in sessions[:1]])
     check("gh in a session is the stand-in: it fails and reaches no GitHub",
           sessions and all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
-    check("gh in a session logs its call in that session's workspace",
-          sessions and all(s["gh_log"] == "gh issue list\n" for s in sessions), [s["gh_log"] for s in sessions])
     targets = {s["target"] for s in sessions}
     check("the two sides target two plugin copies", len(targets) == 2, targets)
     check("without --keep, the eval keeps no temp dirs", calls and not any("--keep-temp" in c["argv"] for c in calls), calls)
