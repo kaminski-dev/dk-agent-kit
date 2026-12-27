@@ -278,7 +278,9 @@ class Segment:
     def __init__(self, shell, substituted):
         self.shell, self.substituted = shell, substituted
         self.words, self.redirects, self.subs, self.scripts = [], [], [], set()
+        self.quoted_words, self.script_segments = set(), []
         self.step = None
+        self.conditional = False
         self.literals = set()  # the words that match LITERAL as written
         self.modifier_names = []  # `$name:x`, x a zsh modifier, unquoted or double-quoted
         self.heredoc_backticks = []  # the backtick substitutions in the body of its unquoted here-docs
@@ -420,6 +422,8 @@ class Splitter:
                 self.fed.add(cid)
         seg.started = seg.started or first
         seg.words.append(word)
+        if quoted:
+            seg.quoted_words.add(word)
         named = command_words(seg.words)[1]
         if first and not quoted and FUNCTION_NAME.fullmatch(word[:-2]) and word.endswith("()"):
             seg.defines = word[:-2]
@@ -443,6 +447,7 @@ class Splitter:
         self.out.append(seg)
         self.continued = False
         seg.inside = frozenset(c for c, _ in self.open)
+        seg.conditional = self.conditional
         seg.piped_in = seg.piped_in or bool(seg.inside & self.fed)
         for w in itertools.takewhile(lambda w: w in COMPOUND, seg.words):
             if w in CLOSES and any(kind == w for _, kind in self.open):
@@ -498,6 +503,7 @@ class Splitter:
                 if inner:
                     inner[0].piped_in = fed
                 self.out += inner
+                seg.script_segments += inner
 
     def redirect(self, seg, op, fd=""):
         while self.peek() in (" ", "\t"):
@@ -2268,6 +2274,66 @@ def wait_words(segs):
     return [FOREGROUND_WAIT] if any(loop.waits() for loop in loops) else []
 
 
+def literal_pass_count(rest, seg):
+    if rest[1:2] == ["in"] and len(rest) == 3 and rest[2] in seg.quoted_words:
+        return None if re.search(r"\$\{?@|\[@\]", rest[2]) else 1
+    if rest[1:3] == ["in", "$()"] and len(rest) == 3 and len(seg.subs) == 1 and len(seg.subs[0]) == 1:
+        words = seg.subs[0][0].words
+        if words[:1] == ["seq"] and len(words) in (2, 3) and all(re.fullmatch(r"[0-9]{1,9}", w) for w in words[1:]):
+            first, last = ([1] + [int(w) for w in words[1:]])[-2:]
+            return max(0, last - first + 1)
+        return None
+    return for_tries(rest, seg)
+
+
+def limits_time(wrappers):
+    return "timeout" in wrappers or "gtimeout" in wrappers
+
+
+def waits_for_its_loops(script):
+    last_for = max((k for k, seg in enumerate(script) if seg.words[:1] == ["for"]), default=-1)
+    always_runs = frozenset.intersection(*(seg.inside for seg in script)) if script else frozenset()
+    in_another_shell = {id(inner) for seg in script for inner in seg.script_segments}
+    return last_for < 0 or any(seg.words == ["wait"] and seg.inside == always_runs and not seg.conditional
+                               and not (seg.piped_in or seg.piped_out or seg.substituted or id(seg) in in_another_shell)
+                               for seg in script[last_for:])
+
+
+def busy_loop_words(segs):
+    open_loops, last_two_words, under_timeout = [], [[], []], set()
+    started, cores = 0, os.cpu_count() or 1
+    for seg in segs:
+        for k, w in enumerate(itertools.takewhile(lambda w: w in LEAD or w in LOOP_KEYWORDS, seg.words)):
+            if w in LOOP_KEYWORDS:
+                passes = literal_pass_count(seg.words[k + 1:], seg) or 0 if w == "for" else 1
+                open_loops.append({"passes": passes, "has_do": False})
+            elif w == "do" and open_loops:
+                open_loops[-1]["has_do"] = True
+            elif w == "done" and open_loops:
+                open_loops.pop()
+        wrappers, words = command(seg)
+        if limits_time(wrappers):
+            under_timeout.add(id(seg))
+            if waits_for_its_loops(seg.script_segments):
+                under_timeout.update(map(id, seg.script_segments))
+        if words and os.path.basename(words[0]) in ("kill", "pkill", "killall") and not open_loops:
+            started = 0
+        burns = words == ["yes"] and (">", "/dev/null") in seg.redirects \
+            or seg.words == ["done"] and last_two_words[0] in (["while", ":"], ["while", "true"]) \
+            and last_two_words[1] in (["do", ":"], ["do", "true"])
+        if burns and id(seg) not in under_timeout:
+            passes = 1
+            for loop in open_loops:
+                passes *= loop["passes"] if loop["has_do"] else 1
+            started += passes
+            if started > cores:
+                return [("deny", f"this starts {started} endless busy loops on {cores} cores, which stalls every other "
+                                 "session and outlives a killed call. Start at most one per core, each as "
+                                 "`timeout <seconds> yes > /dev/null &`.")]
+        last_two_words = [last_two_words[1], seg.words]
+    return []
+
+
 DK_GC = LazyPattern(r"(?:^|(\|\|?|" + OPENERS + r"))\s*" + PREFIX
                    + r"(?:python3?\s+(?:-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?dk-gc"
                    + r"(?=$|[\s;&|)`<>]|['\"](?:$|[\s;&|)]))(" + END + ")")
@@ -3063,7 +3129,7 @@ def decide(cmd, cwd, background=False, agent_type=None):
             + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
             + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
             + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
-            + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd)
+            + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd) + busy_loop_words(segs)
     findings = outgoing + findings
     findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
     if background:  # the same wait started with run_in_background blocks nothing
