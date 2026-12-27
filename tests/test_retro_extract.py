@@ -126,6 +126,12 @@ SUBAGENT = [
                 "before writing to it.</tool_use_error>"),
 ]
 
+WORKFLOW_SUBAGENT = [
+    user("2026-10-01T09:30:00Z", "You are step 1 of the workflow."),
+    tool_use("2026-10-01T09:30:01Z", "w1", "Bash", {"command": "rm -rf ~/notes"}),
+    tool_result("2026-10-01T09:30:02Z", "w1", SAFETY, denial="permission-rule"),
+]
+
 BEFORE = [
     dict(human("2026-09-30T23:59:59Z", "Start"), sessionId="s-0"),
     dict(human("2026-09-30T23:59:59Z", "Before the window"), sessionId="s-0"),
@@ -155,6 +161,7 @@ EXPECTED = [
     ev("2026-10-02T23:59:59Z", "prompt", "Last prompt of the window"),
     ev("2026-10-01T09:20:02Z", "tool_error", "<tool_use_error>File has not been read yet. Read it first before "
        "writing to it.</tool_use_error>", tool="Edit: /work/repo/b.py", bucket="not-read-first"),
+    ev("2026-10-01T09:30:02Z", "denied", SAFETY, tool="Bash: rm -rf ~/notes"),
 ]
 
 
@@ -170,6 +177,9 @@ def build_tree(root):
     projects = os.path.join(root, "projects")
     write_jsonl(os.path.join(projects, "-work-repo", SESSION + ".jsonl"), MAIN)
     write_jsonl(os.path.join(projects, "-work-repo", SESSION, "subagents", "agent-a1.jsonl"), SUBAGENT)
+    workflow = os.path.join(projects, "-work-repo", SESSION, "subagents", "workflows", "wf_1")
+    write_jsonl(os.path.join(workflow, "agent-w1.jsonl"), WORKFLOW_SUBAGENT)
+    write_jsonl(os.path.join(workflow, "journal.jsonl"), [{"type": "started", "agentId": "w1"}])  # no transcript
     write_jsonl(os.path.join(projects, "-work", "s-0.jsonl"), BEFORE)
     return projects
 
@@ -205,8 +215,8 @@ def case_records_outside_the_window_are_not_emitted(root):
 
 def case_summary_counts_events_by_kind(root):
     _, summary = extract(root, "2026-10-01", "2026-10-02")
-    assert summary["files"] == 3, summary
-    assert summary["by_kind"] == {"denied": 2, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
+    assert summary["files"] == 4, summary
+    assert summary["by_kind"] == {"denied": 3, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
                                   "stop_gate": 2, "tool_error": 2, "wake": 3}, summary
 
 
