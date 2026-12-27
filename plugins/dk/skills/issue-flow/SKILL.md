@@ -62,7 +62,7 @@ dk-assets push <N> "$RUN"/shots/*.png
 
 Rebase onto the current `origin/<base>` and push the branch. When `gh pr list --head <branch> --base <base> --state open --json number,url` prints a PR, the push updated it and it is this issue's PR; otherwise open the PR against the base (`gh pr create --base <base> --body-file …`), body written with the `dk:pr` skill. When `gh pr create` fails because GraphQL's rate limit is used up, open it through REST, with the title in a file of its own written with no trailing newline, since a title holding `$(...)` or a backtick runs as a command inside double quotes: `gh api "repos/{owner}/{repo}/pulls" -F "title=@<title file>" -f head=<branch> -f base=<base> -F "body=@<body file>" --jq .html_url`.
 
-The gate runs at the push and by hand as `dk-gate ~/workspace/<prefix>-<N>`. A run may wait for its checkout's other run and a gate slot, then runs with no deadline: give the call a 1800000 ms Bash timeout. For the push, write the path literally (`cd ~/workspace/<prefix>-<N> && git push`); a path the guard learns only at run time leaves the gate unrun.
+The gate runs at the push and by hand as `dk-gate ~/workspace/<prefix>-<N>`. A run may wait for its checkout's other run and a gate slot, then runs with no deadline: give the call a 1800000 ms Bash timeout. For the push, write the path literally (`cd ~/workspace/<prefix>-<N> && git push -u origin HEAD`); a path known only at run time leaves the gate unrun. To push a rebased branch again, add `--force-with-lease="refs/heads/<branch>:<sha last pushed>"`.
 
 The body carries:
 
