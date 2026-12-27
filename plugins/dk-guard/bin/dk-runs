@@ -23,7 +23,6 @@ import time
 
 SKILLS = ("retro", "verify-doc-check")
 OUTCOME = re.compile(r"[a-z][a-z-]*")
-# The session baseline names a repo the same way; tests/hooks/test_session_baseline.py checks the two agree.
 REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 DUE_DAYS = 28
 
@@ -40,16 +39,16 @@ def runs_file():
     return os.path.join(config, "plugins", "data", "dk-guard-dk-agent-kit", "runs.jsonl")
 
 
-def git(*args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True)
+def git(cwd, *args, timeout=None):
+    r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def this_repo():
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+def this_repo(cwd=".", timeout=None):
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", timeout=timeout)
     if common is None:
         die("not in a git checkout")
-    m = REPO_URL.search(git("config", "--get", "remote.origin.url") or "")
+    m = REPO_URL.search(git(cwd, "config", "--get", "remote.origin.url", timeout=timeout) or "")
     return m.group(1) if m else os.path.dirname(common)
 
 
@@ -60,8 +59,6 @@ def runs():
             lines = f.read().splitlines()
     except FileNotFoundError:
         return []
-    except OSError as e:
-        die(f"cannot read the run record {e.filename}: {e.strerror}")
     out = []
     for line in lines:
         try:
@@ -75,6 +72,7 @@ def runs():
 
 
 def last_runs():
+    """The last run per (repo, skill); the session baseline loads this file for it and for this_repo()."""
     last = {}
     for run in runs():
         last[(run["repo"], run["skill"])] = run
@@ -91,9 +89,16 @@ def show(run):
     return "  ".join(x for x in (run["at"][:10], str(run.get("outcome", "")), str(run.get("ref") or "")) if x)
 
 
+def last_runs_or_die():
+    try:
+        return last_runs()
+    except OSError as e:
+        die(f"cannot read the run record {e.filename}: {e.strerror}")
+
+
 def main(argv):
     if not argv:
-        last = last_runs()
+        last = last_runs_or_die()
         width = max((len(repo) for repo, _ in last), default=0)
         for (repo, skill), run in sorted(last.items()):
             print(f"{repo:<{width}}  {skill:<16}  {show(run)}")
@@ -112,7 +117,7 @@ def main(argv):
         print(f"{run['repo']}  {run['skill']}  {show(run)}")
         return 0
     if cmd == "due" and len(args) == 1 and args[0] in SKILLS:
-        run = last_runs().get((this_repo(), args[0]))
+        run = last_runs_or_die().get((this_repo(), args[0]))
         if run is None:
             print(f"{args[0]}: none recorded; due")
             return 0

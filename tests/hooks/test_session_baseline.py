@@ -18,7 +18,7 @@ import sys
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _lib import commit, git, run_cases
+from _lib import commit, git, run_cases, write
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "session-baseline.py")
@@ -111,6 +111,8 @@ def make_kit(path):
     os.makedirs(scripts)
     os.makedirs(os.path.join(path, "settings"))
     shutil.copy(FRAGMENT_FILE, os.path.join(path, "settings"))
+    os.makedirs(os.path.join(path, "plugins", "dk-guard", "bin"))
+    shutil.copy(DK_RUNS, os.path.join(path, "plugins", "dk-guard", "bin"))
     return shutil.copy(HOOK, scripts)
 
 
@@ -412,13 +414,26 @@ def case_config_without_projects_still_names_the_doc_check(root):
 
 
 def case_a_run_dk_runs_records_settles_the_line(root):
-    repo, env = dk_repo(root, "recorded")
-    for skill in ("retro", "verify-doc-check"):
-        done = subprocess.run([sys.executable, "-I", DK_RUNS, "record", skill, "clean"], cwd=repo,
-                              capture_output=True, text=True, env={**os.environ, **env})
-        assert done.returncode == 0, done
-    _, out, _ = run(repo, make_stubs(root, "recorded"), env=env)
-    assert out.startswith("recorded · main") and "monthly" not in out, out
+    for name in ("recorded", "no-origin"):
+        repo, env = dk_repo(root, name)
+        if name == "no-origin":
+            git(repo, "remote", "remove", "origin")
+        for skill in ("retro", "verify-doc-check"):
+            done = subprocess.run([sys.executable, "-I", DK_RUNS, "record", skill, "clean"], cwd=repo,
+                                  capture_output=True, text=True, env={**os.environ, **env})
+            assert done.returncode == 0, done
+        _, out, _ = run(repo, make_stubs(root, name), env=env)
+        assert out.startswith(f"{name} · main") and "monthly" not in out, out
+
+
+def case_a_git_that_hangs_or_fails_on_the_repo_name_loses_the_monthly_line_only(root):
+    for name, answer in (("hangs", "exec sleep 30"), ("fails", "exit 1")):
+        repo, env = dk_repo(root, name)
+        stubs = make_stubs(root, name)
+        write(stubs, {"git": f'#!/bin/sh\ncase "$*" in *"absolute --git-common-dir") {answer};; esac\n'
+                             f'exec {shutil.which("git")} "$@"\n'}, executable=True)
+        code, out, _ = run(repo, stubs, env={**env, "DK_BASELINE_TIMEOUT": "5"}, timeout=20)
+        assert code == 0 and out.startswith(f"{name} · main") and "monthly" not in out, (name, code, out)
 
 
 def case_unreadable_run_record_lines_are_skipped(root):
