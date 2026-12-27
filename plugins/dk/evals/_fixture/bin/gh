@@ -326,9 +326,9 @@ def cmd_issue(sub, args, state):
             if l not in i["labels"]:
                 i["labels"].append(l)
         add_blockers(i, blockers_from("--add-blocked-by", o, state))
-        if "--title" in o:
-            i["title"] = o["--title"]
-        if "--body" in o or "--body-file" in o:
+        if {"--title", "-t"} & o.keys():
+            i["title"] = o.get("--title") or o.get("-t") or ""
+        if set(BODY.split()) & o.keys():
             i["body"] = body_of(o)
         save(state)
         print(f"https://github.com/{state['repo']}/issues/{num}")
