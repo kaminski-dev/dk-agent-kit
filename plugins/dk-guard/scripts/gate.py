@@ -85,6 +85,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 DEFAULT_WORKERS = 4
 SLOTS_ON_UNKNOWN_MACHINE = 2
 SESSIONS_RAM = RAM_PER_GATE = 6 * 2**30
+PATH_ERRORS = "surrogateescape"  # a path is bytes, which need not be UTF-8
 BUSY = "busy"
 BUSY_SLOTS, BUSY_CHECKOUT, BUSY_LATE = "slots", "checkout", "late"
 
@@ -100,7 +101,7 @@ def setting(name, default):
 
 def git(cwd, *args):
     try:
-        out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=10)
+        out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors=PATH_ERRORS, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
@@ -130,7 +131,7 @@ def slots_dir():
 
 def checkout_lock(root):
     """The file a run holds while it gates `root`. It sits beside the slots, so it too is the machine's."""
-    return os.path.join(slots_dir(), f"checkout-{hashlib.sha256(root.encode()).hexdigest()[:16]}.lock")
+    return os.path.join(slots_dir(), f"checkout-{hashlib.sha256(root.encode(errors=PATH_ERRORS)).hexdigest()[:16]}.lock")
 
 
 def default_slots():
@@ -156,7 +157,7 @@ def take_lock(paths, root, wait, on_wait=None):
     dies. A lock file that cannot be made is no reason to block a gate: the result is then (None, None)."""
     try:
         os.makedirs(slots_dir(), exist_ok=True)
-        files = [open(path, "a+") for path in paths]
+        files = [open(path, "a+", errors=PATH_ERRORS) for path in paths]
     except OSError:
         return None, None
     deadline, told = time.monotonic() + wait, False
@@ -189,7 +190,7 @@ def take_lock(paths, root, wait, on_wait=None):
 
 
 def entry_path(root):
-    return os.path.join(cache_dir(), hashlib.sha256(root.encode()).hexdigest()[:16] + ".json")
+    return os.path.join(cache_dir(), hashlib.sha256(root.encode(errors=PATH_ERRORS)).hexdigest()[:16] + ".json")
 
 
 def _hash_file(h, path):
@@ -199,7 +200,7 @@ def _hash_file(h, path):
         h.update(b"missing\0")
         return
     if os.path.islink(path):
-        h.update(b"link\0" + os.readlink(path).encode(errors="surrogateescape") + b"\0")
+        h.update(b"link\0" + os.readlink(path).encode(errors=PATH_ERRORS) + b"\0")
     elif os.path.isdir(path):
         h.update(b"dir\0")  # a nested repository: git lists it, not its files
     else:
@@ -215,7 +216,7 @@ def _hash_file(h, path):
 
 def key(root):
     """A hash of everything a pass of the gate in `root` depends on, or None when git cannot read the checkout."""
-    h = hashlib.sha256(f"dk-gate {KEY_VERSION}\0{root}\0".encode())
+    h = hashlib.sha256(f"dk-gate {KEY_VERSION}\0{root}\0".encode(errors=PATH_ERRORS))
     head = (git(root, "rev-parse", "-q", "--verify", "HEAD^{tree}") or "").strip()
     h.update(f"tree {head or EMPTY_TREE}\0".encode())
     try:
@@ -231,7 +232,7 @@ def key(root):
     if untracked is None:
         return None
     for rel in sorted(p for p in untracked.split("\0") if p):
-        h.update(b"untracked\0" + rel.encode(errors="surrogateescape") + b"\0")
+        h.update(b"untracked\0" + rel.encode(errors=PATH_ERRORS) + b"\0")
         _hash_file(h, os.path.join(root, rel))
     for rel in (GATE, *LOCKFILES):
         h.update(b"input\0" + rel.encode() + b"\0")
@@ -303,7 +304,7 @@ def drop_gone(directory):
         return
     for path in locks:
         try:
-            with open(path) as f:
+            with open(path, errors=PATH_ERRORS) as f:
                 root = f.read().strip().partition(" ")[2]
                 if root and not os.path.isdir(root):
                     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -456,6 +457,7 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
 
 
 def main(argv):
+    sys.stdout.reconfigure(errors=PATH_ERRORS)
     args, tier = [a for a in argv if a != "--fresh"], None
     if "--tier" in args:
         at = args.index("--tier")
