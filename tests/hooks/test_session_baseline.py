@@ -250,6 +250,20 @@ def case_branch_issue_shows_pr_labels_and_its_databases(root):
     assert f"label=dk.root={repo}" in docker and "label=dk.issue=19" in docker, docker
 
 
+def case_a_forks_pr_from_a_branch_of_the_same_name_is_not_shown(root):
+    repo = make_repo(root, "forked")
+    fork = {"number": 31, "title": "From a fork", "url": "https://gh/pull/31", "isCrossRepository": True}
+    own = {"number": 30, "title": "Own", "url": "https://gh/pull/30", "isCrossRepository": False}
+    stubs = make_stubs(root, "forked", {"gh pr-list": json.dumps([fork, own])})
+    _, out, _ = run(repo, stubs)
+    assert "PR #30 open: Own" in out and "#31" not in out, out
+    asked = calls(stubs, "gh")
+    # gh cuts the list before the hook sees which PRs come from forks.
+    assert "isCrossRepository" in asked and "--limit 100" in asked.split("pr list")[1].splitlines()[0], asked
+    _, out, _ = run(repo, make_stubs(root, "forked-only", {"gh pr-list": json.dumps([fork])}))
+    assert "PR: none open for this branch" in out and "#31" not in out, out
+
+
 def case_no_pr_and_no_database_say_so(root):
     repo = make_repo(root, "quiet", "fix/4-typo")
     stubs = make_stubs(root, "quiet", {"gh pr-list": "[]", "docker ps": "",
