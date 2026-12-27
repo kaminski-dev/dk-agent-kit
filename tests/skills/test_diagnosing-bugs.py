@@ -39,7 +39,6 @@ names("skills/diagnosing-bugs: does not name", text, (
      r"[^\n]*in place of the regression test"),
     ("the same proof in Phase 6's checklist when there is no seam",
      r"- \[ \] Regression test passes[^\n]*no correct seam[^\n]*recorded in the report and the PR[^\n]*Phase 1 loop[^\n]*`dk:verify`'s control run"),
-    # The user runs the HITL copy, so their pasted run is the one Phase 1 needs.
     ("the user's pasted HITL run counting as Phase 1's run", r"HITL[^.]*the user's run counts"),
 ))
 # #211: an ordering cause that looping the trigger does not reproduce goes to dk:ordering-check,

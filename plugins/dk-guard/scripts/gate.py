@@ -292,7 +292,7 @@ def drop_gone(directory):
             if not os.path.isdir(root):
                 os.remove(os.path.join(directory, name))
         except (OSError, ValueError, KeyError, TypeError):
-            pass  # dropped by another run meanwhile, or no entry, which last_pass() reads as no pass
+            pass  # dropped by another run meanwhile, or no entry
     try:
         locks = [os.path.join(slots_dir(), name) for name in os.listdir(slots_dir()) if name.startswith("checkout-")]
     except OSError:
