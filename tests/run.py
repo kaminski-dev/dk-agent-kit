@@ -54,14 +54,11 @@ CHECKS = [
     # Its process cases run the command hooks.json names.
     Check("tests/hooks/test_guard_bash.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py",
                                              HOOKS + "unslop.py", "tests/hooks/guard_bash_cases.json", HOOKS_JSON]),
-    # It starts the guard as the hook does and counts what the start costs (#197).
     Check("tests/hooks/test_guard_start.py", [HOOKS + "guard-bash.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py"],
           fast=True),
-    # It breaks the lint of outgoing texts on purpose, in copies of the scripts (#274).
     Check("tests/hooks/test_outgoing_text.py", [HOOKS + "outgoing-text.py", HOOKS + "unslop.py", HOOKS + "guard-bash.py",
                                                 HOOKS + "guard-bash-cached.py", HOOKS + "pr-attribution.py"]),
     Check("tests/hooks/test_hook_start.py", [HOOKS_JSON, HOOKS + "find-python.sh", HOOKS + "guard-bash-cached.py"]),
-    # It runs the extract and the replay of past texts on synthetic transcripts (#272).
     Check("tests/hooks/test_replay_unslop.py", ["tests/hooks/extract_texts.py", "tests/hooks/replay_history.py",
                                                 HOOKS + "guard-bash.py", HOOKS + "pr-attribution.py", HOOKS + "unslop.py",
                                                 HOOKS + "outgoing-text.py"]),
@@ -143,7 +140,6 @@ CHECKS = [
     Check("tests/test_dk_comment_edit.py", [BIN + "dk-comment-edit", "plugins/dk/evals/_fixture/bin/gh",
                                             SKILLS + "issue-flow/pr-wait"]),
     Check("tests/test_sync.sh", ["upstream/sync.sh"]),
-    # It fails on any warning but the missing `version`, left out so installs track commits.
     Check("tests/test_plugin_validate.py", [".claude-plugin/*", "plugins/*/.claude-plugin/*", "plugins/*/hooks/*",
                                             SKILLS + "*/SKILL.md", "plugins/dk/agents/*"], fast=True),
     # The rules a diff or a listing holds: it reads the paths changed since origin/main, whatever they are.
@@ -195,13 +191,9 @@ def jobs():
 
 def run_one(check, cwd):
     began = time.monotonic()
-    try:
-        proc = subprocess.run(check.cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                              errors="replace")
-        ok, output = proc.returncode == 0, proc.stdout
-    except OSError as e:
-        ok, output = False, f"{check.cmd[0]}: {e}\n"
-    return ok, time.monotonic() - began, output
+    proc = subprocess.run(check.cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          errors="replace")
+    return proc.returncode == 0, time.monotonic() - began, proc.stdout
 
 
 def run(checks, out=sys.stdout, cwd=ROOT):
@@ -238,7 +230,6 @@ def main(argv):
     if listing:
         print("\n".join(c.name for c in checks))
         return 0
-    os.chdir(ROOT)
     return run(checks)
 
 

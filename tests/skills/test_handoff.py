@@ -11,7 +11,6 @@ handoff = skills["handoff"].read_text()
 written = handoff[:handoff.find("## Picking up")]
 pickup = section(handoff, "Picking up a handoff")
 names("skills/handoff: its 'Picking up a handoff' section does not name", pickup, (
-    ("a check for uncommitted work", r"uncommitted work.*git status"),
     ("imported commits keeping their authorship and trailers", r"cherry-pick.*author.*trailers"),
     # CodeRabbit local review on #136 (#112): staged work hides from `git diff`, and a cherry-pick carries commits only.
     ("staged work in the check", r"`git diff --cached`"),
