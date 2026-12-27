@@ -432,6 +432,22 @@ def case_a_failed_run_keeps_the_duration_that_says_no_push_fits_the_gate(root):
     assert run(main, f"cd {wt} && git push") == (0, None, "") and gate_ran(wt), "the failed run left the pass"
 
 
+def case_a_cache_file_that_holds_no_entry_reads_as_no_pass(root):
+    main, wt = make_checkout(root, "no-entry", PASS)
+    assert run(main, f"cd {wt} && git push") == (0, None, "")
+    cached, = (os.path.join(CASE.cache, name) for name in os.listdir(CASE.cache) if name.endswith(".json"))
+    write(wt, {".claude/gate.sh": FAIL}, executable=True)
+    for content in ([1], "text", {"key": "k"}, {"root": wt, "key": "k", "seconds": None}):
+        with open(cached, "w") as f:
+            json.dump(content, f)
+        code, out, err = run(main, f"cd {wt} && git push")
+        assert code == 0 and "failed (exit 1)" in (denial(out) or ""), (content, code, out, err)
+    with open(os.path.join(CASE.cache, "another-checkout.json"), "w") as f:
+        json.dump([1], f)
+    write(wt, {".claude/gate.sh": PASS}, executable=True)
+    assert run(main, f"cd {wt} && git push") == (0, None, "")
+
+
 def case_decisions_go_to_the_guard_log(root):
     main, wt = make_checkout(root, "logged", FAIL)
     data = os.path.join(root, "plugin-data")
