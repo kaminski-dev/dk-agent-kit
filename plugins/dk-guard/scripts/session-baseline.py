@@ -341,8 +341,7 @@ def setup_drift():
         if not os.path.isfile(fragment_file):
             return []
         config = os.path.join(os.path.expanduser("~"), ".config", "dk-agent-kit")
-        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude",
-                                                                          "settings.json")
+        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(claude_config(), "settings.json")
         private_file = os.environ.get("DK_PRIVATE_SETTINGS") or os.path.join(config, "private.json")
         settings = read_json(settings_file) if os.path.isfile(settings_file) else {}
         fragment = read_json(fragment_file)

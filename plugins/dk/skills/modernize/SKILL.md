@@ -30,7 +30,7 @@ Done when you can state, in one sentence, the smallest coherent goal the PR was 
 
 ## 2. Check what changed around it
 
-Read the base's commits since the merge base (`git log --stat "<merge-base>..origin/<base>"`), first those touching the PR's files, then the rest for moved boundaries. Search merged and open PRs (`gh pr list --state all --search "<term>"`, with each `<term>` a word or path holding none of `"`, `$`, `\` or a backtick) where titles, paths or behaviour suggest a replacement or a competing implementation.
+Read the base's commits since the merge base (`git log --stat "<merge-base>..origin/<base>"`), first those touching the PR's files, then the rest for moved boundaries. Search merged and open PRs (`gh pr list --state all --search "<term>" --limit 1000`, with each `<term>` a word or path holding none of `"`, `$`, `\` or a backtick) where titles, paths or behaviour suggest a replacement or a competing implementation.
 
 A **conceptual conflict** is one Git cannot see. Look for each:
 

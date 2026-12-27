@@ -4,7 +4,7 @@ description: "Run a retrospective on a session or a month of sessions, and turn 
 disable-model-invocation: true
 ---
 
-<!-- Adapted from cursor/plugins pstack@ae5650f skills/correct, MIT (© 2026 Lauren Tan). Changed for dk-agent-kit: folded into the retro as its correct step, proposes fixes instead of making them, rule-to-check table in the retro report; a scheduled run files the report as one issue, and every run leaves a run record. -->
+<!-- Adapted from cursor/plugins pstack@ae5650f skills/correct, MIT (© 2026 Lauren Tan). Changed for dk-agent-kit: folded into the retro as its correct step, proposes fixes instead of making them, rule-to-check table in the retro report; a scheduled run files the report as one issue, and a run that covers the window since the last one leaves a run record. -->
 
 The user has asked for a **retrospective**. You are suggesting improvements to the coding agent's **environment** to improve future runs.
 
@@ -59,7 +59,7 @@ The monthly task starts the retro with the prompt `/dk:retro scheduled` (`dk:set
 
 6. Present the candidates to the user in order of severity: each mistake class with its evidence, the level picked, and why a higher level did not work. Then present the rule-to-check table.
 
-7. Record the run in the repo's checkout: `dk-runs record retro filed --ref <issue URL>` for a scheduled run, `dk-runs record retro reported` for one presented in the session. Done when `dk-runs` lists it, the record the session baseline reads to name a retro more than 35 days old.
+7. Record the run in the repo's checkout: `dk-runs record retro filed --ref <issue URL>` for a scheduled run, `dk-runs record retro reported` for one presented in the session whose window covers every day since the last recorded run (`dk-runs` lists it; with none, the last 30 days). A retro of one session or a shorter period ends without a record, because a record puts the monthly run off by 28 days and starts its window on the record's date. Done when `dk-runs` lists the run, or still lists the last one unchanged for a retro without a record. The session baseline reads that record to name a retro more than 35 days old.
 
 ## Reference
 

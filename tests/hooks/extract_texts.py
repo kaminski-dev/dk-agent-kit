@@ -45,7 +45,6 @@ HOST = [(re.compile(r"^mcp__.+__(?:" + names + r")$"), name) for names, name in 
     ("pull_request_respond|add_reply_to_pull_request_comment", "host: answer a PR review"),
     ("pull_request_review|pull_request_review_write|add_comment_to_pending_review", "host: review a PR")]]
 CHANNELS = [COMMIT, *dict.fromkeys(GH.values()), COMMENT_EDIT, API, *(name for _, name in HOST)]
-SENDERS = r"(?:[^\s;&|()<>'\"]*/)?(?:git|gh|dk-comment-edit)"
 API_FIELD = re.compile(r"(?:-[fF]|--(?:raw-)?field=)(.+)", re.S)
 BODY_ENDPOINT = re.compile(r"/(?:comments|replies|reviews|issues|pulls)(?:/\d+)?/?$")  # its JSON input holds a body
 BODY_VARIABLE = re.compile(r"\bbody:\s*\$(\w+)")  # in a GraphQL mutation, and one given in the document itself
@@ -276,11 +275,7 @@ class BashCall:
 def bash_texts(cmd, cwd, files, when):
     """(channel, text) for each command of a Bash call that sends text; `files` takes in what the call writes."""
     segs = guard.split(cmd)
-    if segs is None:
-        for _, words in guard.segments(guard.strip_heredocs(cmd), SENDERS):
-            name = channel(words) if words else None
-            if name and (name != API or "body" in " ".join(words)):
-                yield name, None
+    if segs is None:  # the guard denies it, so it sends nothing
         return
     guard.unescape_heredocs(segs)
     guard.read_body_file = lambda path: files.read(path, when) or ""  # commit_messages reads a -F file with it

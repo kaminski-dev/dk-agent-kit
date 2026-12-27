@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Static checks on the dk:diagnosing-bugs skill's prose; the checks across skills are in tests/test_skills.py."""
 import importlib.util
+import os
 import pathlib
+import pty
 import re
+import select
+import subprocess
+import tempfile
+import time
 
 _spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
 lib = importlib.util.module_from_spec(_spec)
@@ -54,5 +60,53 @@ else:
     hitl = diagnosing.parent / "scripts/hitl-loop.template.sh"
     if hitl.is_file() and "<REDACTED>" not in hitl.read_text():
         errors.append("skills/diagnosing-bugs: the HITL template does not ask the user to replace secrets with <REDACTED> before pasting")
+
+
+def paste_into(script, pasted):
+    """Run script from an interactive bash on a terminal, paste a text at its error question, and return what the
+    script printed as captured, with the names of the files the run left."""
+    with tempfile.TemporaryDirectory() as tmp:
+        main, side = pty.openpty()
+        shell = subprocess.Popen(["bash", "--norc", "--noprofile", "-i"], cwd=tmp, stdin=side, stdout=side, stderr=side,
+                                 env={"PATH": os.environ["PATH"], "HOME": tmp, "TERM": "dumb", "PS1": "$ "},
+                                 start_new_session=True)
+        os.close(side)
+        seen = ""
+
+        def until(text, seconds=10):
+            nonlocal seen
+            end = time.monotonic() + seconds
+            while text not in seen and time.monotonic() < end:
+                if select.select([main], [], [], 0.1)[0]:
+                    try:
+                        seen += os.read(main, 65536).decode(errors="replace").replace("\r\n", "\n")
+                    except OSError:  # Linux: the shell has closed its end
+                        break
+            head, _, seen = seen.partition(text)
+            return head
+
+        try:
+            for wait, keys in (("$ ", f"bash '{script}'\r"), ("[Enter when done]", "\r"), ("(y/n)", "y\r"),
+                               ("Paste the error", pasted + "\r.\r")):
+                until(wait)
+                os.write(main, keys.encode())
+            until("--- Captured")
+            captured = until("$ ")
+            os.write(main, b"echo shell-$((1 + 1))\r")
+            until("shell-2")  # every pasted line the shell was left with has run
+            return captured, sorted(p.name for p in pathlib.Path(tmp).iterdir())
+        finally:
+            shell.kill()
+            shell.wait()
+            os.close(main)
+
+
+# A pasted error of several lines, a blank one among them, was cut to its first, and the user's shell ran the rest (#337).
+if diagnosing is not None and hitl.is_file():
+    for ends, tail in (("without a newline at its end", ""), ("with one", "\r")):
+        captured, left = paste_into(hitl, "Error: boom\r\rtouch ran-middle\rtouch ran-last" + tail)
+        if "ERROR_MSG=Error: boom\n\ntouch ran-middle\ntouch ran-last\n" not in captured or left:
+            errors.append(f"skills/diagnosing-bugs: the HITL template does not capture a pasted error {ends} whole: "
+                          f"it captured {captured!r}, and the shell ran the lines that made {left}")
 
 lib.finish("dk:diagnosing-bugs")

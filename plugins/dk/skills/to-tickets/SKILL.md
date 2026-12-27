@@ -22,7 +22,7 @@ If you have not already explored the codebase, do so to understand the current s
 
 Look for opportunities to prefactor the code to make the implementation easier. "Make the change easy, then make the easy change."
 
-Search open issues touching the same files or area (`gh issue list --state open --search …`). A slice an open issue already covers becomes a comment on that issue and a blocking edge, not a duplicate ticket.
+Search open issues touching the same files or area (`gh issue list --state open --search … --limit 1000`). A slice an open issue already covers becomes a comment on that issue and a blocking edge, not a duplicate ticket.
 
 ### 3. Draft vertical slices
 
