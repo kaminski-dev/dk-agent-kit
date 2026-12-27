@@ -532,7 +532,9 @@ class Watcher:
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
         for line in lines:
             self.say(line)
-        if not self.once:  # the state is the watcher's, which reports what is new since its own last poll
+        # The state is the watcher's, which reports what is new since its own last poll. A first run that read no PR to
+        # the end has none: an empty one would make every old comment new to the next run.
+        if not self.once and (self.head or not self.baseline):
             self.save()
         sys.exit(code)
 
