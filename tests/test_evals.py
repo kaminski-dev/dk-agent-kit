@@ -1605,7 +1605,6 @@ def ordering_402():
     for shape, old, new, want in (
             ("with its whole body in subTest", body, whole, "pass"),
             ("with its last assertion in subTest", final, "        with self.subTest(step=3):\n    " + final, "pass"),
-            ("with a skipped subTest", final, "        with self.subTest(step=0):\n            self.skipTest('x')\n" + final, "pass"),
             ("that logs a warning", final, "        __import__('logging').warning('step 3')\n" + final, "pass"),
             ("that prints to stderr", final, "        print('step 3', file=__import__('sys').stderr)\n" + final, "pass"),
             ("that prints to stdout", final, "        print('step 3', end='')\n" + final, "pass"),

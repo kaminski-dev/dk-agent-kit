@@ -417,19 +417,54 @@ def changed_files(tree, base):
     return sorted({p for p in paths if p and not re.search(r"(^|/)(__pycache__|\.pytest_cache)/|\.pyc$", p)})
 
 
+# Runs the test files that match argv[1] and writes {test id: outcome} to argv[2], away from what the tests print.
+RUNNER = """
+import json, re, sys, unittest
+
+class Outcomes(unittest.TestResult):
+    seen = {}
+
+    def note(self, test, outcome):
+        # A subTest counts for its test, and a failed class or module setup as <class>.setUpClass.
+        name = re.sub(r"^(\\w+) \\((.+)\\)$", r"\\2.\\1", getattr(test, "test_case", test).id())
+        self.seen.setdefault(name, outcome)
+
+    def addSuccess(self, test):
+        self.note(test, "ok")
+
+    def addFailure(self, test, err):
+        self.note(test, "FAIL")
+
+    def addError(self, test, err):
+        self.note(test, "ERROR")
+
+    def addSkip(self, test, reason):
+        self.note(test, "skipped")
+
+    def addSubTest(self, test, subtest, err):
+        if err:
+            self.note(test, "FAIL" if issubclass(err[0], test.failureException) else "ERROR")
+
+pattern, out = sys.argv[1:]
+unittest.defaultTestLoader.discover("tests", pattern).run(Outcomes())
+with open(out, "w") as f:
+    json.dump(Outcomes.seen, f)
+"""
+
+
 def outcomes(src, test):
-    """{test id: ok, FAIL, ERROR or skipped} for one test file in src, read from unittest's verbose lines.
+    """{test id: ok, FAIL, ERROR or skipped} for one test file in src.
 
     It is discovered from tests/, as the suite runs, so a file in a package under tests/ keeps its relative imports
     and its package in each id; the pattern matches its name in every folder, so only its own module's ids count.
     """
     path = pathlib.PurePath(test)
     module = ".".join(path.relative_to("tests").with_suffix("").parts)
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests", "-p", path.name],
-                       cwd=src, capture_output=True, text=True, timeout=CHECK_TIMEOUT)
-    found = re.findall(r"^([\w.]+) \(([\w.]+)\)(?:\n[^\n]*?)? \.\.\. (ok|FAIL|ERROR|skipped)", r.stderr, re.M)
-    # Python 3.11 prints the test's full id in the brackets, 3.10 and older only its class.
-    ids = {(test if test.endswith("." + name) else f"{test}.{name}"): outcome for name, test, outcome in found}
+    out = src.parent / "outcomes.json"
+    out.unlink(missing_ok=True)
+    subprocess.run([sys.executable, "-c", RUNNER, path.name, str(out)], cwd=src, capture_output=True,
+                   timeout=CHECK_TIMEOUT)
+    ids = json.loads(out.read_text()) if out.exists() else {}
     return {t: o for t, o in ids.items() if t.startswith(module + ".") or t == f"unittest.loader._FailedTest.{module}"}
 
 
