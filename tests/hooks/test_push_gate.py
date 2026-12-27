@@ -281,6 +281,14 @@ def case_a_passed_gate_whose_child_still_holds_its_output_passes_at_once(root):
         assert json.load(f)["seconds"] < 10, "the stored duration counts the child's time"
 
 
+def case_an_untracked_file_whose_name_is_not_utf8_keeps_the_gate_running(root):
+    main, wt = make_checkout(root, "latin1-file", FAIL)
+    with open(os.path.join(os.fsencode(wt), b"caf\xe9.txt"), "w"):
+        pass
+    code, out, err = run(main, f"cd {wt} && git push")
+    assert code == 0 and "failed (exit 1)" in (denial(out) or ""), (code, out, err)
+
+
 def case_push_that_gets_no_gate_slot_is_denied_as_busy(root):
     flag = os.path.join(root, "busy-holder.started")
     _, holder = make_checkout(root, "busy-holder", f"#!/bin/sh\necho $$ > {flag}\nexec sleep 30\n")

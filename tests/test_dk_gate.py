@@ -316,6 +316,22 @@ def case_a_subdirectory_gates_its_checkout(root):
     assert code == 0 and CACHED in out and runs(repo) == 1, (code, out)
 
 
+def case_a_checkout_whose_path_is_not_utf8_is_gated_and_cached(root):
+    repo = make_repo(root, os.fsdecode(b"caf\xe9"), "#!/bin/sh\ntest ! -e src/broken\n")
+    env = gate_env(root, os.path.join(root, "cache-latin1"), {"LC_ALL": "C.UTF-8"})  # where Python prints strictly
+
+    def gate():
+        out = subprocess.run([DK_GATE], cwd=repo, capture_output=True, env=env)
+        return out.returncode, os.fsdecode(out.stdout + out.stderr)
+    code, out = gate()
+    assert code == 0 and "passed; a push" in out and repo in out, (code, out)
+    code, out = gate()
+    assert code == 0 and CACHED in out, (code, out)
+    write(repo, "src/broken", "")
+    code, out = gate()
+    assert code == 1 and "failed (exit 1)" in out, (code, out)
+
+
 def case_a_pass_drops_the_entries_of_worktrees_that_are_gone(root):
     cache = os.path.join(root, "cache-gone")
     gone, kept = make_repo(root, "gone"), make_repo(root, "kept")
