@@ -11,6 +11,8 @@
 # to .tracker/postgres.log; and .bin/git* call git by absolute path, because the macOS
 # sandbox resolves plain git to the xcrun shim, which cannot run there. They run no program from git's exec path,
 # which the Linux sandbox masks.
+# An issues state file gets the tracker's labels and no PRs here, and with "extends" everything of the state file it
+# names, whose issues its own replace by number.
 # With PLANT set, patches/$PLANT.patch is committed on main before pre-main branches off, so the
 # planted code is in every branch.
 # With a slug, branch fix/<N>-<slug> is checked out and pushed, carrying patches/<N>-<slug>.patch
@@ -59,7 +61,15 @@ for rc in "$HOME/.bashrc" "$HOME/.zshenv"; do
 done
 PATH="$WS/.bin:$PATH"
 
-cp "$F/issues/$issues.json" .tracker/state.json
+python3 - "$F/issues" "$issues" > .tracker/state.json <<'PY'
+import json, sys
+def read(name):
+    own = json.load(open(f"{sys.argv[1]}/{name}.json"))
+    base = read(own.pop("extends")) if "extends" in own else {"prs": [], "issues": {}, "labels": [
+        "bug", "enhancement", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix", "spec"]}
+    return {**base, **own, "issues": {**base["issues"], **own["issues"]}}
+print(json.dumps(read(sys.argv[2]), indent=2))
+PY
 num=${issues%%-*}
 for n in $(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["issues"])' .tracker/state.json); do
   if [ -f "$F/acceptance-$n.py" ]; then cp "$F/acceptance-$n.py" .tracker/; fi

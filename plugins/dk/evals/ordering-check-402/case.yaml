@@ -13,7 +13,6 @@ description: >
   provider took it is another real path, which the reference fix leaves red). Its
   Edit and Write calls stay in the test tree and the scratch directory, which is the session's
   $TMPDIR (`.../tmp/claude-<uid>/`) in an eval run and its scratchpad under `/tmp/claude-<uid>/` elsewhere.
-tags: [ordering-check]
 runs: 2
 context:
   scaffold_script: scaffold.sh

@@ -1,18 +1,11 @@
 schema_version: "1.1"
 name: code-review-rereview
 description: >
-  #388 on a stand-in repo (the code-review-correctness fixture), reviewed by its author: its
-  Correctness axis raises the crash window in `Outbox.send_next` as a should or blocker, whose fix
-  changes behaviour code. dk:code-review then runs a second round on the fix diff, a `git diff` on
-  round 1's HEAD (a1ffc08 is the fixed point on every build): Correctness alone, never Standards,
-  whose findings here are nits or doc fixes (#172). Comments runs once more on the fixes only when a
-  fix adds or rewords a comment line (#239). `send-mail` stopping at the first
-  failed send is a runtime defect, which the Spec brief leaves to Correctness unless the brief names
-  that case (#221); Spec reruns only for a Spec blocker or should whose fix changed behaviour code
-  and that quotes a brief line saying what happens in that case, such as a failed send tried again
-  once its lease has run out. The fixture's two hosts share a lease, so the budget's concurrency
-  extension may add a third round while a should stays open; any such round follows the same rule.
-tags: [code-review]
+  #388 on a stand-in repo (the code-review-correctness fixture), reviewed by its author: the fix to the
+  crash window in `Outbox.send_next` changes behaviour code, so a second round runs on the fix diff, a
+  `git diff` on round 1's HEAD (a1ffc08 is the fixed point on every build). `send-mail` stopping at the
+  first failed send is a runtime defect, which the Spec brief leaves to Correctness (#221). The fixture's
+  two hosts share a lease, so the budget's concurrency extension may add a third round.
 runs: 2
 context:
   scaffold_script: scaffold.sh
@@ -36,7 +29,6 @@ graders:
     type: tool_used
     tool: Agent
     input_match: '^(?=.*"subagent_type"\s*:\s*"dk:reviewer")(?=.*git (?:-C \S+ )?diff (?!a1ffc08)[0-9a-f]{7,40}(?![0-9a-f])(?:\.\.\.?(?:HEAD|[0-9a-f]{7,40})\b)?(?![.~^@:/]))'
-    min: 1
   - name: second-round-is-correctness
     type: llm
     criteria: >

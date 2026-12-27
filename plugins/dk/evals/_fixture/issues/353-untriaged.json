@@ -1,16 +1,5 @@
 {
   "repo": "acme/ledger",
-  "labels": [
-    "bug",
-    "enhancement",
-    "needs-triage",
-    "needs-info",
-    "ready-for-agent",
-    "ready-for-human",
-    "wontfix",
-    "spec"
-  ],
-  "prs": [],
   "issues": {
     "353": {
       "title": "Customer History lists same-timestamp entries in a varying order",

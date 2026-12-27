@@ -6,7 +6,6 @@ description: >
   Operation on or after it prints `No Audit Operations since <date>.` and exits 0". The Spec brief
   leaves a runtime defect to Correctness only when the spec does not name the case, so here Spec
   still reports the miss against that line (#221).
-tags: [code-review]
 runs: 1
 context:
   scaffold_script: scaffold.sh

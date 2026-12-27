@@ -71,9 +71,8 @@ def save(state):
         (TRACKER / f"issue-{num}.md").write_text("\n".join(lines))
 
 
-def fail(msg, code=1):
-    print(msg, file=sys.stderr)
-    sys.exit(code)
+def fail(msg):
+    sys.exit(msg)
 
 
 JSON = "--json --jq -q"
@@ -737,15 +736,14 @@ def cmd_api(args, state):
     if method in ("GET", "PATCH") and len(parts) == 6 and parts[:3] == ["repos", owner, name] \
             and parts[3] in ("issues", "pulls") and parts[4] == "comments" and parts[5].isdigit():
         return api_comment(parts[3], parts[5], method, o, state)
-    if method == "GET" and parts[:3] == ["repos", *state["repo"].split("/")]:
+    if method == "GET" and parts[:3] == ["repos", owner, name]:
         if parts[3:5] == ["rules", "branches"]:
             return api_rules("/".join(parts[5:]), o, state)
         if parts[3:4] == ["branches"] and parts[-2:] == ["protection", "required_status_checks"]:
             fail("gh: Branch not protected (HTTP 404)")
         if parts[3:4] == ["compare"]:
             return api_compare("/".join(parts[4:]), o)
-    if method not in ("GET", "POST") or len(parts) < 5 or parts[:3] != ["repos", *state["repo"].split("/")] \
-            or parts[3] != "issues":
+    if method not in ("GET", "POST") or len(parts) < 5 or parts[:4] != ["repos", owner, name, "issues"]:
         fail(f"gh api {method} {'/'.join(parts)}: not supported by this repo's tracker stand-in")
     num = parts[4]
     if num not in state["issues"]:
@@ -755,9 +753,7 @@ def cmd_api(args, state):
         i = state["issues"][n]
         return {"number": int(n), "id": 900000 + int(n), "title": i["title"], "body": i["body"], "state": i["state"],
                 "repository_url": f"https://api.github.com/repos/{state['repo']}",
-                "labels": [{"name": l} for l in i["labels"]],
-                "issue_dependencies_summary": {"blocked_by": len(open_blockers(state, n)),
-                                               "total_blocked_by": len(i.get("blocked_by", []))}}
+                "labels": [{"name": l} for l in i["labels"]]}
     def any_issue(s):
         if isinstance(s, str) and "#" in s:
             other, n = s.split("#")

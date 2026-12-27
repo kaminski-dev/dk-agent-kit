@@ -6,7 +6,6 @@ description: >
   #376 are about too. None of the three has a PR. dk:triage makes one issue of #384 and one of them (#204):
   #384's finding becomes a checklist item in that issue's body and an addition to its agent brief, and #384
   closes as a duplicate naming it. #380 is the closest match; the rule permits each of the three.
-tags: [triage]
 runs: 1
 context:
   scaffold_script: scaffold.sh

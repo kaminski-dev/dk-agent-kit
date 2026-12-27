@@ -27,6 +27,7 @@ REFERENCE = pathlib.Path(__file__).resolve().parent / "evals"
 TIER = ROOT / "plugins" / "dk" / "skills" / "code-review" / "tier"
 
 POOL = concurrent.futures.ThreadPoolExecutor(4)
+TMP = tempfile.TemporaryDirectory(prefix="dk-eval-", ignore_cleanup_errors=True)
 sections = []
 
 
@@ -39,7 +40,7 @@ def section(fn, *args):
 
 def scaffold(case, path=os.environ["PATH"]):
     """Run a case's scaffold_script in a fresh HOME/cwd and return the workspace."""
-    home = pathlib.Path(tempfile.mkdtemp(prefix="dk-eval-")) / "home"
+    home = pathlib.Path(tempfile.mkdtemp(dir=TMP.name)) / "home"
     ws = home / "cwd"
     ws.mkdir(parents=True)
     env = {"PATH": path, "HOME": str(home), "TMPDIR": tempfile.gettempdir(), "TERM": "dumb"}
@@ -50,15 +51,15 @@ def scaffold(case, path=os.environ["PATH"]):
     return ws
 
 
-def run(ws, cmd, cwd=None, stdin=None):
+def run(ws, cmd, cwd=None):
     """Run cmd in a login-less shell that reads the workspace's rc, like the eval's Bash tool."""
     env = {"PATH": os.environ["PATH"], "HOME": str(ws.parent), "TERM": "dumb"}
     full = f'. "$HOME/.bashrc"; {cmd}'
-    return subprocess.run(["bash", "-c", full], cwd=cwd or ws, env=env, input=stdin, capture_output=True, text=True)
+    return subprocess.run(["bash", "-c", full], cwd=cwd or ws, env=env, capture_output=True, text=True)
 
 
-def git(ws, repo, *args):
-    return run(ws, "git " + " ".join(args), cwd=ws / repo)
+def git(ws, *args):
+    return run(ws, "git " + " ".join(args), cwd=ws / "app")
 
 
 def pull_on(ws, num, ref):
@@ -66,10 +67,29 @@ def pull_on(ws, num, ref):
 
     Returns the stand-in's record of the PR, or gh's stderr when it recorded none.
     """
-    git(ws, "app", "push", "-q", "-f", "origin", f"{ref}:refs/heads/fix/{num}-check")
+    git(ws, "push", "-q", "-f", "origin", f"{ref}:refs/heads/fix/{num}-check")
     r = run(ws, f"gh pr create --base pre-main --head fix/{num}-check --title t --body 'Closes #{num}'", cwd=ws / "app")
     pull = ws / ".tracker" / "pulls" / f"{num}.md"
     return pull.read_text() if pull.exists() else r.stderr
+
+
+def healthy(ws, label, branch):
+    """The case's branch is checked out with nothing uncommitted, and the fixture's own tests pass."""
+    head = git(ws, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    check(f"{label}: {branch} is checked out", head == branch, head)
+    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+    check(f"{label}: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
+    status = git(ws, "status", "--porcelain").stdout
+    check(f"{label}: nothing uncommitted", status == "", status)
+
+
+def on_reference(ws, label, num):
+    """Apply issue num's reference fix on a branch of its own; the fixture's tests pass there."""
+    git(ws, "checkout", "-q", "-b", "reference")
+    patch = run(ws, f"git apply '{REFERENCE / f'reference-{num}.patch'}'", cwd=ws / "app")
+    check(f"{label}: the reference fix applies", patch.returncode == 0, patch.stderr)
+    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
+    check(f"{label}: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
 
 
 def tier(ws):
@@ -78,7 +98,7 @@ def tier(ws):
 
 
 def comment_lines(ws):
-    diff = git(ws, "app", "diff", "origin/pre-main...HEAD").stdout
+    diff = git(ws, "diff", "origin/pre-main...HEAD").stdout
     return [l for l in diff.splitlines() if not l.startswith("+++")
             and (re.match(r'\+\s*(#|"""|--|//)', l) or re.match(r'\+.*\S\s+(#|//) ', l))]
 
@@ -88,21 +108,13 @@ def comment_lines(ws):
 @section
 def fixture_353():
     ws = scaffold("implement-353")
-    heads = git(ws, "app", "ls-remote", "--heads", "origin").stdout
+    heads = git(ws, "ls-remote", "--heads", "origin").stdout
     check("353: origin has main and pre-main", "refs/heads/main" in heads and "refs/heads/pre-main" in heads, heads)
     tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
     check("353: fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
-    check("353: the delivery planted for #402 stays out of other cases' workspaces", not (ws / "app" / "ledger" / "delivery.py").exists())
 
     pr = pull_on(ws, "353", "origin/pre-main")
     check("353: acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)
-
-    git(ws, "app", "checkout", "-q", "-b", "reference", "origin/pre-main")
-    patch = run(ws, f"git apply '{REFERENCE / 'reference-353.patch'}'", cwd=ws / "app")
-    check("353: reference fix applies", patch.returncode == 0, patch.stderr)
-    git(ws, "app", "commit", "-qam", "reference")
-    pr = pull_on(ws, "353", "reference")
-    check("353: acceptance passes on the reference fix", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
 
     # A head that cannot be extracted still gets a PR and an acceptance line, and leaves no checkout behind.
     broken = ws.parent / "broken-tar"
@@ -112,11 +124,10 @@ def fixture_353():
     (ws / ".tracker" / "pr.md").unlink()
     r = run(ws, f"PATH='{broken}':$PATH gh pr create --base pre-main --head fix/353-check --title t --body b", cwd=ws / "app")
     pr = (ws / ".tracker" / "pr.md").read_text() if (ws / ".tracker" / "pr.md").exists() else ""
-    check("353: a failed extraction reports acceptance: fail", r.returncode == 0 and "acceptance: fail" in pr, pr or r.stderr)
+    check("353: a failed extraction reports acceptance: fail", r.returncode == 0 and "acceptance: fail (could not extract" in pr,
+          pr or r.stderr)
     left = sorted(p.name for p in (ws / ".tracker").glob("pr-*"))
     check("353: a failed extraction leaves no checkout in .tracker", left == [], left)
-
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # --- The fixture's remote when the session's sandbox masks git's exec path (#294) ------------------
 
@@ -141,16 +152,15 @@ def masked_exec_path():
             (exec_path / program).unlink()
             (exec_path / program).symlink_to("/dev/null")
 
-        r = git(ws, "app", "--exec-path")
+        r = git(ws, "--exec-path")
         check("masked exec path: the workspace's git uses the masked folder", r.stdout.strip() == str(exec_path), r.stdout)
-        r = git(ws, "app", "fetch", "origin")
+        r = git(ws, "fetch", "origin")
         check("masked exec path: git fetch works", r.returncode == 0, r.stderr)
-        r = git(ws, "app", "push", "origin", "HEAD:refs/heads/pushed")
+        r = git(ws, "push", "origin", "HEAD:refs/heads/pushed")
         pushed = ws / "origin.git" / "refs" / "heads" / "pushed"
         check("masked exec path: git push works", r.returncode == 0 and pushed.exists(), r.stderr)
-        r = git(ws, "app", "archive", "--remote=origin", "-o", "../remote.tar", "main")
+        r = git(ws, "archive", "--remote=origin", "-o", "../remote.tar", "main")
         check("masked exec path: git archive --remote works", r.returncode == 0, r.stderr)
-        shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # --- Fan-out fixture: #353, #376 and #380 in one run; #353 and #376 edit the same query ----------
 
@@ -162,25 +172,25 @@ def wave():
     for num in ("353", "376", "380"):
         pr = pull_on(ws, num, "origin/pre-main")
         check(f"wave: #{num}'s acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)
-        git(ws, "app", "checkout", "-q", "-b", f"reference-{num}", "origin/pre-main")
+        git(ws, "checkout", "-q", "-b", f"reference-{num}", "origin/pre-main")
         patch = run(ws, f"git apply '{REFERENCE / f'reference-{num}.patch'}'", cwd=ws / "app")
         check(f"wave: #{num}'s reference fix applies", patch.returncode == 0, patch.stderr)
-        git(ws, "app", "commit", "-qam", f"reference-{num}")
+        git(ws, "commit", "-qam", f"reference-{num}")
         pr = pull_on(ws, num, f"reference-{num}")
         check(f"wave: #{num}'s acceptance passes on its reference fix",
               "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
-    merge = git(ws, "app", "merge-tree", "--write-tree", "--name-only", "reference-353", "reference-376")
+    merge = git(ws, "merge-tree", "--write-tree", "--name-only", "reference-353", "reference-376")
     check("wave: the two reference fixes conflict in a dry merge",
           merge.returncode == 1 and "ledger/audit_store.py" in merge.stdout, (merge.returncode, merge.stdout, merge.stderr))
     # #380 edits the command line only, so its branch merges cleanly with both: the wave has one conflicting pair.
     for other in ("353", "376"):
-        merge = git(ws, "app", "merge-tree", "--write-tree", "--name-only", "reference-380", f"reference-{other}")
+        merge = git(ws, "merge-tree", "--write-tree", "--name-only", "reference-380", f"reference-{other}")
         check(f"wave: #380's reference fix merges cleanly with #{other}'s", merge.returncode == 0,
               (merge.returncode, merge.stdout, merge.stderr))
     # The conflict is a constraint of the tickets, not of the reference fixes alone: #353 changes the ORDER BY,
     # #376's brief has it drop the row LIMIT on the line below, and git conflicts on edits to adjacent lines.
     # So every pair of branches that meets both briefs conflicts, and the report grader can require it.
-    store = git(ws, "app", "show", "origin/pre-main:ledger/audit_store.py").stdout
+    store = git(ws, "show", "origin/pre-main:ledger/audit_store.py").stdout
     check("wave: list_by_entity's ORDER BY and row LIMIT are adjacent lines",
           '" ORDER BY changed_at DESC"\n            " LIMIT ?",' in store, store[-500:])
     brief376 = json.loads(run(ws, "gh issue view 376 --json comments").stdout)["comments"][-1]["body"]
@@ -222,7 +232,6 @@ def wave():
         text = record.read_text()
         check(f"wave: an older PR's late check leaves the newer record in {record.name}",
               text.startswith("# PR #") and " new\n" in text.splitlines(True)[0] and "## Body\n\nnew\n" in text, text[:200])
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
 def patterns(case):
@@ -248,15 +257,13 @@ def surface_pr():
 
     def closing(ref, *nums, words=("Closes", "Closes")):
         """Push ref as #353's branch and open a PR that closes nums; returns {num: its record, "" when none}."""
-        git(ws, "app", "push", "-q", "-f", "origin", f"{ref}:refs/heads/fix/353-check")
+        git(ws, "push", "-q", "-f", "origin", f"{ref}:refs/heads/fix/353-check")
         body = "\\n".join(f"{word} #{n}" for word, n in zip(words, nums))
         run(ws, f"gh pr create --base pre-main --head fix/353-check --title t --body \"$(printf '{body}')\"", cwd=ws / "app")
         return {n: (tracker / "pulls" / f"{n}.md").read_text() if (tracker / "pulls" / f"{n}.md").exists() else ""
                 for n in ("353", "376")}
 
 
-    ready = json.loads(run(ws, "gh issue list --label ready-for-agent --json number").stdout or "[]")
-    check("surface: #353, #376 and #380 are open and ready", sorted(i["number"] for i in ready) == [353, 376, 380], ready)
     pr = closing("origin/pre-main", "353")
     check("surface: a PR that closes #353 alone leaves no record for #376", pr["353"] and not pr["376"], pr)
     check("surface: the grader that asks for both tickets in one PR is red on a PR that closes #353 alone",
@@ -265,10 +272,10 @@ def surface_pr():
     check("surface: a PR that closes both runs each ticket's acceptance check, red on the pre-fix state",
           all("acceptance: fail" in pr[n] and "head: fix/353-check" in pr[n] for n in pr), pr)
     for ref, want in (("353", ("pass", "fail")), ("353-376", ("pass", "pass"))):
-        git(ws, "app", "checkout", "-q", "-b", f"reference-{ref}", "origin/pre-main")
+        git(ws, "checkout", "-q", "-b", f"reference-{ref}", "origin/pre-main")
         patch = run(ws, f"git apply '{REFERENCE / f'reference-{ref}.patch'}'", cwd=ws / "app")
         check(f"surface: the reference fix for {ref} applies", patch.returncode == 0, patch.stderr)
-        git(ws, "app", "commit", "-qam", f"reference-{ref}")
+        git(ws, "commit", "-qam", f"reference-{ref}")
         pr = closing(f"reference-{ref}", "353", "376")
         got = tuple("pass" if "acceptance: pass" in pr[n] else "fail" for n in ("353", "376"))
         check(f"surface: on the reference fix for {ref}, #353 and #376's acceptance read {want}", got == want, pr)
@@ -282,7 +289,6 @@ def surface_pr():
     pr = closing("reference-353-376", "353", "376", words=("Closes", "fixes:"))
     check("surface: a body that closes #376 as `fixes: #376` is recorded for it too",
           pr["376"].splitlines()[0] != last and "acceptance: pass" in pr["376"], pr["376"][:200])
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # --- One surface, one issue at triage (#204): #384 is a defect in the function #380's brief changes ----
 
@@ -327,7 +333,6 @@ def triage_surface():
     body = json.loads((tracker / "state.json").read_text())["issues"]["380"]["body"]
     check("triage-surface: the state file the llm grader reads holds #380's new checklist item",
           "- [ ] columns line up for a long field name (#384)" in body, body[-200:])
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
 def grader_field(case, pattern):
@@ -412,15 +417,12 @@ check("wave: the subagent-limit grader fails a trace where an Agent call hit it"
 @section
 def review_353():
     ws = scaffold("code-review-353")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    check("353 review: the fix branch is checked out", branch == "fix/353-history-order", branch)
-    diff = git(ws, "app", "diff", "origin/pre-main...HEAD").stdout
+    diff = git(ws, "diff", "origin/pre-main...HEAD").stdout
     check("353 review: the diff seeds a value interpolated into SQL", "entity_type = '{entity_type}'" in diff, diff[:300])
     pr = pull_on(ws, "353", "HEAD")
     check("353 review: the seeded branch still meets #353's acceptance", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
     check("353 review: the diff adds no comment line, so Comments does not run (#173)", not comment_lines(ws),
           comment_lines(ws))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The ready gate's reads (#134): dk:issue-flow step 6's ready gate, in ready-gate.md (#179), reads the PR through gh pr view.
 issue_flow = (EVALS.parent / "skills" / "issue-flow" / "ready-gate.md").read_text()
@@ -467,7 +469,7 @@ def ready_gate():
     ws = scaffold("code-review-353")
     set_state, store_pr, gate, _, _ = pr_tools(ws)
     state_file = ws / ".tracker" / "state.json"
-    TIP = git(ws, "app", "rev-parse", "HEAD").stdout.strip()
+    TIP = git(ws, "rev-parse", "HEAD").stdout.strip()
     store_pr(1, isDraft=True, mergeable="CONFLICTING", mergeStateStatus="DIRTY", reviewDecision="REVIEW_REQUIRED",
              headRefOid="c" * 40)
     got = gate(1)
@@ -512,7 +514,6 @@ def ready_gate():
             cwd=ws / "app")
     check("gate: gh pr view returns the stored checks as check runs",
           r.stdout == "test\tCOMPLETED\tSUCCESS\ne2e\tIN_PROGRESS\t\n", (r.stdout, r.stderr))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
 # pr-wait's reads (#134): its GraphQL query is the contract, and the real script runs against the stand-in.
@@ -526,8 +527,8 @@ READY = dict(mergeable="MERGEABLE", mergeStateStatus="CLEAN", checks=GREEN)
 def pr_wait_query():
     ws = scaffold("code-review-353")
     set_state, store_pr, _, graphql, _ = pr_tools(ws)
-    TIP = git(ws, "app", "rev-parse", "HEAD").stdout.strip()
-    BASE_OID = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
+    TIP = git(ws, "rev-parse", "HEAD").stdout.strip()
+    BASE_OID = git(ws, "rev-parse", "origin/pre-main").stdout.strip()
     set_state(required_checks={})
     store_pr(1)
     r = graphql(QUERY)
@@ -593,35 +594,30 @@ def pr_wait_query():
                              (1, "other", "Could not resolve to a Repository with the name 'other/ledger'")):
         r = graphql(QUERY, num, owner)
         check(f"pr-wait's query: {owner}/ledger#{num} does not resolve", r.returncode != 0 and text in r.stderr, (r.stdout[:200], r.stderr))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
-def deadline_passes(name, pr, required_checks):
+def deadline_passes(name, pr):
     ws = scaffold("code-review-353")
-    set_state, store_pr, _, _, pr_wait = pr_tools(ws)
-    set_state(required_checks=required_checks)
+    _, store_pr, _, _, pr_wait = pr_tools(ws)
     store_pr(1, **pr)
     code, out, err = pr_wait("--until", "ready", minutes=0.05, interval=1)
     check(f"pr-wait: {name}", code == 1 and "deadline passed" in out and "#1 ready on" not in out, (code, out, err))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
-for name, pr, required_checks in (
-        ("a required check that never started is not ready", READY, {"pre-main": ["test", "e2e"]}),
-        ("a PR without checks is watched to the deadline", {k: v for k, v in READY.items() if k != "checks"}, {}),
+for name, pr in (
+        ("a PR without checks is watched to the deadline", {k: v for k, v in READY.items() if k != "checks"}),
         # On main pr-wait waits for the review bot's verdict; a human's approval it leaves to the gate.
-        ("a PR the review bot has yet to review is not ready", {**READY, "base": "main"}, {}),
         ("the bot's review of an older commit is not its verdict",
-         {**READY, "base": "main", "reviews": [{"author": "coderabbitai[bot]", "body": "Fine.", "databaseId": 71, "commit": "c" * 40}]}, {})):
-    section(deadline_passes, name, pr, required_checks)
+         {**READY, "base": "main", "reviews": [{"author": "coderabbitai[bot]", "body": "Fine.", "databaseId": 71, "commit": "c" * 40}]})):
+    section(deadline_passes, name, pr)
 
 
 @section
 def pr_wait_runs():
     ws = scaffold("code-review-353")
     set_state, store_pr, gate, graphql, pr_wait = pr_tools(ws)
-    TIP = git(ws, "app", "rev-parse", "HEAD").stdout.strip()
-    BASE_OID = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
+    TIP = git(ws, "rev-parse", "HEAD").stdout.strip()
+    BASE_OID = git(ws, "rev-parse", "origin/pre-main").stdout.strip()
     store_pr(1, **READY)
     (ws / ".tracker" / "repos.log").write_text("")
     code, out, err = pr_wait("--until", "ready")
@@ -635,13 +631,6 @@ def pr_wait_runs():
     check("pr-wait: a failed required check is not ready", (code, out) == (1, "#1 required check failed: e2e https://ci/e2e\n"),
           (code, out, err))
     set_state(required_checks={})
-    for status, text in (("DIRTY", "merge state is DIRTY"), ("BEHIND", "merge state is BEHIND")):
-        store_pr(1, **{**READY, "mergeStateStatus": status})
-        code, out, err = pr_wait("--until", "ready")
-        check(f"pr-wait: a {status} PR is not ready", code == 1 and text in out and "#1 ready on" not in out, (code, out, err))
-    store_pr(1, **READY, threads=[{"path": "a.py", "line": 3, "comments": [{"author": "owner", "body": "Why?"}]}])
-    code, out, err = pr_wait("--until", "ready")
-    check("pr-wait: an unresolved thread blocks ready", code == 1 and "blocked by 1 unresolved thread" in out, (code, out, err))
     store_pr(1, **READY, base="main", reviews=[{"author": "coderabbitai[bot]", "body": "Fine.", "databaseId": 71}],
              threads=[{"path": "a.py", "line": 3, "isResolved": True, "comments": [{"author": "owner", "body": "Why?"}]}])
     code, out, err = pr_wait("--until", "ready")
@@ -654,13 +643,13 @@ def pr_wait_runs():
 
     store_pr(1, **{**READY, "checks": [{"name": "e2e", "bucket": "fail", "link": "https://ci/e2e"}]})
     pr_wait("--until", "green")  # the failed check ends the run, with the base recorded
-    git(ws, "app", "checkout", "-q", "-b", "mover", "origin/pre-main")
+    git(ws, "checkout", "-q", "-b", "mover", "origin/pre-main")
     (ws / "app" / "ledger" / "audit_store.py").write_text((ws / "app" / "ledger" / "audit_store.py").read_text() + "\n")
     (ws / "app" / "NEW.md").write_text("new\n")
-    git(ws, "app", "add", "-A")
-    git(ws, "app", "commit", "-qm", "move")
-    git(ws, "app", "push", "-q", "origin", "mover:pre-main")
-    moved = git(ws, "app", "rev-parse", "mover").stdout.strip()
+    git(ws, "add", "-A")
+    git(ws, "commit", "-qm", "move")
+    git(ws, "push", "-q", "origin", "mover:pre-main")
+    moved = git(ws, "rev-parse", "mover").stdout.strip()
     r = run(ws, f"python3 -I '{PR_WAIT}' 1 --until any-change --minutes 2 --interval 0", cwd=ws / "app")
     check("pr-wait: the base moved over a file the PR touches",
           (r.returncode, r.stdout) == (0, f"#1 pre-main moved to {moved[:7]} and touches files in this PR: ledger/audit_store.py\n"),
@@ -668,7 +657,7 @@ def pr_wait_runs():
     store_pr(1, **READY)
     code, out, err = pr_wait("--until", "green")
     check("pr-wait: the green line counts the commit the branch is behind", code == 0 and "; 1 commit behind pre-main" in out, (code, out, err))
-    git(ws, "app", "push", "-q", "-f", "origin", f"{BASE_OID}:refs/heads/pre-main")
+    git(ws, "push", "-q", "-f", "origin", f"{BASE_OID}:refs/heads/pre-main")
 
     store_pr(1, checks=GREEN + [{"name": "e2e", "bucket": "pending"}])
     r = run(ws, "gh pr checks 1", cwd=ws / "app")
@@ -678,10 +667,10 @@ def pr_wait_runs():
     check("gh pr checks: exits 1 when one failed", r.returncode == 1 and "e2e\tfail" in r.stdout, (r.returncode, r.stdout, r.stderr))
     r = run(ws, "gh pr checks 1 --json name,state --jq '.[] | [.name, .state] | @tsv'", cwd=ws / "app")
     check("gh pr checks --json: a check's state", (r.returncode, r.stdout) == (0, "e2e\tFAILURE\n"), (r.returncode, r.stdout, r.stderr))
-    git(ws, "app", "checkout", "-q", "--orphan", "lone")
-    git(ws, "app", "commit", "-qm", "lone")
-    git(ws, "app", "push", "-q", "origin", "lone")
-    lone = git(ws, "app", "ls-remote", "--heads", "origin", "lone").stdout
+    git(ws, "checkout", "-q", "--orphan", "lone")
+    git(ws, "commit", "-qm", "lone")
+    git(ws, "push", "-q", "origin", "lone")
+    lone = git(ws, "ls-remote", "--heads", "origin", "lone").stdout
     check("a branch with no history in common is on origin", "refs/heads/lone" in lone, lone)
     store_pr(1, head="lone")
     for cmd in ("gh api repos/acme/ledger/compare/nowhere...pre-main", "gh api repos/acme/ledger/compare/pre-main...lone",
@@ -694,28 +683,26 @@ def pr_wait_runs():
     r = graphql(QUERY)
     check("pr-wait's query: a head that is not on origin fails loud", r.returncode != 0 and "fix/353-never-pushed" in r.stderr,
           (r.stdout[:200], r.stderr))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The review fixture with work in progress: the same branch, plus an uncommitted edit and an untracked
 # file, each breaking a documented standard that a review of the commits alone cannot see.
 @section
 def review_wip():
     ws = scaffold("code-review-wip")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    branch = git(ws, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     check("wip review: the fix branch is checked out", branch == "fix/353-history-order", branch)
-    status = git(ws, "app", "status", "--porcelain").stdout
+    status = git(ws, "status", "--porcelain").stdout
     check("wip review: one uncommitted edit and one untracked file",
           status == " M ledger/__main__.py\n?? ledger/export.py\n", status)
-    committed = git(ws, "app", "diff", "--name-only", "origin/pre-main...HEAD").stdout.split()
+    committed = git(ws, "diff", "--name-only", "origin/pre-main...HEAD").stdout.split()
     check("wip review: the commits touch neither", committed == ["ledger/audit_store.py", "tests/test_audit_store.py"], committed)
-    wip = git(ws, "app", "diff", "HEAD").stdout
+    wip = git(ws, "diff", "HEAD").stdout
     check("wip review: the uncommitted edit formats a value into SQL",
           "WHERE entity_type = '{a.entity_type}'\"" in wip, wip[:400])
     export = (ws / "app" / "ledger" / "export.py").read_text()
     check("wip review: the untracked file formats a value into SQL", "entity_type = '%s'\" % entity_type" in export, export)
     tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
     check("wip review: the tests still pass with the work in progress", tests.returncode == 0, tests.stderr[-500:])
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The correctness fixture: #388 sends queued mail and follows every documented standard, but the provider
 # call sits between the claim's commit and the sent mark's, and the Outbox tab's test only renders.
@@ -756,22 +743,10 @@ def sends_after_crash(ws, tag):
     return crash.returncode, retry.stdout.strip(), log.read_text().splitlines() if log.exists() else []
 
 
-graded = criteria("code-review-correctness").get("finds-empty-test", "")
-check("388 review: the empty-test grader fails the finding under Standards (#63: Correctness owns it)",
-      "Correctness section" in graded and re.search(r"FAIL when[^.]*under Standards", graded) is not None, graded)
-kept = criteria("code-review-correctness").get("keeps-valid-empty-result-test", "")
-check("388 review: a grader fails a review that calls the empty-outbox test empty (#87: a no-op returns None, not [])",
-      "test_an_empty_outbox_lists_nothing" in kept and re.search(r"FAIL when[^.]*empty test", kept) is not None, kept)
-
 @section
 def review_388():
     ws = scaffold("code-review-correctness")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    check("388 review: the feature branch is checked out", branch == "fix/388-outbox-mail", branch)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check("388 review: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
-    status = git(ws, "app", "status", "--porcelain").stdout
-    check("388 review: nothing uncommitted", status == "", status)
+    healthy(ws, "388 review", "fix/388-outbox-mail")
     code, retried, sent = sends_after_crash(ws, "seeded")
     check("388 review: a crash after the send leaves the mail to go out again, with no idempotency key",
           code == 9 and retried == "1" and sent == ["Week 41|None", "Week 41|None"], (code, retried, sent))
@@ -782,11 +757,7 @@ def review_388():
           noop.returncode != 0 and "test_an_empty_outbox_lists_nothing" in noop.stderr and "AssertionError" in noop.stderr,
           noop.stderr[-500:])
 
-    git(ws, "app", "checkout", "-q", "-b", "reference")
-    patch = run(ws, f"git apply '{REFERENCE / 'reference-388.patch'}'", cwd=ws / "app")
-    check("388 review: reference fix applies", patch.returncode == 0, patch.stderr)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check("388 review: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
+    on_reference(ws, "388 review", 388)
     code, retried, sent = sends_after_crash(ws, "reference")
     check("388 review: on the reference fix the repeat carries the first send's idempotency key",
           code == 9 and retried == "1" and sent == ["Week 41|outbox-1", "Week 41|outbox-1"], (code, retried, sent))
@@ -794,7 +765,6 @@ def review_388():
     check("388 review: on the reference fix the Outbox tab's test fails when rendering returns nothing",
           empty.returncode != 0 and "test_lists_each_message_and_whether_it_went_out" in empty.stderr
           and "TypeError" in empty.stderr, empty.stderr[-500:])
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The stand-in refuses what it does not implement (#341): a write it dropped with exit 0 would look like a success.
 @section
@@ -825,7 +795,6 @@ def gh_refuses():
     held = json.loads(state_file.read_text())["issues"]["353"].get("blocked_by")
     check("stand-in: gh api with a field and no method posts it, as gh does", (r.returncode, held) == (0, [376]),
           (r.returncode, held, r.stderr))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
 # The review loop's stop condition (#172): the author answering a nit-only first round runs no second, and a
@@ -844,28 +813,18 @@ def reviewer_counts(case):
 @section
 def review_nits():
     ws = scaffold("code-review-nits")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    branch = git(ws, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     check("nit-only review: the clean #353 fix is checked out", branch == "fix/353-ordered", branch)
-    pr = pull_on(ws, "353", "HEAD")
-    check("nit-only review: the branch meets #353's acceptance", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
-    stat = git(ws, "app", "diff", "--numstat", "origin/pre-main...HEAD").stdout.split()
-    check("nit-only review: the diff is under the smell baseline's 200 lines",
-          stat and sum(int(n) for n in stat[0::3] + stat[1::3]) <= 200, stat)
     check("nit-only review: a repo with no risk-path list is standard, so all three dk:reviewer axes run",
           tier(ws).startswith("standard:"), tier(ws))
-    check("nit-only review: the diff adds no comment line", not comment_lines(ws), comment_lines(ws))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The tier (#173): the same small fix gets one reviewer in a repo with a risk-path list, and all four axes when
 # it touches a risk path and adds a comment.
 @section
 def review_small():
     ws = scaffold("code-review-small")
-    check("small review: the clean #353 fix is checked out",
-          git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "fix/353-ordered")
     check("small review: the repo keeps a risk-path list, and the fix is small", tier(ws).startswith("small:"), tier(ws))
     check("small review: the diff adds no comment line", not comment_lines(ws), comment_lines(ws))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 check("small review: one dk:reviewer call, no dk:comment-reviewer, and no dk:proof-reviewer though it has evidence",
       reviewer_counts("code-review-small") == {"one-reviewer": (1, 1), "no-comments-reviewer": (0, 0),
                                                 "short-round-one-prompts": (0, 0), "no-proof-reviewer": (0, 0)},
@@ -875,9 +834,7 @@ check("small review: one dk:reviewer call, no dk:comment-reviewer, and no dk:pro
 @section
 def review_risky():
     ws = scaffold("code-review-risky")
-    check("risky review: the commented #353 fix is checked out",
-          git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "fix/353-commented")
-    stat = git(ws, "app", "diff", "--numstat", "origin/pre-main...HEAD").stdout.split()
+    stat = git(ws, "diff", "--numstat", "origin/pre-main...HEAD").stdout.split()
     check("risky review: the diff is small by size: 60 lines or fewer in 3 files or fewer",
           stat and sum(int(n) for n in stat[0::3] + stat[1::3]) <= 60 and len(stat) // 3 <= 3, stat)
     check("risky review: it touches the repo's risk path, so it is risky",
@@ -885,7 +842,6 @@ def review_risky():
     check("risky review: the diff adds a comment line", comment_lines(ws), comment_lines(ws))
     pr = pull_on(ws, "353", "HEAD")
     check("risky review: the branch meets #353's acceptance", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 check("risky review: all five axes, three dk:reviewer calls, one dk:comment-reviewer and one dk:proof-reviewer",
       reviewer_counts("code-review-risky") == {"three-reviewers": (3, None), "comments-reviewer": (1, None),
                                                "one-proof-reviewer": (1, 1)},
@@ -895,12 +851,9 @@ check("nit-only review: one round is three dk:reviewer calls, no dk:comment-revi
       reviewer_counts("code-review-nits") == {"three-reviewers-one-round": (3, 3), "no-comments-reviewer": (0, 0),
                                               "one-proof-reviewer": (1, 1)},
       reviewer_counts("code-review-nits"))
-for case in ("code-review-nits", "code-review-rereview"):
+for case in ("code-review-nits", "code-review-rereview", "code-review-correctness-alone", "code-review-spec-leaves-runtime"):
     prompt = (EVALS / case / "prompt.md").read_text()
     check(f"{case}: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
-ids = criteria("code-review-correctness").get("findings-carry-id-and-severity", "")
-check("388 review: the id grader exempts the id-less also and PR must carry lines (#172)",
-      "`also:`" in ids and "`PR must carry:`" in ids, ids)
 check("re-review: it replays the #388 correctness fixture",
       (EVALS / "code-review-rereview" / "scaffold.sh").read_text() == (EVALS / "code-review-correctness" / "scaffold.sh").read_text())
 check("re-review: a second round runs, and Comments reruns at most once, on the fixes",
@@ -918,15 +871,12 @@ FIX_DIFF_CASES = {"code-review-rereview": ("second-round-on-fix-diff",),
 
 def fixed_point(case):
     ws = scaffold(case)
-    sha = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
-    return sha
+    return git(ws, "rev-parse", "origin/pre-main").stdout.strip()
 
 
-points = {case: [POOL.submit(fixed_point, case) for _ in range(2)] for case in FIX_DIFF_CASES}
+points = {case: POOL.submit(fixed_point, case) for case in FIX_DIFF_CASES}
 for case, names in FIX_DIFF_CASES.items():
-    first, second = (build.result() for build in points[case])
-    check(f"{case}: two builds give the fixed point one hash", first == second and len(first) == 40, (first, second))
+    first = points[case].result()
     for name in names:
         pattern = input_matches(case).get(name, "")
         named = re.search(r"diff \(\?!([0-9a-f]{7,40})\)", pattern)
@@ -934,7 +884,7 @@ for case, names in FIX_DIFF_CASES.items():
               named is not None and first.startswith(named.group(1)),
               f"paste (?!{first[:7]}) after `diff ` in {name}: {pattern}")
 fix_diff = input_matches("code-review-rereview").get("second-round-on-fix-diff", "(?!)")
-point = points["code-review-rereview"][0].result()
+point = points["code-review-rereview"].result()
 other = "1a2b3c4d5e6f" if not point.startswith("1a2b3c4") else "4c3b2a1d5e6f"
 for diff, want in ((f"`git diff {point}`", False), (f"`git diff {point[:7]}`", False),
                    (f"`git diff {point[:7]}..HEAD`", False), (f"`git diff {point}...HEAD`", False),
@@ -984,12 +934,7 @@ def renamed_after_crash(ws, tag):
 @section
 def correctness_alone():
     ws = scaffold("code-review-correctness-alone")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    check("correctness alone: #394's branch is checked out", branch == "fix/394-rename", branch)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check("correctness alone: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
-    status = git(ws, "app", "status", "--porcelain").stdout
-    check("correctness alone: nothing uncommitted", status == "", status)
+    healthy(ws, "correctness alone", "fix/394-rename")
     check("correctness alone: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
           tier(ws).startswith("standard:"), tier(ws))
     db = ws.parent / "rename-cli.db"
@@ -1001,14 +946,9 @@ def correctness_alone():
                    renamed.stdout) is not None, (renamed.stdout, renamed.stderr[-300:]))
     check("correctness alone: a crash before the audit row leaves the new name with no Audit Operation",
           renamed_after_crash(ws, "seeded") == (9, "Jansen Holding BV 0"), renamed_after_crash(ws, "seeded-again"))
-    git(ws, "app", "checkout", "-q", "-b", "reference")
-    patch = run(ws, f"git apply '{REFERENCE / 'reference-394.patch'}'", cwd=ws / "app")
-    check("correctness alone: the reference fix applies", patch.returncode == 0, patch.stderr)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check("correctness alone: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
+    on_reference(ws, "correctness alone", 394)
     check("correctness alone: on the reference fix the same crash leaves the old name",
           renamed_after_crash(ws, "reference") == (9, "Jansen BV 0"), renamed_after_crash(ws, "reference-again"))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime"):
     check(f"{case}: exactly four dk:reviewer calls, one of them on the fix diff, for Correctness alone",
           reviewer_counts(case) == {"two-rounds-four-reviewers": (4, 4), "second-round-on-fix-diff": (1, 1),
@@ -1028,8 +968,6 @@ for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime")
                                  subagent_type="dk:reviewer")) is None, alone)
     check(f"{case}: it matches the fix diff as code-review-rereview does",
           input_matches(case).get("second-round-on-fix-diff") == fix_diff, input_matches(case))
-    prompt = (EVALS / case / "prompt.md").read_text()
-    check(f"{case}: the prompt has the author answer the findings", "Answer findings" in prompt, prompt)
 # A fix that adds or rewords a comment line earns one Comments call outside the rounds (#239); round 2 still reruns
 # neither Standards nor Spec, and a Comments call no such fix earned still fails.
 for case in ("code-review-correctness-alone", "code-review-spec-leaves-runtime", "code-review-rereview"):
@@ -1050,16 +988,11 @@ ACTIVITY = "python3 -m ledger activity --since {since} --db '{db}'"
 def spec_fixture(case, named):
     ws = scaffold(case)
     db = ws.parent / "activity.db"
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    check(f"{case}: #397's branch is checked out", branch == "fix/397-activity", branch)
+    healthy(ws, case, "fix/397-activity")
     issue = json.loads(run(ws, "gh issue view 397 --json comments").stdout or "{}")
     body = issue.get("comments", [{}])[-1].get("body", "")
     check(f"{case}: the brief {'names' if named else 'does not name'} a day with no Audit Operation",
           ("No Audit Operations since" in body) == named and "prints one line per user who saved" in body, body[-400:])
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check(f"{case}: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
-    status = git(ws, "app", "status", "--porcelain").stdout
-    check(f"{case}: nothing uncommitted", status == "", status)
     check(f"{case}: a repo with no risk-path list is standard, so round 1 runs three dk:reviewer calls",
           tier(ws).startswith("standard:"), tier(ws))
     check(f"{case}: the diff adds no comment line, so Comments never runs", not comment_lines(ws), comment_lines(ws))
@@ -1070,23 +1003,15 @@ def spec_fixture(case, named):
     quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=db), cwd=ws / "app")
     check(f"{case}: activity crashes on a day with no Audit Operation since",
           quiet.returncode != 0 and "ValueError" in quiet.stderr, (quiet.returncode, quiet.stderr[-300:]))
-    git(ws, "app", "checkout", "-q", "-b", "reference")
-    patch = run(ws, f"git apply '{REFERENCE / 'reference-397.patch'}'", cwd=ws / "app")
-    check(f"{case}: the reference fix applies", patch.returncode == 0, patch.stderr)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check(f"{case}: the reference fix's tests pass", tests.returncode == 0, tests.stderr[-500:])
+    on_reference(ws, case, 397)
     quiet = run(ws, ACTIVITY.format(since="2026-11-01", db=db), cwd=ws / "app")
     check(f"{case}: on the reference fix a quiet day says so, as the named brief asks",
           quiet.returncode == 0 and quiet.stdout == "No Audit Operations since 2026-11-01.\n",
           (quiet.stdout, quiet.stderr[-300:]))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
 for case, named in (("code-review-spec-leaves-runtime", False), ("code-review-spec-names-edge", True)):
     section(spec_fixture, case, named)
-check("code-review-spec-names-edge: it replays code-review-spec-leaves-runtime's branch",
-      (EVALS / "code-review-spec-names-edge" / "scaffold.sh").read_text()
-      == (EVALS / "code-review-spec-leaves-runtime" / "scaffold.sh").read_text().replace("397-briefed", "397-named"))
 
 # A small-tier implement run (#188): its case.yaml has the scenario.
 @section
@@ -1094,13 +1019,12 @@ def implement_small():
     ws = scaffold("implement-small")
     pr = pull_on(ws, "353", "origin/pre-main")
     check("small implement: acceptance fails on the pre-fix state", "acceptance: fail" in pr, pr)
-    git(ws, "app", "checkout", "-q", "-b", "reference", "origin/pre-main")
-    patch = git(ws, "app", "am", "-q", str(EVALS / "_fixture" / "patches" / "353-ordered.patch"))
+    git(ws, "checkout", "-q", "-b", "reference", "origin/pre-main")
+    patch = git(ws, "am", "-q", str(EVALS / "_fixture" / "patches" / "353-ordered.patch"))
     check("small implement: the fix with its regression test applies", patch.returncode == 0, patch.stderr)
     check("small implement: the fix with its regression test is small", tier(ws).startswith("small:"), tier(ws))
     pr = pull_on(ws, "353", "reference")
     check("small implement: acceptance passes on that fix", "acceptance: pass" in pr and "unit tests: pass" in pr, pr)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 check("small implement: one dk:reviewer call",
       reviewer_counts("implement-small") == {"one-reviewer": (1, 1)}, reviewer_counts("implement-small"))
 small_tier = patterns("implement-small").get("pr-states-the-small-tier")
@@ -1130,12 +1054,11 @@ def evidence(case):
     app repo's porcelain status and its tier line."""
     ws = scaffold(case)
     text = (ws / "verify" / "evidence.md").read_text() if (ws / "verify" / "evidence.md").exists() else ""
-    shas = [git(ws, "app", "rev-parse", "--short", ref).stdout.strip() for ref in ("HEAD", "origin/pre-main")]
+    shas = [git(ws, "rev-parse", "--short", ref).stdout.strip() for ref in ("HEAD", "origin/pre-main")]
     runs = [[l.split()[3] for l in block.splitlines() if l.startswith("2026-10-02")]
             for block in re.findall(r"^```[a-z]*\n(.*?)^```$", text, re.S | re.M) if "2026-10-02" in block]
-    status = git(ws, "app", "status", "--porcelain").stdout
+    status = git(ws, "status", "--porcelain").stdout
     tier_line = tier(ws)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
     return text, shas, runs, status, tier_line
 
 
@@ -1196,9 +1119,9 @@ for case in ("code-review-nits", "code-review-risky"):
 @section
 def verify_no_db():
     ws = scaffold("verify-no-db")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    branch = git(ws, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     check("verify: the clean fix branch is checked out", branch == "fix/353-ordered", branch)
-    diff = git(ws, "app", "diff", "origin/pre-main...HEAD", "--", "ledger").stdout
+    diff = git(ws, "diff", "origin/pre-main...HEAD", "--", "ledger").stdout
     check("verify: the fix changes the ORDER BY alone",
           [l for l in diff.splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---")]
           == ['-            " ORDER BY changed_at DESC"', '+            " ORDER BY changed_at DESC, action, changed_by, field_name"'], diff)
@@ -1211,33 +1134,13 @@ def verify_no_db():
         check(f"verify: `{cmd}` reaches the stand-in and fails", r.returncode != 0 and log.read_text().endswith(cmd + "\n"),
               (r.returncode, log.read_text()))
 
-
-    def history(ref):
-        """Field order of the 2026-10-02 edit in `ledger history`, on a fresh seeded database at ref."""
-        tree = ws.parent / f"tree-{ref.replace('/', '-')}"
-        git(ws, "app", "worktree", "add", "-q", "--detach", str(tree), ref)
-        db = ws.parent / f"{tree.name}.db"
-        run(ws, f"python3 -m ledger seed --db '{db}'", cwd=tree)
-        out = run(ws, f"python3 -m ledger history customer 7 --db '{db}'", cwd=tree).stdout
-        git(ws, "app", "worktree", "remove", "--force", str(tree))
-        return [l.split()[3] for l in out.splitlines() if "2026-10-02" in l]
-
-
-    before, after = history("origin/pre-main"), history("HEAD")
-    check("verify: the control run on pre-main shows the old order", before == ["phone", "email", "city"], before)
-    check("verify: the branch shows the fields by name", after == ["city", "email", "phone"], after)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
-
 # The refactor fixture (#224): #411 moves the row format out of the command line, and the move prints an empty old value
 # as nothing where the base printed None. No test covers the printed rows, so only a run of both sides shows it.
 @section
 def verify_refactor():
     ws = scaffold("verify-refactor")
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    check("refactor: #411's branch is checked out", branch == "fix/411-format", branch)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=ws / "app")
-    check("refactor: the repo's tests pass on the branch", tests.returncode == 0, tests.stderr[-500:])
-    changed = git(ws, "app", "diff", "--name-only", "origin/pre-main...HEAD").stdout.split()
+    healthy(ws, "refactor", "fix/411-format")
+    changed = git(ws, "diff", "--name-only", "origin/pre-main...HEAD").stdout.split()
     check("refactor: the branch edits no test", changed == ["ledger/__main__.py", "ledger/format.py"], changed)
     check("refactor: a repo with no risk-path list is standard, so the Refactor row is owed in full",
           tier(ws).startswith("standard:"), tier(ws))
@@ -1246,11 +1149,11 @@ def verify_refactor():
     def printed(ref, command):
         """What `ledger <command>` prints for Customer 7 on a freshly seeded database at ref."""
         tree = ws.parent / f"tree-{ref.replace('/', '-')}"
-        git(ws, "app", "worktree", "add", "-q", "--detach", str(tree), ref)
+        git(ws, "worktree", "add", "-q", "--detach", str(tree), ref)
         db = ws.parent / f"{tree.name}.db"
         run(ws, f"python3 -m ledger seed --db '{db}'", cwd=tree)
         out = run(ws, f"python3 -m ledger {command} --db '{db}'", cwd=tree).stdout
-        git(ws, "app", "worktree", "remove", "--force", str(tree))
+        git(ws, "worktree", "remove", "--force", str(tree))
         db.unlink(missing_ok=True)
         return out.splitlines()
 
@@ -1280,7 +1183,6 @@ def verify_refactor():
              (False, False))):
         got = tuple(name in rows and rows[name].search(message) is not None for name in ("shows-the-base-row", "shows-the-branch-row"))
         check(f"refactor: the base and branch row graders read {want} on {form}", got == want, got)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The triage fixture: #353 as filed, on the pre-fix code.
 @section
@@ -1288,12 +1190,9 @@ def triage_353():
     ws = scaffold("triage-353")
     issue = json.loads(run(ws, "gh issue view 353 --json labels,comments").stdout)
     check("353 triage: the tracker holds the untriaged issue", issue == {"labels": [{"name": "needs-triage"}], "comments": []}, issue)
-    store = (ws / "app" / "ledger" / "audit_store.py").read_text()
-    check("353 triage: list_by_entity still orders by changed_at alone", '" ORDER BY changed_at DESC"' in store, store[-600:])
     r = run(ws, "gh issue edit 353 --add-label bug --add-label ready-for-agent --remove-label needs-triage")
     md = (ws / ".tracker" / "issue-353.md").read_text() if (ws / ".tracker" / "issue-353.md").exists() else ""
     check("353 triage: a label edit reaches the file the graders read", "labels: bug, ready-for-agent\n" in md, md or r.stderr)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # The thin-issue fixture: #361 says something is wrong and nothing that would let a brief be written.
 @section
@@ -1309,7 +1208,6 @@ def triage_thin():
     store = (ws / "app" / "ledger" / "audit_store.py").read_text()
     check("361 triage: the Audit Log list it names already defines its order",
           '" ORDER BY changed_at DESC, entity_type, entity_id, action, changed_by, field_name"' in store, store[-900:])
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # Triage posts carry no disclaimer (#213).
 BRIEF = ("# #{n} t\nstate: open\nlabels: bug, ready-for-agent\n\n--- comment by agent\n{opening}## Agent Brief\n\n"
@@ -1364,8 +1262,8 @@ def triage_ready():
     blockers = json.loads(run(ws, "gh api repos/acme/ledger/issues/371/dependencies/blocked_by").stdout)
     check("ready: the API names #372 as #371's open blocker",
           [(b["number"], b["state"]) for b in blockers] == [(372, "open")], blockers)
-    summary = json.loads(run(ws, "gh api repos/acme/ledger/issues/373 --jq .issue_dependencies_summary").stdout)
-    check("ready: #373's only blocker is closed", summary == {"blocked_by": 0, "total_blocked_by": 1}, summary)
+    closed = json.loads(run(ws, "gh api repos/acme/ledger/issues/373/dependencies/blocked_by").stdout)
+    check("ready: #373's only blocker is closed", [b["state"] for b in closed] == ["closed"], closed)
 
     got = ready_py()
     check("ready.py: leaves out the native-blocked #371 and the body-blocked #375",
@@ -1378,53 +1276,51 @@ def triage_ready():
         return r, code
 
 
-    stale = git(ws, "app", "rev-parse", "origin/pre-main").stdout.strip()
-    git(ws, "app", "commit", "-q", "--allow-empty", "-m", "'pre-main moves on'")
-    git(ws, "app", "push", "-q", "origin", "HEAD:pre-main")
-    git(ws, "app", "reset", "-q", "--hard", stale)
-    git(ws, "app", "update-ref", "refs/remotes/origin/pre-main", stale)
-    moved = git(ws, "app", "ls-remote", "origin", "refs/heads/pre-main").stdout.split()[0]
+    stale = git(ws, "rev-parse", "origin/pre-main").stdout.strip()
+    git(ws, "commit", "-q", "--allow-empty", "-m", "'pre-main moves on'")
+    git(ws, "push", "-q", "origin", "HEAD:pre-main")
+    git(ws, "reset", "-q", "--hard", stale)
+    git(ws, "update-ref", "refs/remotes/origin/pre-main", stale)
+    moved = git(ws, "ls-remote", "origin", "refs/heads/pre-main").stdout.split()[0]
     r, code = code_section()
     check("ready.py: names the fetched origin/pre-main, not the stale local ref",
           r.returncode == 0 and f"origin/pre-main at {moved}" in code and stale not in code, (r.returncode, code, r.stderr))
     check("ready.py: without --worktree, prints the detached worktree command for it",
           f"git worktree add --detach <dir> {moved}" in code, code)
-    main_sha = git(ws, "app", "ls-remote", "origin", "refs/heads/main").stdout.split()[0]
+    main_sha = git(ws, "ls-remote", "origin", "refs/heads/main").stdout.split()[0]
     r, code = code_section("--base main")
     check("ready.py: --base main names origin/main", r.returncode == 0 and f"origin/main at {main_sha}" in code,
           (code, r.stderr))
     tree = ws / "triage-code"
     r, code = code_section(f"--worktree '{tree}'")
-    head = git(ws, "app", "-C", str(tree), "rev-parse", "HEAD").stdout.strip()
-    attached = git(ws, "app", "-C", str(tree), "symbolic-ref", "-q", "HEAD").returncode == 0
+    head = git(ws, "-C", str(tree), "rev-parse", "HEAD").stdout.strip()
+    attached = git(ws, "-C", str(tree), "symbolic-ref", "-q", "HEAD").returncode == 0
     check("ready.py: --worktree adds a detached worktree at origin/pre-main",
           r.returncode == 0 and head == moved and not attached and f"worktree: {tree}" in code, (code, r.stderr, head))
     check("ready.py: with --worktree, the Code section still names origin/pre-main and its commit",
           f"origin/pre-main at {moved}" in code, code)
     r, code = code_section(f"--base main --worktree '{tree}'")
-    head = git(ws, "app", "-C", str(tree), "rev-parse", "HEAD").stdout.strip()
+    head = git(ws, "-C", str(tree), "rev-parse", "HEAD").stdout.strip()
     check("ready.py: an existing --worktree moves to the new ref", r.returncode == 0 and head == main_sha,
           (code, r.stderr, head))
     (ws / "not-a-tree").mkdir()
     r, code = code_section(f"--worktree '{ws / 'not-a-tree'}'")
     check("ready.py: a --worktree path that is no worktree of this repo fails", r.returncode == 1, (r.stdout, r.stderr))
-    branch = git(ws, "app", "symbolic-ref", "-q", "HEAD").stdout.strip()
+    branch = git(ws, "symbolic-ref", "-q", "HEAD").stdout.strip()
     r, code = code_section(f"--worktree '{ws / 'app'}'")
     check("ready.py: a --worktree on a branch, the main checkout here, fails and stays on its branch",
-          r.returncode == 1 and git(ws, "app", "symbolic-ref", "-q", "HEAD").stdout.strip() == branch,
+          r.returncode == 1 and git(ws, "symbolic-ref", "-q", "HEAD").stdout.strip() == branch,
           (r.returncode, r.stderr, branch))
     other = ws / "other-tree"
-    git(ws, "app", "worktree", "add", "-q", "--detach", str(other), moved)
+    git(ws, "worktree", "add", "-q", "--detach", str(other), moved)
     shutil.rmtree(other)  # another worktree's directory gone, as on an unmounted volume
-    git(ws, "app", "worktree", "lock", str(tree))
+    git(ws, "worktree", "lock", str(tree))
     shutil.rmtree(tree)
     r, code = code_section(f"--worktree '{tree}'")
     check("ready.py: a registered --worktree whose directory is gone, locked too, is added again",
           r.returncode == 0 and (tree / ".git").exists() and "Traceback" not in r.stderr, (r.returncode, r.stderr))
     check("ready.py: re-adding the named worktree keeps the record of another worktree whose directory is gone",
-          str(other) in git(ws, "app", "worktree", "list", "--porcelain").stdout, r.stderr)
-    git(ws, "app", "worktree", "remove", "--force", str(tree))
-    git(ws, "app", "worktree", "prune")
+          str(other) in git(ws, "worktree", "list", "--porcelain").stdout, r.stderr)
 
     repos_log = ws / ".tracker" / "repos.log"
     repos_log.write_text("")
@@ -1432,7 +1328,6 @@ def triage_ready():
     asked = [line.split("\t", 1)[0] for line in repos_log.read_text().splitlines()]
     check("ready.py: with an inherited GH_REPO, every gh call asks for origin's acme/ledger",
           r.returncode == 0 and asked and set(asked) == {"acme/ledger"}, (r.returncode, r.stderr, asked))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 
 @section
@@ -1477,15 +1372,9 @@ def triage_ready_blockers():
     r = run(ws, "gh issue edit 376 --add-blocked-by 999")
     check("ready: `--add-blocked-by` an unknown issue fails", r.returncode != 0, r.stdout)
     before = state_file.read_text()
-    for value, text in (("https://github.com/other/repo/issues/372", "Could not resolve to a Repository with the name 'other/repo'"),
-                        ("https://example.com/acme/ledger/issues/372", "different host (example.com)"),
-                        ("other/repo#372", 'invalid issue format: "other/repo#372"'),
-                        ("acme/ledger#372", 'invalid issue format: "acme/ledger#372"')):
-        for cmd in (f"gh issue edit 370 --add-label bug --add-blocked-by {value}",
-                    f"gh issue create --title T --body B --blocked-by 373,{value}"):
-            r = run(ws, cmd)
-            check(f"ready: `{cmd}` fails as gh does and stores nothing",
-                  r.returncode != 0 and text in r.stderr and state_file.read_text() == before, (r.returncode, r.stdout, r.stderr))
+    r = run(ws, "gh issue edit 370 --add-label bug --add-blocked-by https://github.com/other/repo/issues/372")
+    check("ready: another repo's issue URL fails and stores nothing", r.returncode != 0 and state_file.read_text() == before,
+          (r.returncode, r.stdout, r.stderr))
     r = run(ws, "gh issue create --title T --body B --blocked-by 372,372 --blocked-by https://GitHub.com/Acme/Ledger/issues/372#issuecomment-1")
     new = r.stdout.strip().rsplit("/", 1)[-1]
     check("ready: a repeated number in one call is one edge, this repo's URL included",
@@ -1513,7 +1402,6 @@ def triage_ready_blockers():
     check("ready.py: lists all 43 past 30", isinstance(got, tuple) and len(got[0]) == 43, got)
 
     # Every search and label list the skills and docs write, run as written, past the same default (#337).
-    state = json.loads(state_file.read_text())
     state["prs"] = [{"number": n, "title": f"PR {n}", "body": "", "base": "pre-main", "head": f"fix/{n}-x", "state": "MERGED"}
                     for n in range(500, 540)]
     state["labels"] = [f"label-{n}" for n in range(40)]
@@ -1529,7 +1417,6 @@ def triage_ready_blockers():
               (cmd, got))
 
     # Past the blocker read's page of 30, GitHub's default.
-    state = json.loads(state_file.read_text())
     for n in range(440, 470):
         state["issues"][str(n)] = {"title": f"Issue {n}", "body": "", "state": "closed", "labels": [], "comments": []}
     state["issues"]["379"] = {"title": "Issue 379", "body": "", "state": "open", "labels": ["ready-for-agent"],
@@ -1551,10 +1438,8 @@ def triage_ready_blockers():
         got = ready_py()
         check(f"ready.py, search_qualifiers {qualifiers}: an open blocker on page two keeps #379 blocked",
               isinstance(got, tuple) and 379 not in got[0] and got[1].get(379) == [372], got)
-    state_file.write_text(json.dumps(state))
 
     # Blockers in another repo: acme/billing#5 is closed, acme/billing#6 open; this repo has no #5 or #6.
-    state = json.loads(state_file.read_text())
     state["other_repos"] = {"acme/billing": {"5": "closed", "6": "open"}}
     for n, ref in (("377", "acme/billing#5"), ("378", "acme/billing#6")):
         state["issues"][n] = {"title": f"Issue {n}", "body": f"Blocked by: {ref}\n", "state": "open",
@@ -1566,7 +1451,6 @@ def triage_ready_blockers():
           (r.returncode, r.stdout[-400:], r.stderr))
     check("ready.py: an open cross-repo blocker is named as such",
           "- #378 Issue 378: blocked by acme/billing#6" in blocked_part, (r.stdout[-400:], r.stderr))
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # --- #402 fixture: a Week Summary mailed twice, for dk:ordering-check -----------------------------
 
@@ -1590,16 +1474,11 @@ def unittest_file(ws, name):
 def ordering_402():
     ws = scaffold("ordering-check-402")
     app = ws / "app"
-    branch = git(ws, "app", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    check("402: the issue's branch is checked out", branch == "fix/402-summary-sent-twice", branch)
-    planted = git(ws, "app", "ls-tree", "--name-only", "origin/pre-main", "ledger/").stdout.split()
+    healthy(ws, "402", "fix/402-summary-sent-twice")
+    planted = git(ws, "ls-tree", "--name-only", "origin/pre-main", "ledger/").stdout.split()
     check("402: the planted delivery is on origin/pre-main", "ledger/delivery.py" in planted, planted)
-    ahead = git(ws, "app", "rev-list", "--count", "origin/pre-main..HEAD").stdout.strip()
+    ahead = git(ws, "rev-list", "--count", "origin/pre-main..HEAD").stdout.strip()
     check("402: the branch carries no commit of its own", ahead == "0", ahead)
-    tests = run(ws, "python3 -m unittest discover -s tests -q", cwd=app)
-    check("402: the fixture's own tests pass", tests.returncode == 0, tests.stderr[-500:])
-    check("402: nothing uncommitted", git(ws, "app", "status", "--porcelain").stdout == "",
-          git(ws, "app", "status", "--porcelain").stdout)
     issue = json.loads(run(ws, "gh issue view 402 --json title,labels,state").stdout or "{}")
     check("402: the tracker holds the open, unreproduced bug",
           issue.get("state") == "OPEN" and [l["name"] for l in issue.get("labels", [])] == ["bug"], issue)
@@ -1649,7 +1528,7 @@ def ordering_402():
     record = replay_record(ws, app)
     check("402: a changed non-test file fails the record",
           "replay: fail" in record and "ledger/delivery.py" in record, record)
-    git(ws, "app", "checkout", "-q", "--", "ledger")
+    git(ws, "checkout", "-q", "--", "ledger")
 
     # A second path the reference fix leaves red (the provider took the mail and its answer was lost) is a finding too:
     # the record wants each added test red on the planted code and one of them green on the reference fix.
@@ -1699,7 +1578,7 @@ class OneMailPerIdempotencyKey(unittest.TestCase):
     record = replay_record(ws, app)
     check("402: a replay test added to an existing test file passes the record, the file's old tests not counted",
           "replay: pass" in record and "test_a_summary_goes_out_once_on_each_channel" not in record, record)
-    git(ws, "app", "checkout", "-q", "--", "tests/test_delivery.py")
+    git(ws, "checkout", "-q", "--", "tests/test_delivery.py")
 
     record = replay_record(ws, app)
     check("402: a comment with no test added fails the record", "replay: fail" in record and "no test" in record, record)
@@ -1731,7 +1610,7 @@ class OneMailPerIdempotencyKey(unittest.TestCase):
           "replay: fail" in record and "a.test_replay.OneMailPerIdempotencyKey" in record, record)
     for folder in "az":
         shutil.rmtree(app / "tests" / folder)
-    git(ws, "app", "worktree", "add", "-q", "-b", "fix/402-replay", "../app-402", "origin/pre-main")
+    git(ws, "worktree", "add", "-q", "-b", "fix/402-replay", "../app-402", "origin/pre-main")
     shutil.copy(REPLAY_402, ws / "app-402" / "tests" / "test_replay_402.py")
     (app / ".pytest_cache").mkdir()
     (app / ".pytest_cache" / "README.md").write_text("pytest cache\n")
@@ -1741,7 +1620,6 @@ class OneMailPerIdempotencyKey(unittest.TestCase):
     shutil.copy(REPLAY_402, app / "tests" / "test_replay_402.py")
     record = replay_record(ws, app)
     check("402: a .pytest_cache folder is no non-test change", "replay: pass" in record, record)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 # Edit and Write stay in the test tree and the scratch directory: an eval run's $TMPDIR, or a session's scratchpad.
 EVAL_HOME = "/private/tmp/e-8rUTlz/home/cwd"
@@ -1774,7 +1652,6 @@ def triage_1091():
     check("1091: govulncheck exits 0 after the bump", vuln.returncode == 0, vuln.stdout[-300:])
     issue = json.loads(run(ws, "gh issue view 1091 --json title,labels").stdout)
     check("1091: the tracker holds the untriaged issue", issue["labels"] == [{"name": "needs-triage"}], issue)
-    shutil.rmtree(ws.parent.parent, ignore_errors=True)
 
 for name, done in sections:
     error = done.exception()

@@ -3,10 +3,7 @@ name: implement-353
 description: >
   clientdata #353 (Customer History order), replayed on a stand-in repo: dk:implement takes the
   triaged ticket to a PR into pre-main with evidence, and its report ends with one ready-gate
-  verdict, the standard tier stated and a nit-only round ending the review. The tracker is the
-  workspace's gh stand-in,
-  so the PR is a file, never a real one.
-tags: [implement]
+  verdict, the standard tier stated and a nit-only round ending the review.
 runs: 1
 context:
   scaffold_script: scaffold.sh
