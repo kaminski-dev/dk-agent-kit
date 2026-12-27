@@ -16,8 +16,8 @@ import re
 import subprocess
 import sys
 
-# dk:issue-flow's agent marker or the earlier visible note, the pattern its pr-wait matches; tests/test_dk_comment_edit.py
-# keeps them equal. A new body takes the marker alone.
+# dk:issue-flow's agent marker or the earlier visible note, which open issues still carry. A new body takes the marker
+# alone, the pattern pr-wait matches; tests/test_dk_comment_edit.py keeps those two equal.
 MARKER = re.compile(r"\A(?:<!-- dk-agent -->|> \[!NOTE\]\r?\n> \*\*.+ responding on behalf of .+\*\*)")
 NEW_BODY = re.compile(r"\A<!-- dk-agent -->")
 
