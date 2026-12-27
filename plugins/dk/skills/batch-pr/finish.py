@@ -67,18 +67,19 @@ def in_the_way(tree, old, new):
                 present.add(path)
     if not present:
         return ""
-    checked = git("check-ignore", "-z", "--", *sorted(present), cwd=tree, ok=(0, 1)).stdout
-    ignored = [p for p in checked.split("\0") if p]
+    listed = git("--literal-pathspecs", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+                 *sorted(present), cwd=tree).stdout
+    ignored = [p for p in listed.split("\0") if p]
     return f"it would overwrite ignored {', '.join(ignored)}" if ignored else ""
 
 
 def checked_out():
-    """{branch: worktree path} for the worktrees that have a branch checked out."""
+    """{branch: worktree path} for the worktrees on disk that have a branch checked out."""
     out, path = {}, None
     for line in git("worktree", "list", "--porcelain").stdout.splitlines():
         if line.startswith("worktree "):
             path = line[len("worktree "):]
-        elif line.startswith("branch refs/heads/"):
+        elif line.startswith("branch refs/heads/") and os.path.isdir(path):
             out[line[len("branch refs/heads/"):]] = path
     return out
 

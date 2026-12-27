@@ -31,7 +31,8 @@ import sys
 
 Hit = collections.namedtuple("Hit", "line rule level phrase")
 # languages: "all", or "en" for English only. find: a pattern, matched without regard to case. context: how the
-# phrase grows from the match, or from its named group, by the words beside it ("words") or not at all ("").
+# phrase grows from the match, or from its named group, by the words beside it ("words") or not at all (""). A match in
+# the group `passed` is no hit.
 Rule = collections.namedtuple("Rule", "number level languages what find context skipped_quotes", defaults=[None])
 
 # What stands in double quotes, which may be a page's or another person's words.
@@ -53,13 +54,16 @@ def words(pattern):
     return r"(?<![\w/.@#$-])(?:" + pattern.replace(" ", GAP) + r")(?![\w/]|[-.]\w)"
 
 
-EMOJI = (r"(?:[\U0001F1E6-\U0001F1FF\U0001F300-\U0001F64F\U0001F680-\U0001F6FF\U0001F7E0-\U0001F7EB"
-         r"\U0001F90C-\U0001F9FF\U0001FA70-\U0001FAFF\U0001F004\U0001F0CF\U0001F18E\U0001F191-\U0001F19A"
-         # Those of the older blocks that are drawn as emoji on their own, then any character told to be one.
-         r"\u231A\u231B\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2648-\u2653\u267F\u2693\u26A0\u26A1\u26AA\u26AB"
-         r"\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E"
-         r"\u2753-\u2755\u2757\u2764\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]|[^\s\uFE0F]\uFE0F)"
-         r"[\uFE0F\u20E3\u200D\U0001F3FB-\U0001F3FF]*")
+# Characters that are drawn as emoji on their own, then those that only extend the emoji before them.
+EMOJI_BASE = (r"\U0001F1E6-\U0001F1FF\U0001F300-\U0001F3FA\U0001F400-\U0001F64F\U0001F680-\U0001F6FF\U0001F7E0-\U0001F7EB"
+              r"\U0001F90C-\U0001F9FF\U0001FA70-\U0001FAFF\U0001F004\U0001F0CF\U0001F18E\U0001F191-\U0001F19A"
+              r"\u231A\u231B\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2648-\u2653\u267F\u2693\u26A0\u26A1\u26AA"
+              r"\u26AB\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C"
+              r"\u274E\u2753-\u2755\u2757\u2764\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55")
+EMOJI_MORE = r"\uFE0F\u20E3\u200D\U0001F3FB-\U0001F3FF"
+# A run of emojis matches in one way only, or a line that holds a run takes time exponential in its length. So any other
+# character told to be an emoji is none of the characters above.
+EMOJI = rf"(?:[{EMOJI_BASE}]|[^\s{EMOJI_BASE}{EMOJI_MORE}]\uFE0F)[{EMOJI_MORE}]*"
 
 SMALL_WORD = r"(?:an?|the|and|or|of|in|to|for|with|on|at|by|from|as|vs|but|nor|via|per|into|is)\b"
 # What follows a noun at the start of a sentence: a preposition, a conjunction or a verb.
@@ -112,7 +116,9 @@ RULES = [
          # Inside a sentence it is what a page shows or a test sends.
          r"(?:^[^\S\n]*(?:(?:" + MARKER + r"|#{1,6}[^\S\n]+)(?:\[[ xX]\][^\S\n]+)?)?|\|[^\S\n]*)(?:\*\*|__)?"
          r"(?P<phrase>(?:" + EMOJI + r")+)"
-         r"|(?P<last>(?:" + EMOJI + r"[^\S\n]*)+)$", ""),
+         r"|(?P<last>(?:" + EMOJI + r"[^\S\n]*)+)$"
+         # Taken whole, or each later emoji of the run would read the rest of it again.
+         r"|(?P<passed>(?:" + EMOJI + r"[^\S\n]*)+)", ""),
     Rule(19, "deny", "en", "curly quotes and apostrophes",
          r"[\u201c\u201e][^\u201c\u201d\u201e\n]*[\u201c\u201d]|\u2018[^\u2018\u2019\n]*\u2019(?!\w)"
          r"|\w{0,30}[\u201c-\u201f\u2018-\u201b]\w{0,30}", "", skipped_quotes=LOW_QUOTED),
@@ -238,6 +244,8 @@ def lint(text, skip_lines=(), lang=None):
         if rule.skipped_quotes:
             source = re.sub(rule.skipped_quotes, lambda m: blank(m[0], "\0"), source)
         for m in re.finditer(rule.find, source, re.M | re.I):
+            if m.lastgroup == "passed":
+                continue
             start, end = m.span(m.lastgroup or 0)
             hit = Hit(text.count("\n", 0, start) + 1, rule.number, rule.level,
                       phrase_at(shown, start, end, rule.context))

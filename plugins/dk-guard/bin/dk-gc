@@ -463,7 +463,7 @@ def main():
     ap.add_argument("--in-use", metavar="WORKTREE",
                     help="only say whether a process runs in WORKTREE; exit 1 if one does or lsof cannot tell")
     args = ap.parse_args()
-    if args.in_use:
+    if args.in_use is not None:
         reason = Processes().blocker(args.in_use) if os.path.isdir(args.in_use) else "no such directory"
         if reason:
             print(shown(f"{args.in_use}: {reason}"))
