@@ -965,9 +965,9 @@ def git_subcommand(tokens, path):
     return args, path
 
 
-def git_findings(tokens, path, branches_at=None):
+def git_findings(tokens, path, branches_at):
     """Findings for one `git` invocation (`tokens[0]` is git), run in `path` (None when unknown); `branches_at` gives
-    the branches a checkout may be on, its current one by default."""
+    the branches a checkout may be on."""
     args, path = git_subcommand(tokens, path)
     findings = []
     if not args:
@@ -1011,30 +1011,35 @@ def destination(spec):
     return dst if colon else src
 
 
-def check_push(rest, path, branches_at=None):
-    force = delete = False
-    lease = False
-    positional = []
+def push_words(rest):
+    """(which of force, lease, delete and mirror the flags of `git push <rest>` name, its refspecs)."""
+    flags, positional = set(), []
     it = iter(rest)
     for a in it:
         if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
             next(it, None)
         elif a.startswith("--force-with-lease") or a == "--force-if-includes":
-            lease = True
+            flags.add("lease")
         elif a == "--force" or (re.match(r"^-[a-zA-Z]+$", a) and "f" in a):
-            force = True
+            flags.add("force")
         elif a in ("--delete", "-d"):
-            delete = True
+            flags.add("delete")
         elif a == "--mirror":
-            return [("deny", "git push --mirror rewrites every ref on the remote. Push one branch.")]
+            flags.add("mirror")
         elif not a.startswith("-"):
             positional.append(a)
+    return flags, positional[1:]
 
-    refspecs = positional[1:]
+
+def check_push(rest, path, branches_at):
+    flags, refspecs = push_words(rest)
+    if "mirror" in flags:
+        return [("deny", "git push --mirror rewrites every ref on the remote. Push one branch.")]
+    force, delete, lease = (name in flags for name in ("force", "delete", "lease"))
     # no refspec, or HEAD as the destination, pushes to the current branch
     if refspecs and "HEAD" not in map(destination, refspecs):
         return push_findings(refspecs, None, force, delete, lease)
-    found = branches_at(path) if branches_at else {current_branch(path)}
+    found = branches_at(path)
     if None in found:  # the refspecs that name their destination keep their findings
         named = [spec for spec in refspecs if destination(spec) != "HEAD"]
         return push_findings(named, None, force, delete, lease) + [UNKNOWN_BRANCH]
@@ -1138,10 +1143,6 @@ def run_image(args):
     return None
 
 
-BOOLEANS = {"1": True, "t": True, "T": True, "true": True, "True": True, "TRUE": True,
-            "0": False, "f": False, "F": False, "false": False, "False": False, "FALSE": False}
-
-
 def run_options(options):
     """Split `docker run` options into flags (`--rm=True` read as `--rm`, `--rm=false` dropped, as docker parses
     booleans) and label keys (`--label k=v`, `--label=k=v`, `-l k=v`, `-lk=v`)."""
@@ -1156,9 +1157,8 @@ def run_options(options):
             labels.add((short.group(2) or next(it, "")).partition("=")[0])
         elif a.startswith("--label="):
             labels.add(a[len("--label="):].partition("=")[0])
-        elif re.fullmatch(r"--[\w-]+=\w+", a) and a.partition("=")[2] in BOOLEANS:
-            name, _, value = a.partition("=")
-            flags += [name] if BOOLEANS[value] else []
+        elif boolean := re.fullmatch(r"(--[\w-]+)=(?:(1|t|true)|0|f|false)", a, re.I):
+            flags += [boolean.group(1)] if boolean.group(2) else []
         else:
             flags.append(a)
     return flags, labels
