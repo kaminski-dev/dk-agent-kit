@@ -501,6 +501,10 @@ def reds_that_do_not_count(shop):
     out = branch(shop)
     check("a test red in one undone run and green in the next notices nothing",
           out.returncode == 1 and "red once, so never counted: test_flaky" in out.stdout, out.stdout + out.stderr)
+    out = branch(shop, "--test", f"{UNDONE} && exit 0; t=a; test -e {TMP}/first && t=b; touch {TMP}/first; "
+                                 "echo \"FAIL: test_$t (a.B.c)\"; exit 1")
+    check("two tests, each red in one undone run only, notice nothing",
+          out.returncode == 1 and "\nnot caught: " in out.stdout, out.stdout + out.stderr)
     (TMP / "flaked").unlink(missing_ok=True)
     lone = commit(shop, "Tax no Irish order (#7)", {
         "shop/tax.py": FREE["shop/tax.py"].replace("'gb': 0", "'gb': 0, 'ie': 0"),
@@ -712,6 +716,8 @@ RUNNERS = (
     ("Vitest with a project and colour",
      " RUN  v4.1.8 $PWD/web\n\033[41m FAIL \033[49m \033[30m\033[46m node \033[49m\033[39m src/list.test.tsx\033[2m > \033[22msorts\n",
      ["src/list.test.tsx > sorts  [web/src/list.test.tsx]"]),
+    ("Vitest with a describe named after a file", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > src/list.ts > sorts\n",
+     ["src/list.test.tsx > src/list.ts > sorts  [web/src/list.test.tsx]"]),
     ("Vitest, a file that does not load", " FAIL  src/list.test.tsx [ src/list.test.tsx ]\nError: Cannot find module\n", None),
     ("bun test", "src/list.test.tsx:\nerror: expect(received).toBe(expected)\n(fail) the list > sorts [4.40ms]\n",
      ["src/list.test.tsx > the list > sorts  [admin/src/list.test.tsx, web/src/list.test.tsx]"]),
@@ -725,14 +731,24 @@ RUNNERS = (
      "panic: test timed out after 2s\n\trunning tests:\n\t\tTestClock (2s)\n\t\tTestClock/ticks (2s)\n\n"
      "goroutine 17 [running]:\nFAIL\texample.com/app/bill\t2.01s\nFAIL\n",
      ["example.com/app/bill TestClock  [bill/clock_test.go]"]),
+    ("go test in a module below the root", "--- FAIL: TestClock (0.00s)\nFAIL\nFAIL\texample.com/api/tax\t0.01s\nFAIL\n",
+     ["example.com/api/tax TestClock  [backend/tax/clock_test.go]"]),
+    ("go test in a module that shares its name with a directory",
+     "--- FAIL: TestClock (0.00s)\nFAIL\nFAIL\texample.com/app\t0.01s\nFAIL\n",
+     ["example.com/app TestClock  [clock_test.go]"]),
 )
+
+
+commit(shop, "Start two Go modules", {"go.mod": "module example.com/app\n", "backend/go.mod": "module example.com/api\n"})
 
 
 @section(shop)
 def runner_outputs(shop):
     restart(shop)
-    commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "",
-                                    "bill/clock_test.go": "package bill\n\nfunc TestClock(t *testing.T) {}\n", **FREE})
+    commit(shop, "Add the web apps", {
+        "web/src/list.test.tsx": "", "admin/src/list.test.tsx": "",
+        **{f"{d}clock_test.go": "package clock\n\nfunc TestClock(t *testing.T) {}\n"
+           for d in ("", "app/", "bill/", "backend/tax/")}, **FREE})
     for name, output, failing in RUNNERS:
         script = TMP / "runner.sh"
         script.write_text(f"{UNDONE} && exit 0\nprintf '%b' \"{output}\"\nexit 1\n".replace("\033", "\\033"))
@@ -851,6 +867,20 @@ if shutil.which("go"):
               == [{"test": "example.com/app/tax TestRate", "files": ["tax/tax_test.go"]}], out.stdout + out.stderr)
         check("go test: a package that no longer compiles", f"{second[:9]}  does not build" in out.stdout,
               out.stdout + out.stderr)
+
+    api = repo({"backend/go.mod": "module example.com/api\n\ngo 1.21\n",
+                "backend/tax/tax.go": "package tax\n\nfunc Rate() int { return 21 }\n"})
+    commit(api, "Lower the rate (#1)", {
+        "backend/tax/tax.go": "package tax\n\nfunc Rate() int { return 19 }\n",
+        "backend/tax/tax_test.go": GO_TEST.format("tax", "Rate", "if Rate() != 19 { t.Fatal() }")})
+
+    @section(api)
+    def go_module_below_the_root(api):
+        fixes = TMP / "go-api.txt"
+        fixes.write_text("main\n")
+        out = score(api, "corpus", str(fixes), "--ref", "main", "--test", "cd backend && go test ./...")
+        check("go test: a fix in a module below the root is caught only by its own tests",
+              "  caught only by its own tests (" in out.stdout, out.stdout + out.stderr)
 
     for what, clock, call, failing in (
         ("a panic outside a test names its package", 'panic("no clock")', "go Clock(); time.Sleep(time.Second)",
