@@ -96,10 +96,8 @@ Search: on 2026-12-22, every Bash call in the transcripts of 2026-11-21 to 2026-
 | `git commit --trailer` | 0 | 0 | 0 |
 | `git rebase -x` or `--exec` | 2 | 2 | 0 |
 
-- **`git merge`**: 73 runs give a trailer in `-m` or `-F`, all on the maintainer's own repos. The 12 on another owner's repo give no message, and 42 more ran in scratch repos, with no message either.
-- **`git cherry-pick`** takes no message, so it can only carry over the trailer of the commit it picks. One of the 8 runs is an `--abort`. Four picked a commit of the same work into a checkout of an upstream project; those commits are in no clone on this machine, so their messages were not read. In one of the four calls, on 2026-12-10, the next commit strips an `Assisted-by:` line. The other three picked into scratch worktrees that were removed after a test run. The range they picked holds five commits of the maintainer's with an `Assisted-by:` line each, so those three carried trailers over, and none of them was pushed from there. The rule reads the `git commit` that first gives such a line.
-
-- **A rebase's own commands**: both `--exec` runs amend each commit to take the `Assisted-by:` line out. One `sed` sequence editor of the window adds an `exec git commit`, on the maintainer's own repo. No call edits the todo file of a rebase that has started.
+- The 12 merges give no message, a cherry-pick only carries over the trailer of the commit it picks, and both `--exec` runs take the line out.
+- **A rebase's own commands**: one `sed` sequence editor of the window adds an `exec git commit`, on the maintainer's own repo. No call edits the todo file of a rebase that has started.
 
 A hit is one of the six that puts a new trailer into a commit on such a repo.
 

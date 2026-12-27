@@ -58,5 +58,3 @@ The logic-specific mapping of [SKILL.md](SKILL.md) rule 7: the validated reducer
 ## Anti-patterns
 
 - **Don't generalise.** No "what if we wanted to support X later." The prototype answers one question.
-- **Don't blur the logic and the page together.** If the pure module references the DOM, `document`, or button handlers, it's no longer liftable. Keep the page as a thin shell over a pure module.
-- **Don't reach for a framework, bundler, or server.** One file the recipient double-clicks; a React app or a dev server defeats "shareable".
