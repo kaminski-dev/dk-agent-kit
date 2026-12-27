@@ -11,19 +11,13 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 SCRIPT = ROOT / "plugins" / "dk" / "skills" / "code-review" / "review-notes"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
 
 STAND_IN = 'exec "$0-stand-in" "$@"'
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def run(remotes, notes=(), repos=None, gh=STAND_IN, git=True):
@@ -98,5 +92,4 @@ r = run({"origin": github("acme/ledger")}, ["acme/ledger"], {"acme/ledger": {}},
 check("no git on the machine: exit 2 with one line, no empty answer", r[0] == 2 and not r[1] and "git" in r[2]
       and r[2].count("\n") == 1, r)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

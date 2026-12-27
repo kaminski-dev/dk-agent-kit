@@ -126,6 +126,8 @@ CHECKS = [
     Check("tests/test_review_notes.py", [SKILLS + "code-review/review-notes", SKILLS + "issue-flow/repo-owner",
                                          "plugins/dk/evals/_fixture/bin/gh"]),
     Check("tests/test_batch_pr.py", [SKILLS + "batch-pr/*.py", "plugins/dk/evals/_fixture/bin/gh"]),
+    # tests/_lib.py, which the script and hook tests share, is mapped nowhere, so a change to it runs every check.
+    Check("tests/test_lib.py", fast=True),
     Check("tests/test_run.py", ["tests/run.py", "AGENTS.md", "README.md", ".github/workflows/test.yml"], fast=True),
     Check("tests/test_bootstrap.sh", ["bootstrap.sh", "settings/*"]),
     Check("tests/test_dk_gate.py", [HOOKS + "gate.py", BIN + "dk-gate", HOOKS + "push-gate.py"]),

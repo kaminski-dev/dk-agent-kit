@@ -19,6 +19,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import commit, git, run_cases
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
 HOOK = os.path.join(PLUGIN, "scripts", "pr-attribution.py")
@@ -90,26 +93,15 @@ def rows_checkout():
     with tempfile.TemporaryDirectory() as root:
         origin, main, tree = (os.path.join(root, name) for name in ("rows.git", "rows", "rows-9"))
 
-        def git(path, *args):
-            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
-                           capture_output=True)
-
         for path, bare in ((origin, ["--bare"]), (main, [])):
-            subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", *bare, path], check=True)
-        os.makedirs(os.path.join(main, "docs", "agents"))
-        with open(os.path.join(main, "docs", "agents", "workflow.md"), "w") as f:
-            f.write("# Workflow\n\n## Stored-row paths\n\n- Migrations: `*migrations/*`\n")
-        git(main, "add", "-A")
-        git(main, "commit", "-q", "-m", "x")
+            git(".", "-c", "init.defaultBranch=main", "init", "-q", *bare, path)
+        workflow = "# Workflow\n\n## Stored-row paths\n\n- Migrations: `*migrations/*`\n"
+        commit(main, files={"docs/agents/workflow.md": workflow})
         git(main, "remote", "add", "origin", origin)
         git(main, "push", "-q", "origin", "main", "main:pre-main")
         git(main, "fetch", "-q", "origin")
         git(main, "worktree", "add", "-q", "-b", "feat/rows", tree)
-        os.makedirs(os.path.join(tree, "migrations"))
-        with open(os.path.join(tree, "migrations", "2.sql"), "w") as f:
-            f.write("select 1;\n")
-        git(tree, "add", "-A")
-        git(tree, "commit", "-q", "-m", "x")
+        commit(tree, files={"migrations/2.sql": "select 1;\n"})
         yield main, tree
 
 
@@ -145,16 +137,8 @@ def comments_checkout(login="acme"):
         with open(os.path.join(gh, "hosts.yml"), "w") as f:
             f.write(f"github.com:\n    users:\n        {login}:\n    user: {login}\n")
 
-        def git(path, *args):
-            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args], check=True,
-                           capture_output=True)
-
-        def commit(text):
-            os.makedirs(os.path.join(tree, "app"), exist_ok=True)
-            with open(os.path.join(tree, "app", "cache.py"), "w") as f:
-                f.write(text)
-            git(tree, "add", "-A")
-            git(tree, "commit", "-q", "-m", "x")
+        def commit_cache(text):
+            commit(tree, files={"app/cache.py": text})
 
         def record():
             subprocess.run([sys.executable, "-I", os.path.join(PLUGIN, "scripts", "comment-review.py"), "record",
@@ -162,15 +146,15 @@ def comments_checkout(login="acme"):
                            env={"PATH": os.environ["PATH"], **env})
 
         for path, bare in ((origin, ["--bare"]), (main, [])):
-            subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", *bare, path], check=True)
+            git(".", "-c", "init.defaultBranch=main", "init", "-q", *bare, path)
         git(main, "commit", "-q", "--allow-empty", "-m", "x")
         git(main, "remote", "add", "origin", "git@github.com:acme/notes.git")
         git(main, "config", f"url.{origin}.insteadOf", "git@github.com:acme/notes.git")
         git(main, "push", "-q", "origin", "main", "main:pre-main")
         git(main, "fetch", "-q", "origin")
         git(main, "worktree", "add", "-q", "--no-track", "-b", "feat/notes", tree, "origin/pre-main")
-        commit(WARM + CACHE)
-        yield main, tree, env, commit, record
+        commit_cache(WARM + CACHE)
+        yield main, tree, env, commit_cache, record
 
 
 def case_a_create_call_whose_change_adds_a_comment_line_no_reviewer_read_is_denied():
@@ -196,12 +180,12 @@ def case_the_reviewer_prompt_shows_the_uncommitted_work_the_record_marks():
 
 
 def case_a_create_call_passes_once_the_comment_reviewer_has_read_the_lines():
-    with comments_checkout() as (main, tree, env, commit, record):
+    with comments_checkout() as (main, tree, env, commit_cache, record):
         record()
         assert_allowed(run({"title": "t", "body": BODY}, cwd=tree, env=env))
-        commit(CACHE)  # a comment the review flagged, deleted
+        commit_cache(CACHE)  # a comment the review flagged, deleted
         assert_allowed(run({"title": "t", "body": BODY}, cwd=tree, env=env))
-        commit(WARM + CACHE.replace("one lookup", "a lookup"))  # one reworded
+        commit_cache(WARM + CACHE.replace("one lookup", "a lookup"))  # one reworded
         code, out, err = run({"title": "t", "body": BODY}, cwd=tree, env=env)
         assert_denied((code, out, err), ("1 comment line ", "app/cache.py:3"))
         assert "app/cache.py:1" not in out["hookSpecificOutput"]["permissionDecisionReason"], out
@@ -213,21 +197,20 @@ def case_an_update_call_a_batch_pr_and_a_repo_of_another_owner_pass():
         assert_allowed(run(update, tool="mcp__t3-code__pull_request_update", cwd=tree, env=env))
         assert_allowed(run({**update, "owner": "acme", "repo": "notes"}, tool="mcp__github__update_pull_request",
                            cwd=tree, env=env))
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", tree]
-        subprocess.run(git + ["branch", "-q", "-m", "pre-main"], check=True)
+        git(tree, "branch", "-q", "-m", "pre-main")
         assert_allowed(run({"title": "Batch", "body": BODY, "base": "main"}, cwd=tree, env=env))
     with comments_checkout(login="someone") as (main, tree, env, _, _):
         assert_allowed(run({"title": "t", "body": BODY}, cwd=tree, env=env))
 
 
 def case_a_missing_check_or_an_unreadable_store_fails_open():
-    with comments_checkout() as (main, tree, env, commit, record), tempfile.TemporaryDirectory() as alone:
+    with comments_checkout() as (main, tree, env, commit_cache, record), tempfile.TemporaryDirectory() as alone:
         for name in ("pr-attribution.py", "guard-bash.py"):  # the hook and the guard, without comment-review.py
             shutil.copy(os.path.join(PLUGIN, "scripts", name), alone)
         assert_allowed(run({"title": "t", "body": BODY}, hook=os.path.join(alone, "pr-attribution.py"), cwd=tree,
                            env=env))
         record()
-        commit(WARM + CACHE + "# Read by no reviewer yet.\n")
+        commit_cache(WARM + CACHE + "# Read by no reviewer yet.\n")
         assert_denied(run({"title": "t", "body": BODY}, cwd=tree, env=env), ("app/cache.py:4",))
         store, = (os.path.join(env["DK_COMMENT_REVIEW_DIR"], f) for f in os.listdir(env["DK_COMMENT_REVIEW_DIR"])
                   if f.endswith(".jsonl"))
@@ -310,21 +293,4 @@ def case_a_tool_that_is_no_pr_tool_is_not_matched():
         assert_allowed(run({"title": "t", "body": BODY + "\n\n" + LINE}, tool=tool))
 
 
-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    for case in CASES:
-        try:
-            case()
-            print(f"ok   {case.__name__[5:]}")
-        except Exception as e:
-            failed += 1
-            print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())

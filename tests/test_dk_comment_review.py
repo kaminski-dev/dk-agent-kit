@@ -8,41 +8,19 @@ import sys
 import tempfile
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, commit, finish, git, write
+
 CMD = ROOT / "plugins/dk-guard/bin/dk-comment-review"
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
-
-
-def git(path, *args):
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path, *args],
-                          check=True, capture_output=True, text=True).stdout
-
-
-def write(repo, rel, text):
-    path = os.path.join(repo, rel)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
-
-
-def commit(repo, msg="change"):
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", msg)
 
 
 def make_repo(root, name, origin=None):
     """A repo on main with one source file, origin/main at its first commit, and a feature branch checked out."""
     repo = os.path.join(root, name)
-    subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+    git(".", "init", "-q", "-b", "main", repo)
     if origin:
         git(repo, "remote", "add", "origin", origin)
-    write(repo, "src/a.py", "x = 1\n")
+    write(repo, {"src/a.py": "x = 1\n"})
     commit(repo, "init")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(repo, "switch", "-q", "-c", f"feat/{name}")
@@ -62,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # A recorded comment passes; a new or reworded one fails and is named; a deleted one leaves the check passing.
     app = make_repo(tmp, "app")
-    write(app, "src/a.py", "x = 1\n# why x is one\ny = 2  # why y\n")
+    write(app, {"src/a.py": "x = 1\n# why x is one\ny = 2  # why y\n"})
     commit(app)
     code, out, err = gate(app)
     check("check: an added comment with no record fails, named by file and line",
@@ -71,29 +49,29 @@ with tempfile.TemporaryDirectory() as tmp:
     check("record: exits 0", code == 0, (code, out, err))
     code, out, err = gate(app)
     check("check: every added comment recorded passes", (code, out) == (0, ""), (code, out, err))
-    write(app, "src/a.py", "x = 1\n# why x is 1\ny = 2  # why y\n")
+    write(app, {"src/a.py": "x = 1\n# why x is 1\ny = 2  # why y\n"})
     commit(app)
     code, out, err = gate(app)
     check("check: a reworded comment fails and only it is named", (code, out) == (1, "src/a.py:2: # why x is 1\n"),
           (code, out, err))
-    write(app, "src/a.py", "x = 1\ny = 2  # why y\n# a new one\n")
+    write(app, {"src/a.py": "x = 1\ny = 2  # why y\n# a new one\n"})
     commit(app)
     code, out, err = gate(app)
     check("check: a deleted comment needs nothing, a new one is named", (code, out) == (1, "src/a.py:3: # a new one\n"),
           (code, out, err))
-    write(app, "src/a.py", "x = 1\ny = 2  # why y\n")
+    write(app, {"src/a.py": "x = 1\ny = 2  # why y\n"})
     commit(app)
     code, out, err = gate(app)
     check("check: deleting the unrecorded comment passes", (code, out) == (0, ""), (code, out, err))
 
     # record reads the change as tier counts it: committed, staged, unstaged and untracked lines.
     web = make_repo(tmp, "web")
-    write(web, "src/a.py", "x = 1  # committed\n")
+    write(web, {"src/a.py": "x = 1  # committed\n"})
     commit(web)
-    write(web, "src/b.py", "# staged\n")
+    write(web, {"src/b.py": "# staged\n"})
     git(web, "add", "src/b.py")
-    write(web, "src/a.py", "x = 1  # committed\n# unstaged\n")
-    write(web, "src/new.py", "# untracked\n")
+    write(web, {"src/a.py": "x = 1  # committed\n# unstaged\n"})
+    write(web, {"src/new.py": "# untracked\n"})
     code, out, err = run(web, "record", "origin/main")
     check("record: reports the lines it recorded", code == 0 and out.startswith("recorded 4 added lines"), (code, out))
     commit(web)
@@ -104,11 +82,11 @@ with tempfile.TemporaryDirectory() as tmp:
     # record covers what the reviewer's diffs show: the branch's commits and the working tree against HEAD. A
     # committed line reworded in an uncommitted edit is read in both; text staged and then edited again is in neither.
     edited = make_repo(tmp, "edited")
-    write(edited, "src/a.py", "x = 1  # committed wording\n")
+    write(edited, {"src/a.py": "x = 1  # committed wording\n"})
     commit(edited)
-    write(edited, "src/a.py", "x = 1  # staged wording\n")
+    write(edited, {"src/a.py": "x = 1  # staged wording\n"})
     git(edited, "add", "src/a.py")
-    write(edited, "src/a.py", "x = 1  # unstaged wording\n")
+    write(edited, {"src/a.py": "x = 1  # unstaged wording\n"})
     run(edited, "record", "origin/main")
     code, out, err = gate(edited)
     check("record: a committed line since reworded in the working tree is covered", (code, out) == (0, ""),
@@ -117,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = gate(edited)
     check("record: text only the index held is not covered",
           (code, out) == (1, "src/a.py:1: x = 1  # staged wording\n"), (code, out, err))
-    write(edited, "src/a.py", "x = 1  # unstaged wording\n")
+    write(edited, {"src/a.py": "x = 1  # unstaged wording\n"})
     commit(edited)
     code, out, err = gate(edited)
     check("record: the working tree's line is covered once committed", (code, out) == (0, ""), (code, out, err))
@@ -125,11 +103,11 @@ with tempfile.TemporaryDirectory() as tmp:
     # check --worktree judges what a commit of the working tree would add: tracked edits and untracked files, read
     # from disk, since the merge base.
     tree = make_repo(tmp, "tree")
-    write(tree, "src/a.py", "x = 1  # committed\n")
+    write(tree, {"src/a.py": "x = 1  # committed\n"})
     commit(tree)
     run(tree, "record", "origin/main")
-    write(tree, "src/a.py", "x = 1  # committed\ny = 2  # edited\n")
-    write(tree, "src/b.py", "# untracked\n")
+    write(tree, {"src/a.py": "x = 1  # committed\ny = 2  # edited\n"})
+    write(tree, {"src/b.py": "# untracked\n"})
     code, out, err = run(tree, "check", "origin/main", "--worktree")
     check("check --worktree: an uncommitted comment line with no record fails, named by file and line",
           (code, out) == (1, "src/a.py:2: y = 2  # edited\nsrc/b.py:1: # untracked\n"), (code, out, err))
@@ -142,7 +120,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # One repo's worktrees share its store: a record made in one covers the same lines in another.
     wt = os.path.join(tmp, "web-wt")
     git(web, "worktree", "add", "-q", "-b", "feat/other", wt, "origin/main")
-    write(wt, "src/c.py", "# made in the worktree\n")
+    write(wt, {"src/c.py": "# made in the worktree\n"})
     commit(wt)
     code, out, err = run(wt, "record", "origin/main")
     code, out, err = gate(web, head="feat/other")
@@ -155,7 +133,7 @@ with tempfile.TemporaryDirectory() as tmp:
     git(tmp, "clone", "-q", one, two)
     git(two, "remote", "set-url", "origin", "https://github.com/acme/shop")
     git(two, "switch", "-q", "-c", "feat/two", "origin/main")
-    write(two, "src/a.py", "x = 1  # in the clone\n")
+    write(two, {"src/a.py": "x = 1  # in the clone\n"})
     commit(two)
     code, out, err = gate(two)
     check("repos: an added comment in the clone has no record yet", code == 1, (code, out, err))
@@ -166,7 +144,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("repos: a record in a clone with another URL for the same origin repo covers the line",
           (code, out) == (0, ""), (code, out, err))
     other = make_repo(tmp, "other", "git@github.com:acme/other.git")
-    write(other, "src/a.py", "x = 1  # in the clone\n")
+    write(other, {"src/a.py": "x = 1  # in the clone\n"})
     commit(other)
     code, out, err = gate(other)
     check("repos: another repo's record does not cover the same line", code == 1, (code, out, err))
@@ -203,7 +181,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "src/with space.py": "x = 1  # why spaced\n", 'src/qu"ote é.py': "# why quoted\n",
     }
     for rel, text in files.items():
-        write(kinds, rel, text)
+        write(kinds, {rel: text})
     commit(kinds)
     code, out, err = gate(kinds)
     want = {
@@ -270,7 +248,7 @@ with tempfile.TemporaryDirectory() as tmp:
          '<p>{a}, /week\n"b"</p> // why\n<A in /> // why\n<A default /> // why\n', {1, 2, 3, 4, 6, 7, 8}),
     ]
     for _, rel, text, _ in expected_reports:
-        write(reading, rel, text)
+        write(reading, {rel: text})
     commit(reading)
     code, out, err = gate(reading)
     for what, rel, text, reported_lines in expected_reports:
@@ -283,7 +261,7 @@ with tempfile.TemporaryDirectory() as tmp:
     day = 86400
     for branch, age in (("feat/old", 31), ("feat/young", 29), ("feat/fresh", 0)):
         git(aging, "switch", "-q", "-c", branch, "origin/main")
-        write(aging, f"src/{branch[5:]}.py", f"# recorded {age} days ago\n")
+        write(aging, {f"src/{branch[5:]}.py": f"# recorded {age} days ago\n"})
         commit(aging)
         run(aging, "record", "origin/main", extra={"DK_COMMENT_REVIEW_NOW": str(time.time() - age * day)})
         if branch == "feat/young":
@@ -298,14 +276,14 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Records running at once in several worktrees all keep their lines, also when one of them drops aged entries.
     busy = make_repo(tmp, "busy")
-    write(busy, "src/aged.py", "".join(f"# aged {i}\n" for i in range(3000)))
+    write(busy, {"src/aged.py": "".join(f"# aged {i}\n" for i in range(3000))})
     commit(busy)
     run(busy, "record", "origin/main", extra={"DK_COMMENT_REVIEW_NOW": str(time.time() - 40 * day)})
     trees = []
     for k in range(8):
         tree = os.path.join(tmp, f"busy-{k}")
         git(busy, "worktree", "add", "-q", "-b", f"feat/busy-{k}", tree, "origin/main")
-        write(tree, f"src/w{k}.py", "".join(f"# worktree {k} line {i}\n" for i in range(2000)))
+        write(tree, {f"src/w{k}.py": "".join(f"# worktree {k} line {i}\n" for i in range(2000))})
         commit(tree)
         trees.append(tree)
     procs = [subprocess.Popen([str(CMD), "record", "origin/main"], cwd=tree, env=env, stdout=subprocess.DEVNULL,
@@ -346,5 +324,4 @@ with tempfile.TemporaryDirectory() as tmp:
               (code, err))
     os.chmod(env["DK_COMMENT_REVIEW_DIR"], 0o755)
 
-print(f"\n{'FAILED: ' + ', '.join(failures) if failures else 'all passed'}")
-sys.exit(1 if failures else 0)
+finish()

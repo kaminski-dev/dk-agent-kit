@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish, git
+
 DUE = ROOT / "plugins/dk/skills/post-deploy-check/due"
 ISSUES = json.loads((ROOT / "tests/fixtures/awaiting_verification.json").read_text())
 
@@ -22,14 +24,6 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 """
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def due(tmp, *args, listing=ISSUES):
@@ -49,8 +43,8 @@ def due(tmp, *args, listing=ISSUES):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    subprocess.run(["git", "init", "-q", tmp], check=True)
-    subprocess.run(["git", "-C", tmp, "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
+    git(".", "init", "-q", tmp)
+    git(tmp, "remote", "add", "origin", "git@github.com:acme/app.git")
     code, out, err = due(tmp)
     check("every issue: one line each, the last due line wins, a later verdict settles it, a progress report does not", code == 0 and out == (
         "#11 due 2020-01-01T10:00Z overdue\n"
@@ -88,10 +82,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check("gh fails: exit 2", code == 2 and out == "", (code, out, err))
     code, out, err = due(tmp, "--all")
     check("an unknown argument: the usage, nonzero", code != 0 and "due" in err, (code, out, err))
-    subprocess.run(["git", "-C", tmp, "remote", "set-url", "origin", "git@gh-work:acme/app.git"], check=True)
+    git(tmp, "remote", "set-url", "origin", "git@gh-work:acme/app.git")
     code, out, err = due(tmp)
     check("origin on no github.com: exit 2, no other repo's issues", code == 2 and out == "" and "origin" in err,
           (code, out, err))
 
-print(f"\n{'FAILED: ' + ', '.join(failures) if failures else 'all passed'}")
-sys.exit(1 if failures else 0)
+finish()

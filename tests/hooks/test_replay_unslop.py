@@ -9,18 +9,14 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+from _lib import check, commit, finish, git
+
 HERE = pathlib.Path(__file__).resolve().parent
 TMP = tempfile.TemporaryDirectory(prefix="replay-unslop-")
 DIR = pathlib.Path(TMP.name).resolve()
 WORK = DIR / "work"
 WORK.mkdir()
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 class Projects:
@@ -338,8 +334,8 @@ for folder in ("plugins/dk-guard/scripts", "tests/hooks"):
     (clone / folder).mkdir(parents=True)
     for f in (HERE.parent.parent / folder).glob("*.py"):
         (clone / folder / f.name).write_bytes(f.read_bytes())
-for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
-    subprocess.run(["git", "-C", str(clone), *args], check=True)
+git(clone, "init", "-q")
+commit(clone)
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "HEAD")
 check("--base with the same guard: nothing changed", r.stdout == "{'same': 124, 'changed': 0}\n", (r.stdout, r.stderr))
 with open(clone / "plugins/dk-guard/scripts/guard-bash.py") as f:
@@ -355,5 +351,4 @@ check("--base with another guard: the commands whose verdict or reason changed, 
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "no-such-ref")
 check("--base with an unknown ref: a nonzero exit that names it", r.returncode and "--base no-such-ref" in r.stderr, r)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

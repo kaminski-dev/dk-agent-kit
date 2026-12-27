@@ -14,6 +14,9 @@ import os
 import subprocess
 import sys
 
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import load
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "guard-bash.py")
 MAX_AT_IMPORT, MAX_IN_CALL = 0, 15
@@ -59,10 +62,7 @@ def probe(guard, cmd):
 
 def uncompilable(guard):
     """The guard's lazily compiled patterns that fail to compile, as `name: error`."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("guard_bash", guard)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load(guard)
     lazy = getattr(module, "LazyPattern", None)
     patterns = [(name, value) for name, value in vars(module).items() if lazy and isinstance(value, lazy)]
     patterns += [(f"{name}[{k}]", p) for name, value in vars(module).items() if isinstance(value, list)

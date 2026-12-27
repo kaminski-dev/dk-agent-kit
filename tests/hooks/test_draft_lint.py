@@ -10,7 +10,10 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import _lib
+from _lib import git, run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.abspath(os.path.join(HERE, "..", "..", "plugins", "dk-guard"))
@@ -20,9 +23,7 @@ CLEAN = "# Replies for the parser PR, second round\n\nThe test now covers an emp
 
 
 def put(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+    _lib.write(os.path.dirname(path), {os.path.basename(path): text})
     return path
 
 
@@ -201,9 +202,8 @@ def case_the_template_lines_of_another_owners_checkout_pass(home):
     checkout, config = os.path.join(home, "workspace", "shelf"), os.path.join(home, "gh")
     put(os.path.join(config, "hosts.yml"), "github.com:\n    user: acme\n")
     put(os.path.join(checkout, ".github", "PULL_REQUEST_TEMPLATE.md"), "## Before → after\n")
-    git = ["git", "-C", checkout]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "remote", "add", "origin", "https://github.com/someone/shelf.git"], check=True)
+    git(checkout, "init", "-q")
+    git(checkout, "remote", "add", "origin", "https://github.com/someone/shelf.git")
     at = {"cwd": checkout, "env": {"GH_CONFIG_DIR": config}}
     assert_passes(write(home, draft(home), "## Before → after\n\nOne call.\n", **at))
     assert_denied(write(home, draft(home), "## Before → after\n\nTwo calls → one.\n", **at), "line 3: rule 33 ")
@@ -216,7 +216,7 @@ def case_the_template_lines_of_another_owners_checkout_pass(home):
     put(path, "```\nstep two\n```\nBody.\n")
     edit = {"file_path": path, "old_string": "step two\n```\nBody.", "new_string": "a → b\n```\n## Before → after"}
     assert_passes(run(home, "Edit", edit, **at))
-    subprocess.run([*git, "remote", "set-url", "origin", "https://github.com/acme/shelf.git"], check=True)
+    git(checkout, "remote", "set-url", "origin", "https://github.com/acme/shelf.git")
     assert_denied(write(home, draft(home), "## Before → after\n", **at), "rule 33 ")
 
 
@@ -255,22 +255,4 @@ def case_hooks_json_runs_it_on_write_and_edit(home):
     assert found == [("Edit|Write", False)], found
 
 
-CASES = [v for k, v in list(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    for case in CASES:
-        with tempfile.TemporaryDirectory(prefix="dk-drafts-") as home:
-            try:
-                case(os.path.realpath(home))
-                print(f"ok   {case.__name__[5:]}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())
