@@ -3,8 +3,8 @@
 # files from a folder, git plays a fetch of the pinned pstack commit, uname
 # names the platform, and node, bun and deno print a version. Covers the
 # refusals (another platform, no JavaScript runtime statechart accepts, a jar or
-# JDK checksum that does not match), a first run into a cache holding only the
-# jar, the three printed lines, a second run that downloads nothing, and an install
+# JDK checksum that does not match), a first run into an empty cache and into one
+# holding only the jar, the three printed lines, a second run that downloads nothing, and an install
 # a concurrent run publishes mid-run, which stays in place, and a caller whose
 # GIT_DIR names its own repo, which stays unchanged. HOME
 # and TMPDIR point into the temp dir and stay empty: nothing lands outside the
@@ -98,6 +98,7 @@ runtime() {  # runtime <folder> <command> <version line>
 runtime old node v22.17.0; runtime old bun 1.1.4; runtime old deno "deno 1.46.3 (stable, release, aarch64-apple-darwin)"
 runtime node22 node v22.18.0
 runtime node23 node v23.5.0
+runtime node236 node v23.6.0
 runtime deno2 deno "deno 2.0.0 (stable, release, x86_64-unknown-linux-gnu)"
 runtime bun bun 1.1.5
 mkdir -p "$tmp/rt/none"
@@ -196,12 +197,18 @@ grep -q "tla2tools.jar" "$log" && fail "the primed jar was downloaded again"
 [[ "$(sed -n 's/^TLA2TOOLS=//p' <<<"$out")" == "$tmp/c-linux/"* ]] || fail "TLA2TOOLS is outside the cache: $out"
 first=$out
 
-# The second run prints the same lines and downloads nothing.
+# The second run, on Node 23.6, prints the same lines and downloads nothing.
 : >"$log"
-run "$tmp/c-linux" Linux x86_64 node22
+run "$tmp/c-linux" Linux x86_64 node236
 lines "linux second run"
 [[ "$out" == "$first" ]] || fail "second run printed other lines: $out"
 [[ ! -s "$log" ]] || fail "second run downloaded: $(cat "$log")"
+
+# An empty cache, and the served jar's own SHA-256 as the pin: the first run caches the jar too.
+served=$( (sha256sum "$tmp/serve/tla2tools.jar" 2>/dev/null || shasum -a 256 "$tmp/serve/tla2tools.jar") | cut -d' ' -f1)
+sed "s/^TLA2TOOLS_SHA256=.*/TLA2TOOLS_SHA256=$served/" "$setup" >"$tmp/setup" && chmod +x "$tmp/setup"
+setup="$tmp/setup" run "$tmp/c-empty" Linux x86_64 node22
+lines "a first run on an empty cache"
 
 # A concurrent run publishes its JDK after this run found none: this run keeps that install and prints it.
 race="$tmp/c-race/temurin-$JDK_TAG-linux-x64"
