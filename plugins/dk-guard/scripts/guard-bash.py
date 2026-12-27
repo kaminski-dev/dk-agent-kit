@@ -289,7 +289,9 @@ class Splitter:
         seg.conditional = self.conditional
         seg.piped_in = seg.piped_in or bool(seg.inside & self.fed)
         for w in itertools.takewhile(lambda w: w in COMPOUND, seg.words):
-            if w in CLOSES and any(kind == w for _, kind in self.open):
+            # `( time for …; done )`: the splitter does not see that loop open, so its `done` may match none in here
+            here = itertools.takewhile(lambda kind: kind != ")", (kind for _, kind in reversed(self.open)))
+            if w in CLOSES and w in here:
                 while (top := self.open.pop())[1] != w:
                     pass  # a construct left open, such as zsh's `while true { … }`, ends with the one around it
                 seg.closes = top[0]
