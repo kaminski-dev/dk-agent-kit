@@ -42,7 +42,6 @@ MAX_DBS = 3
 MAX_CHARS = 200
 MIN_WORKTREES = 5
 ISSUE = re.compile(r"^[^/]+/(\d+)(?:-|$)")
-DEFAULT_TIMEOUT = 5.0
 # The fixed due-date form and the verdict heading, as dk:post-deploy-check writes them; its `due` script reads the same.
 DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
@@ -61,19 +60,10 @@ REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GI
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
 
-def timeout():
-    """Seconds each git, gh or docker call gets; the gh and docker calls run side by side, inside the hook's timeout."""
-    try:
-        value = float(os.environ.get("DK_BASELINE_TIMEOUT", DEFAULT_TIMEOUT))
-    except ValueError:
-        return DEFAULT_TIMEOUT
-    return value if 0 < value < float("inf") else DEFAULT_TIMEOUT
-
-
 def run(cmd, cwd, env=None):
     try:
-        out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout(),
-                             stdin=subprocess.DEVNULL, env=env)
+        out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env,
+                             timeout=float(os.environ.get("DK_BASELINE_TIMEOUT", 5)))
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
@@ -145,9 +135,7 @@ def changes(status, room):
         return lines + ["  " + e for e in entries]
     shown = max(0, min(MAX_FILES, room - 1))
     lines += ["  " + e for e in entries[:shown]]
-    if room > 0:
-        lines.append(f"  … {len(entries) - shown} more")
-    return lines
+    return lines + [f"  … {len(entries) - shown} more"]
 
 
 def worktrees(top):
