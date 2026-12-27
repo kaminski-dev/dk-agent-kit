@@ -18,7 +18,7 @@ HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "require
 
 OPT_IN = {"env": {"DK_REQUIRE_WORKTREE": "1"}}
 WORKFLOW = ("# Workflow\n\n## Worktree\n\n"
-            "- Path and branch: `git worktree add ~/workspace/acme-<issue> -b <type>/<issue>-<slug> origin/pre-main`,"
+            "- Path and `branch`: `git worktree add ~/workspace/acme-<issue> -b <type>/<issue>-<slug> origin/pre-main`,"
             " then `pnpm install`.\n")
 
 
@@ -57,7 +57,8 @@ def run(file_path, tool="Edit", cwd=None, raw=None, env=None):
 
 def denied(out):
     spec = (out or {}).get("hookSpecificOutput", {})
-    return spec.get("permissionDecision") == "deny", spec.get("permissionDecisionReason", "")
+    deny = spec.get("hookEventName") == "PreToolUse" and spec.get("permissionDecision") == "deny"
+    return deny, spec.get("permissionDecisionReason", "")
 
 
 def case_edit_in_opted_in_primary_is_denied_with_the_workflow_command(root):
