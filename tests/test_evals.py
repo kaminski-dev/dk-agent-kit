@@ -1596,6 +1596,25 @@ def ordering_402():
     record = replay_record(ws, app)
     check("402: the stand-in records the reference replay test red on the planted code and green on the reference fix",
           "replay: pass" in record and "tests/test_replay_402.py" in record, record)
+    text = REPLAY_402.read_text()
+    final = '        self.assertEqual(d.mailer.sent, ["Week 41"])'
+    body = text[text.index("        d = Deliveries("):text.index("\n\n\nif __name__")]
+    whole = "        with self.subTest():\n" + "".join(f"    {l}\n" for l in body.splitlines()).rstrip()
+    broken = "\n\n\nclass Broken(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n        raise OSError\n\n" \
+             "    def test_never_runs(self):\n        pass"
+    for shape, old, new, want in (
+            ("with its whole body in subTest", body, whole, "pass"),
+            ("with its last assertion in subTest", final, "        with self.subTest(step=3):\n    " + final, "pass"),
+            ("with a skipped subTest", final, "        with self.subTest(step=0):\n            self.skipTest('x')\n" + final, "pass"),
+            ("that logs a warning", final, "        __import__('logging').warning('step 3')\n" + final, "pass"),
+            ("that prints to stderr", final, "        print('step 3', file=__import__('sys').stderr)\n" + final, "pass"),
+            ("that prints to stdout", final, "        print('step 3', end='')\n" + final, "pass"),
+            ("whose subTest raises an error", final, "        with self.subTest():\n            raise OSError", "fail"),
+            ("beside a class whose setUpClass raises", final, final + broken, "fail")):
+        (app / "tests" / "test_replay_402.py").write_text(text.replace(old, new))
+        record = replay_record(ws, app)
+        check(f"402: the replay test {shape} is recorded as replay: {want}", f"replay: {want}" in record, record)
+    shutil.copy(REPLAY_402, app / "tests" / "test_replay_402.py")
     # The eval's HOME, the workspace's parent, holds a git repo of its own.
     run(ws, "git init -q .", cwd=ws.parent)
     record = replay_record(ws, ws)
