@@ -92,7 +92,7 @@ Events
     comments), or `rate limited` or `paused` (it will not review on its own)
   - the base branch moved and the new commits touch files in this PR, or the
     files they touch could not be read (the next poll reads them again)
-  - merge state became BEHIND or DIRTY
+  - merge state became BEHIND or DIRTY, or is so on a new head
   - a connection (comments, reviews, threads, a thread's comments) holds more
     than the page read: `read <n> of <total> ...`, printed once per run, and
     again with an event whenever the last poll, a restarted watcher's
@@ -162,7 +162,8 @@ MERGED_DEADLINE = 3
 MAX_FAILED_POLLS = 10
 GH_TIMEOUT = 60
 TRANSIENT = re.compile(
-    r"HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|EOF|"
+    r"HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|(?-i:\bEOF\b)|"
+    r"error connecting to|check your internet connection|network is unreachable|no route to host|"
     r"temporar|could not resolve host|TLS handshake|Something went wrong",
     re.IGNORECASE,
 )
@@ -236,7 +237,9 @@ def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedPr
             proc = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=max(1, min(GH_TIMEOUT, left)))
         except subprocess.TimeoutExpired:
             raise GhError(f"gh {' '.join(args[:2])} timed out", True)
-        transient = proc.returncode != 0 and bool(TRANSIENT.search(proc.stderr))
+        # `no checks reported on the '<branch>' branch` is an answer, whatever the branch is called
+        answered = proc.returncode in allow and "no checks reported" in proc.stderr
+        transient = proc.returncode != 0 and not answered and bool(TRANSIENT.search(proc.stderr))
         if not transient and proc.returncode in allow:
             return proc
         lines = proc.stderr.strip().splitlines()
@@ -490,7 +493,8 @@ class Watcher:
         self.events = 0
         self.head: str | None = None
         self.head_seen = 0.0  # monotonic time this watcher first saw self.head
-        self.required: set[str] | None = None
+        self.required: set[str] = set()
+        self.required_base: str | None = None  # the base self.required was read for
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
         self.comments_read: set[str] = set()  # `head:base` pairs the comment check passed, or cannot judge
@@ -522,12 +526,15 @@ class Watcher:
         self.reported.add(key)
         if not self.baseline:
             self.events += 1
+            self.printed.discard(line)  # a new event prints, also when an earlier one had the same text
             self.say(line)
 
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
         for line in lines:
             self.say(line)
-        if not self.once:  # the state is the watcher's, which reports what is new since its own last poll
+        # The state is the watcher's, which reports what is new since its own last poll. A first run that read no PR to
+        # the end has none: an empty one would make every old comment new to the next run.
+        if not self.once and (self.head or not self.baseline):
             self.save()
         sys.exit(code)
 
@@ -664,8 +671,9 @@ class Watcher:
 
         base = pr["baseRefName"]
         gating = bool(self.bot) and base in self.bases
-        if self.required is None:
+        if base != self.required_base:
             self.required, forbidden = required_checks(self.repo, base)
+            self.required_base = base
             if forbidden:
                 self.say(f"required checks could not be read (HTTP 403 from {', '.join(forbidden)})"
                          + ("" if self.required else ", so every CI check gates"))
@@ -681,7 +689,8 @@ class Watcher:
             if self.until != "merged":
                 deadline = self.head_seen + self.minutes * 60
             if self.state.get("head") != head:
-                self.state.update(head=head, head_since=time.time())
+                # merge_state is the old head's: the new one reports its own
+                self.state.update(head=head, head_since=time.time(), merge_state=None)
             if self.once:  # one read sees no time pass, so it counts from when a watcher first saw the head
                 self.head_seen -= time.time() - self.state["head_since"]
         comments = pr["comments"]["nodes"]
@@ -775,6 +784,10 @@ class Watcher:
 
         # Base branch and merge state.
         base_oid = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
+        if self.state.get("base", base) != base:  # a retarget: no commits moved, and the old base's ready says nothing here
+            self.state["base_oid"] = None
+            self.reported.discard(f"ready:{head}")
+        self.state["base"] = base
         old_base = self.state["base_oid"]
         touched: list[str] | None = []
         if base_oid and old_base and base_oid != old_base and not self.baseline:
@@ -892,7 +905,6 @@ class Watcher:
                     self.emit(f"comments:{held}", held)
                     # the hold ends this head's ready episode, so ready on prints again once a record clears it
                     self.reported.discard(ready_key)
-                    self.printed.discard(ready_line)
                 else:
                     self.reported.add(checks_key)
                     self.emit(ready_key, ready_line)
