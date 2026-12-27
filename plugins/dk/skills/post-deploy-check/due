@@ -15,7 +15,7 @@ that date, is its verdict; a progress report is none. Prints one line per issue:
   #N due <timestamp> no such date     the line names a day the calendar lacks; a new comment fixes it
   #N no due line                      no comment carries the form; read the date from the comments
 
-and exits 0; 2 when origin names no github.com repo, or gh fails or answers in another shape. The session baseline
+and exits 0; 2 when origin names no github.com repo, or gh fails or prints no JSON. The session baseline
 (dk-guard) reads the same form for its overdue line.
 """
 import json
@@ -89,10 +89,7 @@ def main(argv):
         issues = gh("issue", "list", "--state", "open", "--label", "awaiting-verification",
                     "--json", "number,comments", "--limit", "1000")
     now = datetime.now(timezone.utc)
-    try:
-        lines = [f"#{int(i['number'])} {state(i['comments'], now)}" for i in issues]
-    except (TypeError, KeyError, ValueError, AttributeError) as e:
-        die(f"gh answered in another shape: {e!r}")
+    lines = [f"#{int(i['number'])} {state(i['comments'], now)}" for i in issues]
     for line in lines:
         print(line)
     return 0

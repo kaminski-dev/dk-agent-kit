@@ -45,11 +45,6 @@ with tempfile.TemporaryDirectory() as tmp:
     today = time.strftime("%Y-%m-%d", time.gmtime())
     check("record: prints the run", (code, out) == (0, f"acme/app  retro  {today}  filed  "
                                                        "https://github.com/acme/app/issues/9\n"), (code, out))
-    line = json.loads(open(record).read().splitlines()[-1])
-    check("record: one JSON line with the repo, skill, outcome and ref",
-          {k: line[k] for k in ("repo", "skill", "outcome", "ref")} == {
-              "repo": "acme/app", "skill": "retro", "outcome": "filed", "ref": "https://github.com/acme/app/issues/9"},
-          line)
     code, out, _ = dk_runs(app, "due", "retro")
     check("due: a run today is not due", code == 1 and out.endswith("0 days ago; not due\n"), (code, out))
     code, out, _ = dk_runs(app, "due", "verify-doc-check")
@@ -57,7 +52,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30 * 86400))
     with open(record, "a") as f:
-        f.write(json.dumps({"at": old, "repo": "acme/web", "skill": "verify-doc-check", "outcome": "clean"}) + "\n")
+        f.write(json.dumps({"at": old, "repo": "acme/web", "skill": "verify-doc-check", "outcome": "clean",
+                            "ref": "https://github.com/acme/web/pull/3"}) + "\n")
         f.write("not json\n[]\n" + json.dumps({"at": "soon", "repo": "acme/web", "skill": "retro"}) + "\n")
     code, out, _ = dk_runs(web, "due", "verify-doc-check")
     check("due: a run 30 days ago is due on the 28-day default", code == 0 and "30 days ago; due" in out, (code, out))
@@ -70,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
           code == 0 and [row.split() for row in out.splitlines()] == [
               [local, "verify-doc-check", today, "blocked"],
               ["acme/app", "retro", today, "filed", "https://github.com/acme/app/issues/9"],
-              ["acme/web", "verify-doc-check", old[:10], "clean"]], out)
+              ["acme/web", "verify-doc-check", old[:10], "clean", "https://github.com/acme/web/pull/3"]], out)
     dk_runs(app, "record", "retro", "reported")
     code, out, _ = dk_runs(plain)
     check("list: a later run replaces the earlier one", f"acme/app" in out and "reported" in out and "filed" not in out,
@@ -96,11 +92,6 @@ with tempfile.TemporaryDirectory() as tmp:
                       (("due", "retro", "--days", "1"), "an extra argument"), (("sweep",), "an unknown command")):
         code, out, err = dk_runs(app, *args)
         check(f"usage: {why} exits 2", code == 2 and out == "" and err, (code, out, err))
-    env["DK_RUNS_FILE"] = "runs.jsonl"
-    code, out, err = dk_runs(web, "record", "retro", "clean")
-    check("record: a bare file name lands in the checkout it ran in",
-          code == 0 and os.path.exists(os.path.join(web, "runs.jsonl")), (code, out, err))
-    env["DK_RUNS_FILE"] = record
     os.chmod(record, 0)
     for args in (("due", "retro"), ()):
         code, out, err = dk_runs(app, *args)

@@ -117,7 +117,7 @@ def main():
 
     def why(n):
         stuck = [f"waits on #{b}, which cannot finish" for b in inside[n] if b not in finishable]
-        return "; ".join(outside[n] + stuck) or "waits in a cycle of tickets"
+        return "; ".join(outside[n] + stuck)
 
     order = sorted(open_tickets)
     away = sorted(elsewhere, key=lambda ref: (ref.split("#")[0].lower(), int(ref.split("#")[1])))
