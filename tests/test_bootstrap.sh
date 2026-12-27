@@ -48,6 +48,11 @@ case "\$1 \$2" in
       "To remove this server, run: claude mcp remove \(.name) -s user"' "\$state" ;;
   "mcp remove") rm -f "\$state" ;;
   "mcp add-json") jq --arg n "\$5" '. + {name: \$n}' <<<"\$6" > "\$state" ;;
+  "plugin marketplace")
+    case "\$3" in
+      list) [[ ! -f "$tmp/marketplace" ]] || echo "  ❯ dk-agent-kit (\$(cat "$tmp/marketplace"))" ;;
+      add) printf '%s' "\$4" > "$tmp/marketplace" ;;
+    esac ;;
 esac
 EOF
 chmod +x "$tmp/bin/claude"
@@ -81,7 +86,9 @@ grep -qx -- '+gs' <<<"$out" || fail "dry run shows no alias names: $out"
 [[ ! -e "$aliases_file" ]] || fail "dry run wrote the alias list"
 grep -q -- '-ic .*(k)aliases' "$tmp/zsh.log" || fail "bootstrap did not ask an interactive zsh for the alias names: $(cat "$tmp/zsh.log")"
 
+printf /an/older/checkout > "$tmp/marketplace"
 out=$("$root/bootstrap.sh" --apply)
+[[ "$(cat "$tmp/marketplace")" == "$root" ]] || fail "--apply left the marketplace at $(cat "$tmp/marketplace")"
 ! grep -q 'a=b' <<<"$out" || fail "--apply printed an MCP env value: $out"
 mcp_bak=$(ls "$tmp"/playwright-mcp.json.bak-*) || fail "--apply kept no copy of the old MCP server"
 [[ "$(jq -c '[.args, .env]' "$mcp_bak")" == '[["-y","@playwright/mcp@latest"],{"PW_TEST":"a=b"}]' ]] || fail "MCP backup is not the old server: $(cat "$mcp_bak")"
