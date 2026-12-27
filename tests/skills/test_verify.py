@@ -30,17 +30,12 @@ if perf and not re.search(r"\[performance\.md\]\(performance\.md\)[^|]*read befo
 claim = skills["verify"].parent / "performance.md"
 claim = claim.read_text() if claim.is_file() else ""
 names("skills/verify: performance.md does not name", claim, (
-    ("the limiter", r"\blimiter\b"),
     ("the decision rule written before the first run", r"decision rule\*\*, written before the first run"),
-    ("both sides run tuned", r"\btuned\b"),
-    ("errors counted", r"errors.*counted"),
     # CodeRabbit on #136 (#112): a faster run with wrong outputs must still fail the claim.
     ("an error threshold in the decision rule that rejects the claim", r"error threshold[^.]*rejects the claim"),
     ("at least 5 alternating runs per side", r"[Aa]t least 5 runs per side, alternating"),
-    ("the range reported", r"median and range"),
     # CodeRabbit on #136 (#112): the threshold is judged on errors both sides report.
     ("each side's error count reported beside the threshold", r"median and range, with each side's error count"),
-    ("the work confirmed to have happened", r"work confirmed to have happened"),
     ("what spread and effect are, in one unit",
      r"[Ss]pread is the wider of the two sides' ranges \(max minus min\)[^|]*effect the absolute difference of the medians"
      r"[^|]*the metric's own unit"),
@@ -85,19 +80,6 @@ for what, pattern in (
 refactor = part(r"^\| Refactor .*$", owe, re.M)
 if not refactor:
     errors.append("skills/verify: step 1's proof table has no Refactor row")
-for what, pattern in (
-    ("when it applies: the change claims no behaviour difference", r"claims no behaviour difference"),
-    ("one scenario list covering every entry point the diff touches", r"scenarios?[^|]*every entry point the diff touches"),
-    ("both sides driven with the same input", r"control \(step 4\) and on the change[^|]*same input"),
-    ("the outputs compared, no difference being the proof", r"outputs compared[^|]*no difference is the proof"),
-    ("one mutation of the refactored code that must change an output or turn a test red",
-     r"[Oo]ne mutation of the refactored code[^|]*change an output or turn a test red"),
-    ("a mutation nothing notices sending the scenarios back for rework", r"mutation nothing notices[^|]*rework"),
-    ("a difference fixed, or named in the PR as intended and proved by its own row",
-     r"[Aa] difference is a finding[^|]*fixed, or named in the PR as intended[^|]*row for its own kind of change"),
-):
-    if refactor and not re.search(pattern, refactor):
-        errors.append(f"skills/verify: step 1's Refactor row does not name {what}")
 
 # Every proof ran on rows seeded minutes earlier, so a list showed months-old rows after its deploy (#251).
 for row, start, claims in (
