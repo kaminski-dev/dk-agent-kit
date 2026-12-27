@@ -551,12 +551,13 @@ def commit_paths(ws, message, files):
     ws.git("commit", "-qm", message)
 
 
-def refused_before_moving(name, ws, path, text, why):
-    """The finish exits 1 naming the path, no ref moves, and the local file keeps its text."""
+def refused_before_moving(name, ws, path, text, why, says=""):
+    """The finish exits 1 naming the path in its own refusal, no ref moves, and the local file keeps its text."""
     before = refs(ws)
     r, gc = run_finish(ws)
     check(f"{name}: exits 1 and names {path}, nothing moves, the file stays",
-          r.returncode == 1 and path in r.stderr and refs(ws) == before and gc == []
+          r.returncode == 1 and says + path in r.stderr and "Nothing was changed." in r.stderr
+          and refs(ws) == before and gc == []
           and (ws.repo / path).read_text() == text, (why, r.returncode, r.stdout, r.stderr, refs(ws), before))
 
 
@@ -576,7 +577,37 @@ ws.remove()
 ws = finish_ws(batch=lambda ws: commit_paths(ws, "config", {"config.local.json": "{}\n"}))
 (ws.repo / ".git" / "info" / "exclude").write_text("config.local.json\n")
 (ws.repo / "config.local.json").write_text("mine\n")
-refused_before_moving("ignored file the batch adds", ws, "config.local.json", "mine\n", "ignored")
+refused_before_moving("ignored file the batch adds", ws, "config.local.json", "mine\n", "ignored",
+                      says="would overwrite ignored ")
+ws.remove()
+
+# The batch turns the tracked folder logs into a file, and the checkout holds an ignored file in that folder.
+def folder_to_file(ws):
+    commit_paths(ws, "folder", {"logs/kept": "kept\n"})
+    ws.git("branch", "-f", "main")
+    ws.git("rm", "-q", "logs/kept")
+    commit_paths(ws, "file", {"logs": "one file\n"})
+
+
+ws = finish_ws(batch=folder_to_file)
+(ws.repo / ".git" / "info" / "exclude").write_text("*.log\n")
+(ws.repo / "logs" / "a.log").write_text("mine\n")
+refused_before_moving("ignored file in a folder the batch turns into a file", ws, "logs/a.log", "mine\n", "ignored",
+                      says="would overwrite ignored ")
+ws.remove()
+
+
+# The batch turns the tracked file base into a folder, and the checkout is clean.
+def file_to_folder(ws):
+    ws.git("rm", "-q", "base")
+    commit_paths(ws, "folder", {"base/x": "x\n"})
+
+
+ws = finish_ws(batch=file_to_folder)
+r, gc = run_finish(ws)
+check("tracked file the batch turns into a folder: exits 0, the branches move",
+      r.returncode == 0 and refs(ws) == [ws.merged] * 4 and (ws.repo / "base" / "x").read_text() == "x\n",
+      (r.returncode, r.stdout, r.stderr))
 ws.remove()
 
 # Ignored files the batch does not add stay permitted, an ignored directory it adds a file into among them.
