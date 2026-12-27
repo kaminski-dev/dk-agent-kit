@@ -34,6 +34,10 @@ for what, pattern in (("its prompt", r"`/dk:retro scheduled`"),
         errors.append(f"skills/retro: its **Scheduled run** section does not name {what}")
 if not re.search(r"^7\. Record the run.*`dk-runs record retro filed --ref <issue URL>`.*`dk-runs record retro reported`", text, re.M):
     errors.append("skills/retro: no last step records the run with dk-runs")
+# `dk-runs due` and the next window count from the last record, so a retro of less than that window leaves none (#338).
+if not re.search(r"^7\. [^\n]*every day since the last recorded run[^\n]*one session[^\n]*without a record", text, re.M):
+    errors.append("skills/retro: step 7 does not leave a retro of one session, or of a period that misses days since the "
+                  "last recorded run, without a record")
 
 # A request a repo's reviewers repeat becomes a proposed line for the maintainer's private notes on them (#281).
 if not re.search(r"^- \*\*Review notes\*\*:[^\n]*reviewers[^\n]*twice[^\n]*[Pp]ropose[^\n]*"
