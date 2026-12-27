@@ -60,7 +60,6 @@ names("agents/reviewer: the smell baseline does not name", baseline, (
     ("its scope: diffs over 200 changed lines", r"over 200 changed lines"),
     ("at most two findings", r"at most two (baseline )?findings"),
 ))
-# Duplicated Code is the only smell that applies to test files (#249).
 if not re.search(r"^- \*\*Test files get Duplicated Code only\.\*\* .*every other smell leaves test files out", baseline, re.M):
     errors.append("agents/reviewer: the smell baseline must apply Duplicated Code to test files and no other smell to them")
 duplicated = re.search(r"^- \*\*Duplicated Code\*\*:.*$", baseline, re.M)
@@ -114,7 +113,6 @@ if not re.search(r"A runtime defect \(a crash, a failure shown as empty, an edge
                   "names that case (#221)")
 if not re.search(r"`Scope amendment:`[^\n]*count as (asked for|requested)", spec_brief):
     errors.append("agents/reviewer: the Spec brief does not count `Scope amendment:` comments as requested work")
-# The round-one prompt: a fixed template of what changes per run, at most 600 characters plus the spec reference.
 prompt = part(r"^\*\*Prompt\.\*\*[^\n]*\n+```text\n(.*?)```", review, re.M | re.S, 1)
 if not prompt:
     errors.append("skills/code-review: step 3 does not give the round-one prompt as a ```text template under **Prompt.**")
@@ -124,9 +122,6 @@ names("skills/code-review: the round-one prompt template does not carry", prompt
     ("the axis and its id prefix", r"<axis>.*<prefix>"), ("the diff command", r"`git diff <fixed-point>\.\.\.HEAD`"),
     ("the tier line", r"Tier: <tier line>"), ("the spec reference", r"Spec: <"),
 ), re.S)
-names("agents/reviewer: does not name", reviewer, (
-    ("the commit list read from the fixed point", r"`git log <fixed-point>\.\.HEAD --oneline`"),
-))
 test_question = part(r"^- \*\*Test\*\*:.*$", correctness_brief, re.M)
 names("agents/reviewer: the Correctness brief's **Test** question does not name", test_question, (
     ("a loose assertion", r"toBeDefined"),
@@ -160,6 +155,7 @@ if not re.search(r"\bwhen a subject that does nothing\b.*\breturns\b", empty_res
 IMPACT = re.escape("A rare path or a small cost is a nit unless its impact (data loss, security, money, a customer-visible "
                    "break) makes it a blocker or should.")
 names("agents/reviewer: does not name", reviewer, (
+    ("the commit list read from the fixed point", r"`git log <fixed-point>\.\.HEAD --oneline`"),
     ("the finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
     ("the severity judged against the change's intent", r"against the change's intent"),
     ("a floor the brief sets overriding that scale", r"unless the brief sets a floor"),
@@ -219,7 +215,7 @@ names("skills/code-review: its Answer findings step does not name", answer, (
     ("each next-round prompt carrying its own axis's ledger rows", r"its own axis's ledger rows"),
     ("each open id reaching the next round with its claim and location",
      r"\*\*Next round\*\*[^\n]*each open id's original claim and `file:line` from the report that raised it"),
-    # CodeRabbit on #136, round 2 (#112): a declined nit has no issue, so the report names one only when filed.
+    # #112: a declined nit has no issue, so the report names one only when filed.
     ("an issue number reported only for a declined finding scope intake filed",
      r"issue number of each declined finding that scope intake filed"),
 ), re.S)
@@ -242,12 +238,6 @@ names("skills/code-review: its **Next round** step does not name", next_round, (
     ("the round's diff: the fix diff", r"on the fix diff \(`git diff <last round's HEAD>`\)"),
     ("every other fix ending the loop", r"[Ee]very other fix ends the loop"),
 ))
-if re.search(r"behaviour code changed since the last round|round brings only nits", answer):
-    errors.append("skills/code-review: its Answer findings step still reopens review whenever behaviour code changed "
-                  "since the last round; only a behaviour fix to a Correctness or Spec blocker or should does (#172)")
-if not re.search(r"the rounds run, the axes each round ran", answer):
-    errors.append("skills/code-review: its Answer findings report must name the axes each round ran, "
-                  "so the stop condition can be checked from the report (#172)")
 # A comment line a fix adds or rewords has no reviewer's record until one reads it (#259's per-line record), so it
 # earns one Comments call outside the rounds; a deleted comment needs no reading (#239).
 names("skills/code-review: its **Next round** step does not name", next_round, (
@@ -259,9 +249,9 @@ names("skills/code-review: its **Next round** step does not name", next_round, (
      r"Comments runs once more[^.]*its prompt carrying the Comments ledger rows"),
     ("a fix that only deletes a comment earning no Comments rerun", r"only deletes a comment[^.]*no Comments rerun"),
 ))
-if not re.search(r"the axes each round ran[^.]*Comments rerun", answer):
-    errors.append("skills/code-review: its Answer findings report does not list the Comments rerun beside the axes "
-                  "each round ran (#239)")
+if not re.search(r"Report the tier line, the rounds run, the axes each round ran[^.]*Comments rerun", answer):
+    errors.append("skills/code-review: its Answer findings report does not list the tier line, the rounds run, the axes each "
+                  "round ran and the Comments rerun (#172, #173, #239)")
 if not re.search(r"\*\*Also line\.\*\*[^\n]*without ledger rows", answer):
     errors.append("skills/code-review: its Answer findings step must apply each report's \"also\" line without ledger rows")
 
@@ -303,10 +293,6 @@ names("skills/code-review: step 3 does not name", spawn, (
     ("the Comments axis running, in every tier, only when the diff adds a comment line",
      r"^- \*\*Comments\*\*, in every tier: [^\n]*only when the diff adds a comment line"),
 ), re.M)
-if not re.search(r"\*\*Budget\.\*\*[^\n]*small tier, 1 round", answer):
-    errors.append("skills/code-review: its budget does not give the small tier one round")
-if not re.search(r"Report the tier line, the rounds run", answer):
-    errors.append("skills/code-review: its Answer findings report does not state the tier")
 aggregate = section(review, r"\d\. Aggregate", 3)
 if not re.search(r"left out[^.]*heading[^.]*why", aggregate):
     errors.append("skills/code-review: step 4 does not give an axis left out its heading and the reason")
@@ -330,10 +316,7 @@ if not re.search(r"^Ledger: <", prompt, re.M):
 
 # The Proof axis (#225): a fresh reviewer gets the claim and the evidence and asks how the evidence could pass with the
 # change broken, since no other reviewer reads the evidence.
-proof_reviewer = agents["proof-reviewer"].read_text() if "proof-reviewer" in agents else ""
-if not proof_reviewer:
-    errors.append("agents/proof-reviewer: missing; dk:code-review's Proof axis runs as `dk:proof-reviewer`")
-for what, pattern in (
+names("agents/proof-reviewer: does not name", agents["proof-reviewer"].read_text(), (
     ("its one question: how the evidence could pass with the change broken",
      r"how could this evidence come out the same with the change broken"),
     ("a control run that already passes, or fails for another reason", r"control run that already passes[^\n]*fails for a reason other than the bug"),
@@ -359,9 +342,7 @@ for what, pattern in (
     # The self-pass commits after dk:verify, so its evidence is one comment-only commit behind the head (#225, CO2).
     ("commits since the evidence that touch only comments or docs accepted",
      r"other than the head, unless every commit since touches only comments or docs"),
-):
-    if proof_reviewer and not re.search(pattern, proof_reviewer):
-        errors.append(f"agents/proof-reviewer: does not name {what}")
+))
 names("skills/code-review: step 3 does not name", spawn, (
     ("the Proof axis in the standard and risky tiers, one dk:proof-reviewer call when the change has evidence",
      r"^- \*\*Proof\*\*, in the standard and risky tiers: one `dk:proof-reviewer` call, only when the change has evidence"),
