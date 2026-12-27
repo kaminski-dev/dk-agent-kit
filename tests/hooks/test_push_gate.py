@@ -19,6 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "push-gate.py")
+HOOKS_JSON = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "hooks", "hooks.json")
 DK_GATE = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "bin", "dk-gate")
 # The gate cache of the case this process runs, set by run_case, so no case reads or writes the real one under
 # ~/.claude. One per case: the slots are counted in it, so cases that shared one would wait for each other.
@@ -69,8 +70,8 @@ def make_checkout(root, name, worktree_gate=None):
     return main, wt
 
 
-def run(cwd, command, env=None):
-    payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+def run(cwd, command, env=None, tool="Bash"):
+    payload = {"session_id": "test", "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": tool,
                "tool_input": {"command": command}}
     out = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(payload),
                          capture_output=True, text=True,
@@ -107,6 +108,16 @@ def case_failing_gate_in_the_pushed_worktree_denies_with_last_lines(root):
     assert "error TS2304: Cannot find name foo" in reason and "noise 60" in reason, reason
     assert "first line, scrolled away" not in reason, "reason should hold only the last lines"
     assert gate_ran(wt) and not gate_ran(main)
+
+
+def case_a_push_under_monitor_runs_the_gate(root):
+    with open(HOOKS_JSON) as f:
+        matcher, = [g["matcher"] for g in json.load(f)["hooks"]["PreToolUse"] for h in g["hooks"]
+                    if "push-gate.py" in h["command"]]
+    assert "Monitor" in matcher.split("|"), matcher
+    main, wt = make_checkout(root, "monitor", FAIL)
+    code, out, err = run(main, f"cd {wt} && git push -u origin feat/monitor", tool="Monitor")
+    assert code == 0 and denial(out) and gate_ran(wt), (code, out, err)
 
 
 def case_passing_gate_in_the_pushed_worktree_allows(root):

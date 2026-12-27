@@ -65,9 +65,9 @@ CHECKS = [
     Check("tests/hooks/test_replay_unslop.py", ["tests/hooks/extract_texts.py", "tests/hooks/replay_history.py",
                                                 HOOKS + "guard-bash.py", HOOKS + "pr-attribution.py", HOOKS + "unslop.py",
                                                 HOOKS + "outgoing-text.py"]),
-    # It loads the guard, and runs dk-gate.
+    # It loads the guard, runs dk-gate, and reads its matcher from hooks.json.
     Check("tests/hooks/test_push_gate.py", [HOOKS + "push-gate.py", HOOKS + "guard-bash.py", HOOKS + "gate.py",
-                                            BIN + "dk-gate"]),
+                                            BIN + "dk-gate", HOOKS_JSON]),
     Check("tests/hooks/test_draft_lint.py", [HOOKS + "draft-lint.py", HOOKS + "outgoing-text.py", HOOKS + "unslop.py",
                                              HOOKS + "guard-bash.py", HOOKS_JSON]),
     Check("tests/hooks/test_require_worktree.py", [HOOKS + "require-worktree.py", HOOKS + "draft-lint.py"], fast=True),

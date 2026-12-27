@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dk-guard PreToolUse hook for the Bash tool.
+"""dk-guard PreToolUse hook for the Bash and Monitor tools.
 
 Reads the hook JSON on stdin and answers with a permission decision:
 deny for commands that destroyed shared state before (docker prune, unfiltered
@@ -8,7 +8,7 @@ leaked a credential (reading a credential file) or broke the shell (a zsh
 special parameter such as `path` as a loop, read or assigned variable, `$name:`
 before a zsh modifier, a variable holding a spaced command as the command, a
 function named like one of the user's zsh aliases) or blocked the session (a CI
-or merge wait outside run_in_background, though not three quick reads of the
+or merge wait outside run_in_background or Monitor, though not three quick reads of the
 merge state) or dropped the issue body (`gh issue view --comments`) or put
 the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or
 opened a PR whose change touches a stored-row path of the repo's workflow.md with
@@ -578,6 +578,10 @@ def command(seg):
     return command_words(seg.words)
 
 
+# The arguments of `command -v <name>` or `-V`, which prints what the name stands for and runs nothing.
+LOOKUP = LazyPattern(r"(?:-p+ )*-p*[vV]")
+
+
 def command_words(words):
     i, wrappers = 0, []
     while i < len(words):
@@ -585,6 +589,8 @@ def command_words(words):
         name = os.path.basename(w)
         if w in LEAD or ASSIGNMENT.match(w):
             i += 1
+        elif name == "command" and LOOKUP.match(" ".join(words[i + 1:])):
+            break
         elif name in WRAPPERS:
             wrappers.append(name)
             i += 1
@@ -2677,7 +2683,7 @@ def decide(cmd, cwd, background=False, agent_type=None):
         + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
         + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd) + busy_loop_words(segs) \
         + worktree_loop_words(segs)
-    if background:  # the same wait started with run_in_background blocks nothing
+    if background:  # the same wait started with run_in_background or under Monitor blocks nothing
         findings = [f for f in findings if f not in (FOREGROUND_WAIT, FOREGROUND_PR_WAIT)]
     for level in ("deny", "ask"):
         reasons = [r for l, r in findings if l == level]
@@ -2703,7 +2709,8 @@ def main():
     tool_input = data.get("tool_input") or {}
     cmd = tool_input.get("command") or ""
     cwd = data.get("cwd") or os.getcwd()
-    level, reason = decide(cmd, cwd, tool_input.get("run_in_background") is True, data.get("agent_type"))
+    background = tool_input.get("run_in_background") is True or data.get("tool_name") == "Monitor"
+    level, reason = decide(cmd, cwd, background, data.get("agent_type"))
     if level == "allow":
         return
     out = {"hookEventName": "PreToolUse"}
