@@ -151,7 +151,7 @@ for repo, license_name, commit in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN
 # Each skill ships its own copy, since `python3 -I` keeps a script's folder off sys.path; the copies stay one.
 copies = {}
 for script in ("batch-pr/batch.py", "issue-flow/pr-wait", "implement-spec/preflight.py", "triage/ready.py",
-               "../../dk-guard/bin/dk-comment-edit"):
+               "post-deploy-check/due", "../../dk-guard/bin/dk-comment-edit"):
     m = re.search(r"^def origin_repo\(\):\n(?:    .*\n)+", (DK / "skills" / script).read_text(), re.M)
     copies.setdefault(m.group(0) if m else None, []).append(script)
 if len(copies) != 1 or None in copies:
@@ -163,11 +163,12 @@ for script in ("implement-spec/preflight.py", "triage/ready.py"):
     blocker_lines.setdefault(tuple(lines) if len(lines) == 2 else None, []).append(script)
 if len(blocker_lines) != 1 or None in blocker_lines:
     errors.append("skills: BODY_BLOCKER and BLOCKER_REF differ between " + " | ".join(", ".join(v) for v in blocker_lines.values()))
-# dk-gc reads origin through its own git() helper, so only the pattern line is shared.
-dkgc_pattern_line = re.search(r"^def slug_of\(root\):\n(?:    .*\n)*?(    m = re\.search\(.*\n)",
-                      (ROOT / "plugins" / "dk-guard" / "bin" / "dk-gc").read_text(), re.M)
-if not dkgc_pattern_line or not all(dkgc_pattern_line.group(1) in copy for copy in copies if copy):
-    errors.append("dk-guard: dk-gc's slug_of() reads origin with another pattern than the skills' origin_repo()")
+# dk-gc and the session baseline read origin through their own git() helper, so only the pattern line is shared.
+for script, name in (("bin/dk-gc", "slug_of"), ("scripts/session-baseline.py", "pin_gh_repo")):
+    pattern_line = re.search(rf"^def {name}\(\w+\):\n(?:    .*\n)*?(    m = re\.search\(.*\n)",
+                             (ROOT / "plugins" / "dk-guard" / script).read_text(), re.M)
+    if not pattern_line or not all(pattern_line.group(1) in copy for copy in copies if copy):
+        errors.append(f"dk-guard: {script}'s {name}() reads origin with another pattern than the skills' origin_repo()")
 
 # On an already-closed issue, `gh issue close --comment` drops the comment and exits 0 (#117).
 trackers = [ROOT / "docs/agents/issue-tracker.md", DK / "skills/setup/issue-tracker.md",

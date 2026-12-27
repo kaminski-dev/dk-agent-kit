@@ -4,10 +4,10 @@
   python3 -I due        every open awaiting-verification issue of the checkout's repo
   python3 -I due <N>    issue N
 
-Run it in the checkout. The due date is the last line of the form `Due: 2026-10-21T15:40Z` (UTC, on its own line) in
-the issue's comments, so a later comment that moves it wins. A comment opening a line with `## Post-deploy check: `
-and one of the five verdicts, posted at or after that date, is its verdict; a progress report is none. Prints one line
-per issue:
+Run it in the checkout: the repo comes from origin's github.com URL there, whatever GH_REPO says. The due date is the
+last line of the form `Due: 2026-10-21T15:40Z` (UTC, on its own line) in the issue's comments, so a later comment that
+moves it wins. A comment opening a line with `## Post-deploy check: ` and one of the five verdicts, posted at or after
+that date, is its verdict; a progress report is none. Prints one line per issue:
 
   #N due <timestamp> overdue          the date passed with no verdict since: the check is to run
   #N due <timestamp> verdict posted   a verdict settled this date; a scheduled run for it does nothing
@@ -15,16 +15,17 @@ per issue:
   #N due <timestamp> no such date     the line names a day the calendar lacks; a new comment fixes it
   #N no due line                      no comment carries the form; read the date from the comments
 
-and exits 0; 2 when gh fails or answers in another shape. The session baseline (dk-guard) reads the same form for its
-overdue line.
+and exits 0; 2 when origin names no github.com repo, or gh fails or answers in another shape. The session baseline
+(dk-guard) reads the same form for its overdue line.
 """
 import json
+import os
 import re
 import subprocess
 import sys
 from datetime import datetime, timezone
 
-DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
+DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
                      r"Waiting on the maintainer)\b", re.M)
 
@@ -32,6 +33,13 @@ VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|
 def die(msg):
     print(f"due: {msg}", file=sys.stderr)
     sys.exit(2)
+
+
+def origin_repo():
+    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
+    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
+    return m.group(1) if m else None
 
 
 def gh(*args):
@@ -71,6 +79,10 @@ def state(comments, now):
 def main(argv):
     if len(argv) > 1 or (argv and not argv[0].isdigit()):
         sys.exit(__doc__)
+    repo = origin_repo()
+    if not repo:
+        die("origin names no github.com repo, so there is no repo to ask gh about")
+    os.environ["GH_REPO"] = repo  # an inherited GH_REPO would point gh at another repo
     if argv:
         issues = [gh("issue", "view", argv[0], "--json", "number,comments")]
     else:

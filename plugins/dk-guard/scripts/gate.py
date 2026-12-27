@@ -13,8 +13,10 @@ origin/pre-main, origin/main and origin/master (the gates select by changed
 path against it). When the key matches the checkout's last pass, the gate does
 not run and the pass is reported as cached. Only a pass is stored, and only
 when the key after the run equals the key before it, so a tree that changed
-while the gate ran is gated again. --fresh runs the gate whatever the cache
-holds, for an input the key cannot see (a toolchain upgrade, a database).
+while the gate ran is gated again. A failed run drops the stored pass and
+keeps the seconds it took, which tell a later push whether the gate fits.
+--fresh runs the gate whatever the cache holds, for an input the key cannot see
+(a toolchain upgrade, a database).
 
 --tier fast runs `.claude/gate.sh --fast`, for the check before a commit. It
 waits for its checkout and a slot and gets DK_GATE_WORKERS as a full run does.
@@ -85,6 +87,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 DEFAULT_WORKERS = 4
 SLOTS_ON_UNKNOWN_MACHINE = 2
 SESSIONS_RAM = RAM_PER_GATE = 6 * 2**30
+PATH_ERRORS = "surrogateescape"  # a path is bytes, which need not be UTF-8
 BUSY = "busy"
 BUSY_SLOTS, BUSY_CHECKOUT, BUSY_LATE = "slots", "checkout", "late"
 
@@ -100,7 +103,7 @@ def setting(name, default):
 
 def git(cwd, *args):
     try:
-        out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=10)
+        out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors=PATH_ERRORS, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
@@ -130,7 +133,8 @@ def slots_dir():
 
 def checkout_lock(root):
     """The file a run holds while it gates `root`. It sits beside the slots, so it too is the machine's."""
-    return os.path.join(slots_dir(), f"checkout-{hashlib.sha256(root.encode()).hexdigest()[:16]}.lock")
+    digest = hashlib.sha256(root.encode(errors=PATH_ERRORS)).hexdigest()
+    return os.path.join(slots_dir(), f"checkout-{digest[:16]}.lock")
 
 
 def default_slots():
@@ -156,7 +160,7 @@ def take_lock(paths, root, wait, on_wait=None):
     dies. A lock file that cannot be made is no reason to block a gate: the result is then (None, None)."""
     try:
         os.makedirs(slots_dir(), exist_ok=True)
-        files = [open(path, "a+") for path in paths]
+        files = [open(path, "a+", errors=PATH_ERRORS) for path in paths]
     except OSError:
         return None, None
     deadline, told = time.monotonic() + wait, False
@@ -189,7 +193,7 @@ def take_lock(paths, root, wait, on_wait=None):
 
 
 def entry_path(root):
-    return os.path.join(cache_dir(), hashlib.sha256(root.encode()).hexdigest()[:16] + ".json")
+    return os.path.join(cache_dir(), hashlib.sha256(root.encode(errors=PATH_ERRORS)).hexdigest()[:16] + ".json")
 
 
 def _hash_file(h, path):
@@ -199,7 +203,7 @@ def _hash_file(h, path):
         h.update(b"missing\0")
         return
     if os.path.islink(path):
-        h.update(b"link\0" + os.readlink(path).encode(errors="surrogateescape") + b"\0")
+        h.update(b"link\0" + os.readlink(path).encode(errors=PATH_ERRORS) + b"\0")
     elif os.path.isdir(path):
         h.update(b"dir\0")  # a nested repository: git lists it, not its files
     else:
@@ -215,7 +219,7 @@ def _hash_file(h, path):
 
 def key(root):
     """A hash of everything a pass of the gate in `root` depends on, or None when git cannot read the checkout."""
-    h = hashlib.sha256(f"dk-gate {KEY_VERSION}\0{root}\0".encode())
+    h = hashlib.sha256(f"dk-gate {KEY_VERSION}\0{root}\0".encode(errors=PATH_ERRORS))
     head = (git(root, "rev-parse", "-q", "--verify", "HEAD^{tree}") or "").strip()
     h.update(f"tree {head or EMPTY_TREE}\0".encode())
     try:
@@ -231,7 +235,7 @@ def key(root):
     if untracked is None:
         return None
     for rel in sorted(p for p in untracked.split("\0") if p):
-        h.update(b"untracked\0" + rel.encode(errors="surrogateescape") + b"\0")
+        h.update(b"untracked\0" + rel.encode(errors=PATH_ERRORS) + b"\0")
         _hash_file(h, os.path.join(root, rel))
     for rel in (GATE, *LOCKFILES):
         h.update(b"input\0" + rel.encode() + b"\0")
@@ -246,7 +250,7 @@ def key(root):
 
 
 def last_pass(root):
-    """The stored pass for `root`, whatever tree it was on, else None."""
+    """The last pass of `root`, whatever tree it was on, else None. A key of None is a pass forget() dropped."""
     try:
         with open(entry_path(root)) as f:
             entry = json.load(f)
@@ -262,6 +266,10 @@ def cached_pass(root, k):
 
 
 def forget(root):
+    """Drop the pass of `root` and keep the seconds it took, which last_seconds() still answers with."""
+    entry = last_pass(root)
+    if entry and write_entry({**entry, "key": None}):
+        return
     try:
         os.remove(entry_path(root))
     except FileNotFoundError:
@@ -269,9 +277,15 @@ def forget(root):
 
 
 def store_pass(root, k, seconds):
-    entry = {"root": root, "key": k, "passed_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-             "seconds": round(seconds, 1)}
-    path = entry_path(root)
+    if not write_entry({"root": root, "key": k, "seconds": round(seconds, 1),
+                        "passed_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}):
+        return False
+    drop_gone(cache_dir())
+    return True
+
+
+def write_entry(entry):
+    path = entry_path(entry["root"])
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".entry-")
@@ -280,7 +294,6 @@ def store_pass(root, k, seconds):
         os.replace(tmp, path)
     except OSError:
         return False
-    drop_gone(os.path.dirname(path))
     return True
 
 
@@ -303,7 +316,7 @@ def drop_gone(directory):
         return
     for path in locks:
         try:
-            with open(path) as f:
+            with open(path, errors=PATH_ERRORS) as f:
                 root = f.read().strip().partition(" ")[2]
                 if root and not os.path.isdir(root):
                     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -316,33 +329,36 @@ def drop_gone(directory):
 def run_gate(command, root, timeout=None, capture=True):
     """Run the gate; return (failure or None, combined output).
 
-    With capture the gate runs in its own process group, so a timeout kills its test runners with it. With
+    With capture the gate runs in its own process group, so a timeout kills its test runners with it. Its output
+    goes to a temporary file, since a pipe would stay open for as long as a child the gate left behind. With
     capture=False it shares this process's group, so Ctrl-C reaches it, and the output goes to this process's
     stdout as it comes; the returned output is empty."""
     env = {**os.environ, "DK_GATE_WORKERS": str(setting("DK_GATE_WORKERS", DEFAULT_WORKERS))}
+    out = None
     try:
-        proc = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, env=env,
-                                stdout=subprocess.PIPE if capture else None,
+        out = tempfile.TemporaryFile() if capture else None
+        proc = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, env=env, stdout=out,
                                 stderr=subprocess.STDOUT if capture else None, start_new_session=capture)
     except OSError as e:
+        if out:
+            out.close()
         return f"could not run: {e.strerror}", ""
     try:
-        out, _ = proc.communicate(timeout=timeout)
+        proc.wait(timeout)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)  # the gate's test runners go with it
         except ProcessLookupError:
             pass  # the group exited between the timeout and the kill
-        try:
-            out, _ = proc.communicate(timeout=2)
-        except subprocess.TimeoutExpired as e:
-            # A child that left the group still holds the pipe: keep what was read, stop waiting.
-            proc.kill()
-            out = e.output or b""
+        proc.wait()
         failure = f"timed out after {timeout} s"
     else:
         failure = f"failed (exit {proc.returncode})" if proc.returncode else None
-    return failure, (out or b"").decode("utf-8", errors="replace")
+    if not out:
+        return failure, ""
+    with out:
+        # pread leaves the offset alone, which a child still writing shares.
+        return failure, os.pread(out.fileno(), os.fstat(out.fileno()).st_size, 0).decode("utf-8", errors="replace")
 
 
 def last_seconds(root):
@@ -453,6 +469,9 @@ def check(root, timeout=None, capture=True, fresh=False, wait=None, on_wait=None
 
 
 def main(argv):
+    sys.stdout.reconfigure(errors=PATH_ERRORS)
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # a git hook sets them; they override the directory
+        os.environ.pop(name, None)
     args, tier = [a for a in argv if a != "--fresh"], None
     if "--tier" in args:
         at = args.index("--tier")
