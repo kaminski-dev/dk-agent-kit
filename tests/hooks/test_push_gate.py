@@ -150,9 +150,11 @@ def case_bare_push_from_the_session_cwd_runs_its_gate(root):
     assert denial(run(wt, "git add -A && git commit -qm x; git push")[1])
 
 
-def case_command_the_splitter_cannot_read_still_runs_the_gate(root):
-    main, wt = make_checkout(root, "unsplittable", FAIL)
-    assert denial(run(main, f'cd {wt} && git push; echo "unterminated')[1])
+def case_command_the_guard_cannot_read_runs_no_gate(root):
+    """The Bash guard denies such a call, so its push never runs."""
+    main, wt = make_checkout(root, "unreadable", FAIL)
+    assert run(main, f'cd {wt} && git push; echo "unterminated') == (0, None, "")
+    assert not gate_ran(wt)
 
 
 def case_command_without_a_push_runs_no_gate(root):
