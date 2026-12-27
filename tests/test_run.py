@@ -156,6 +156,15 @@ with tempfile.TemporaryDirectory() as tmp:
     check("run: an interrupt starts no queued check", sum(m.exists() for m in marks) < 4, [m.name for m in marks if m.exists()])
     del os.environ["DK_CHECK_JOBS"]
 
+    # The command CI runs, in a copy of the runner that holds two stand-in checks.
+    copy = pathlib.Path(tmp, "tests", "run.py")
+    stand_ins = 'CHECKS[:] = [Check("stand-in pass", cmd=["true"]), Check("stand-in fail", cmd=["false"])]\n'
+    main = 'if __name__ == "__main__":'
+    write(tmp, {"tests/run.py": pathlib.Path(run.__file__).read_text().replace(main, stand_ins + main)})
+    cli = subprocess.run([sys.executable, "-I", str(copy)], capture_output=True, text=True)
+    check("cli: with no argument every check runs, and one that fails makes the exit status 1",
+          cli.returncode == 1 and "stand-in pass" in cli.stdout and "stand-in fail" in cli.stdout, (cli.returncode, cli.stdout, cli.stderr))
+
 # One command from zsh or bash, no loop: the CLI with --list prints what a base ref selects.
 cli = subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "run.py"), "--list", "HEAD"], cwd=ROOT,
                      capture_output=True, text=True)
