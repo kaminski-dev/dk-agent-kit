@@ -74,6 +74,10 @@ if n < fix.get("fail", {}).get(name, 0):
 if n < fix.get("rate_limit", {}).get(name, 0):
     print("gh: API rate limit exceeded for user ID 1. (HTTP 403)", file=sys.stderr)
     sys.exit(1)
+errors, text = fix.get("errors", {}).get(name, (0, ""))
+if n < errors:
+    print(text, file=sys.stderr)
+    sys.exit(1)
 if name in fix.get("forbid", []):
     print("gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)", file=sys.stderr)
     sys.exit(1)
@@ -82,7 +86,7 @@ if name == "view":
 elif name == "checks":
     rows = fix["check_polls"][min(n, len(fix["check_polls"]) - 1)] if "check_polls" in fix else fix.get("checks", [])
     if not rows:
-        print("no checks reported on the 'feat/1-x' branch", file=sys.stderr)
+        print(f"no checks reported on the '{fix.get('branch', 'feat/1-x')}' branch", file=sys.stderr)
         sys.exit(1)
     print(json.dumps(rows))
     buckets = {r["bucket"] for r in rows}
@@ -105,7 +109,8 @@ elif name == "graphql":
                        check=True, capture_output=True)
     print(json.dumps({"data": {"viewer": {"login": "kaminski-dev"}, "repository": {"pullRequest": poll}}}))
 elif name == "rules":
-    print("\n".join(fix.get("required", [])))
+    required = fix.get("required", [])  # a list for every base, or a dict by base
+    print("\n".join(required.get(path.split("/rules/branches/")[1], []) if isinstance(required, dict) else required))
 elif name == "protection":
     print("gh: Not Found (HTTP 404)", file=sys.stderr)
     sys.exit(1)
@@ -116,12 +121,12 @@ else:
 
 
 def pr(head=HEAD, state="OPEN", merge="CLEAN", base=BASE, comments=(), reviews=(), threads=(), totals=None,
-       branch="feat/1-x"):
+       branch="feat/1-x", into="main"):
     """totals: a connection's totalCount when it holds more than its nodes, as {"comments": 130}."""
     totals = totals or {}
     return {
         "url": "https://github.com/acme/ledger/pull/1", "state": state, "headRefOid": head, "headRefName": branch,
-        "baseRefName": "main",
+        "baseRefName": into,
         "mergeStateStatus": merge, "author": ME, "baseRef": {"target": {"oid": base}},
         **{key: {"totalCount": totals.get(key, len(nodes)), "nodes": list(nodes)}
            for key, nodes in (("comments", comments), ("reviews", reviews), ("reviewThreads", threads))},
@@ -175,9 +180,12 @@ def paused(last, latest):
 
 
 GREEN = [{"name": "test", "bucket": "pass", "link": "https://ci/test", "description": ""}]
+E2E = [{"name": "e2e", "bucket": "pass", "link": "https://ci/e2e", "description": ""}]
 FAILED = [{"name": "test", "bucket": "fail", "link": "https://ci/test", "description": ""}]
 PENDING = [{"name": "test", "bucket": "pending", "link": "", "description": ""}]
 THREAD_UNREAD = "read 1 of 101 comments on the thread at src/app.py:12, so ready is not reported on 1111111"
+DIRTY = "merge state is DIRTY: the branch conflicts with main, rebase it\n"
+BEHIND = "merge state is BEHIND: update the branch from main before merging\n"
 QUIET = ["--minutes", str(1.5 / 60)]  # a case whose event must not come ends at its deadline
 HUMAN = "Please rename the flag"
 READY = pr(reviews=[review(7, "x")])
@@ -309,6 +317,10 @@ CASES = {
     "a 5xx then success": (dict(polls=[pr()], required=["test"], checks=GREEN, fail={"graphql": 1},
                                 args=["--until", "green", "--minutes", "0.5"], err="HTTP 502"),
                            0, ["green on 1111111"], "stopped"),
+    "until merged: a failed DNS lookup is retried, and the watch goes on": (dict(
+        polls=[READY] * 3 + [pr(state="MERGED")], checks=GREEN, args=["--until", "merged"], err="retry in 2s",
+        errors={"graphql": [1, "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com"]}),
+        0, ["ready on 1111111", "#1 merged:"], "stopped"),
     "a 5xx reading the required checks is retried, not read as none required": (dict(
         polls=[pr()], required=["test"], fail={"rules": 1}, args=["--until", "green", *QUIET],
         checks=GREEN + [{"name": "lint", "bucket": "fail", "link": "https://ci/lint", "description": ""}]),
@@ -320,6 +332,15 @@ CASES = {
         polls=[pr()], required=["test"], rate_limit={"rules": 1}, args=["--until", "green", *QUIET],
         checks=GREEN + [{"name": "lint", "bucket": "fail", "link": "https://ci/lint", "description": ""}]),
         0, ["green on 1111111", "required 1/1 green"], "could not be read"),
+    "a retarget holds ready until the new base's required checks pass": (dict(
+        polls=[pr(into="feat/parent"), READY], required={"main": ["test", "e2e"]}, check_polls=[GREEN] * 4 + [GREEN + E2E]),
+        0, ["#1 ready on 1111111: 2 pass; required 2/2 green"], "ready on 1111111: 1 pass"),
+    "until merged: a retarget is no base move, and ready on prints again for the new base": (dict(
+        polls=[pr(into="feat/parent")] * 2 + [pr(base=MOVED, reviews=[review(7, "x")])] * 4 + [pr(state="MERGED")],
+        required={"main": ["test", "e2e"]}, check_polls=[GREEN] * 4 + [GREEN + E2E], files=["src/app.py"],
+        moved=["src/app.py"], args=["--until", "merged"]),
+        0, ["#1 ready on 1111111: 1 pass; no review bot on feat/parent",
+            "#1 ready on 1111111: 2 pass; required 2/2 green", "#1 merged:"], "main moved"),
     "the deadline passing": (dict(polls=[pr()], checks=GREEN, args=QUIET),
                              1, ["deadline passed: no ready on 1111111 after"], "#1 ready on"),
     "the bot login read from workflow.md": (dict(
@@ -366,6 +387,14 @@ CASES = {
         args=["--until", "merged"]),
         0, ["ready on 1111111", "merge state is DIRTY: the branch conflicts with main, rebase it\n"
             "#1 merged: https://github.com/acme/ledger/pull/1"], "deadline"),
+    "until merged: a conflict on a second head prints its line again": (dict(
+        polls=[pr(), pr(merge="DIRTY"), pr(merge="DIRTY", head=NEW), pr(state="MERGED")], checks=PENDING,
+        args=["--until", "merged"]),
+        0, [f"{DIRTY}#1 {DIRTY}#1 merged:"], "deadline"),
+    "until merged: BEHIND on a second head, after a head that was not, prints its line again": (dict(
+        polls=[pr(), pr(merge="BEHIND"), pr(head=NEW), pr(merge="BEHIND", head=NEW, base=MOVED), pr(state="MERGED")],
+        checks=PENDING, args=["--until", "merged"]),
+        0, [f"{BEHIND}#1 {BEHIND}#1 merged:"], "deadline"),
     "until merged: a new review after ready prints its event and the watch goes on": (dict(
         polls=[READY, READY, pr(reviews=[review(7, "x"), review(20, "Ship it.", author=PEER, state="APPROVED",
                                                             association="MEMBER")]), pr(state="MERGED")],
@@ -387,12 +416,19 @@ CASES = {
     "until merged: its deadline passing exits 3": (dict(polls=[READY], checks=GREEN, args=["--until", "merged", *QUIET]),
                                                    3, ["deadline passed: no merge after"], "merged:"),
     "until merged: a restart keeps the deadline the first run set": (dict(
-        polls=[READY], checks=GREEN, args=["--until", "merged"],
+        polls=[READY, pr(state="MERGED")], checks=GREEN, args=["--until", "merged"],
         state={"reported": [], "base_oid": BASE, "merge_state": "CLEAN", "merged_since": 1.0}),
         3, ["deadline passed: no merge after"], "merged:"),
     "a base workflow.md names as having no CI is green without the register wait": (dict(
         polls=[pr()], checkout="no-ci", args=["--until", "green"]),
         0, ["green on 1111111: no checks reported"], "deadline"),
+    "a branch named like a network error, without checks, is green": (dict(
+        polls=[pr(branch="fix/timeout-flag")], branch="fix/timeout-flag", checkout="no-ci", args=["--until", "green"]),
+        0, ["green on 1111111: no checks reported"], "stopped"),
+    "an unknown repo with `eof` in its name is a usage error, not a network one": (dict(
+        polls=[pr()], args=["--repo", "acme/typeof"],
+        errors={"view": [9, "GraphQL: Could not resolve to a Repository with the name 'acme/typeof'. (repository)"]}),
+        2, ["cannot read acme/typeof#1"], None),
     "an inherited GH_REPO: every gh call asks for origin's repo": (dict(
         polls=[pr(reviews=[review(12, "x")])], checks=GREEN, env={"GH_REPO": "kaminski-dev/dk-agent-kit"}, repo="acme/ledger"),
         0, ["reviews 12"], "deadline"),
@@ -749,6 +785,20 @@ def restart(root, name, before, after, code, want, unwanted):
     return check(name, proc, out, err, code, want, unwanted)
 
 
+def after_a_failed_first_run(root):
+    """A first run that ends in an error read no PR to the end, so the next run is the one that records the baseline."""
+    name = "a first run that ends in an error leaves old comments old for the next run"
+    fix = dict(polls=[pr(comments=[comment(HUMAN)])], checks=GREEN, args=["--until", "any-change", *QUIET],
+               errors={"checks": [1, "gh: Bad credentials (HTTP 401)"]})
+    case, env = case_env(root, name, fix)
+    out, _ = start(root, case, env, fix).communicate(timeout=30)
+    if "pr-wait stopped: gh: Bad credentials" not in out:
+        return f"FAIL {name}: the first run did not end in the error: {out!r}"
+    proc = start(root, case, env, fix)
+    out, err = proc.communicate(timeout=30)
+    return check(name, proc, out, err, 1, ["deadline passed"], "comment from")
+
+
 def reviewed_then_ready(root):
     """A watcher held by a comment line no reviewer read, then dk:comment-reviewer's record, then the next watcher:
     it reports ready on the same head."""
@@ -877,7 +927,7 @@ def main():
         with ThreadPoolExecutor(8) as pool:
             jobs = [pool.submit(run_case, root, name, *spec) for name, spec in CASES.items()]
             jobs += [pool.submit(second_watcher, root), pool.submit(reviewed_then_ready, root),
-                     pool.submit(ready_again_after_hold, root)]
+                     pool.submit(ready_again_after_hold, root), pool.submit(after_a_failed_first_run, root)]
             jobs += [pool.submit(restart, root, name, *spec) for name, spec in RESTARTS.items()]
             jobs += [pool.submit(once, root, name, *spec) for name, spec in ONCE.items()]
             jobs += [pool.submit(once_usage, root, until) for until in ("merged", "any-change")]

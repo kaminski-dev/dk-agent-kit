@@ -472,6 +472,12 @@ stop "$pido"
 # A path that is no worktree is no all-clear: a typo stops the removal by hand.
 out=$("$dkgc" --in-use "$ws/notes-9") && fail "--in-use exited 0 on a path that does not exist"
 has "$out" "$ws/notes-9: no such directory"
+# Nor is an empty path, as an unset variable gives it, in a checkout where dk-gc alone would clean up.
+git init -q "$tmp/unset"
+for args in "" --yes; do
+  out=$(cd "$tmp/unset" && "$dkgc" ${args:+"$args"} --in-use "" </dev/null) && fail "${args:+$args }--in-use '' exited 0: $out"
+  [[ "$out" == ": no such directory" ]] || fail "${args:+$args }--in-use '' printed: $out"
+done
 
 # Origin URL shapes, in a workspace of their own. gh has no o/r fixture, so a repo that names o/r shows
 # as one whose PRs it cannot list; a repo that names none is listed only for its database.

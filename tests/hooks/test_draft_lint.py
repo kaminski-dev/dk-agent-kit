@@ -104,6 +104,23 @@ def case_a_hit_the_draft_had_is_not_the_edits_and_a_second_one_is(home):
     assert_denied(run(home, "Edit", edit), "line 3: rule 9 ")
 
 
+def case_an_edit_on_a_line_with_an_old_hit_is_judged_by_the_hits_it_adds(home):
+    path = put(draft(home), "It ran — then stopped. The end.\n")
+    edit = {"file_path": path, "old_string": "The end."}
+    assert_passes(run(home, "Edit", {**edit, "new_string": "The test runner failed."}))
+    code, out, err = run(home, "Edit", {**edit, "new_string": "The test harness failed."})
+    spec = out["hookSpecificOutput"]
+    assert (code, err) == (0, "") and "permissionDecision" not in spec, out
+    assert "rule 26 " in spec["additionalContext"] and "rule 13 " not in spec["additionalContext"], out
+    denied = run(home, "Edit", {**edit, "new_string": "The test harness → failed."})
+    assert_denied(denied, "line 1: rule 33 ")
+    assert "rule 13 " not in denied[1]["hookSpecificOutput"]["permissionDecisionReason"], denied
+
+
+def case_a_long_run_of_emojis_does_not_let_a_denied_phrase_through(home):
+    assert_denied(write(home, draft(home), SLOP + f"\nRating: {'⚠️' * 4000} read this.\n"), "line 1: rule 13 ")
+
+
 def case_a_hit_that_forms_with_the_text_around_the_edit_is_the_edits(home):
     for text, old, new, rule in (
             ("We can use the cache.", "use", "leverage", 31), ("It ran, then stopped.", ",", " —", 13),
