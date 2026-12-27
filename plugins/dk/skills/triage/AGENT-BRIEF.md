@@ -34,7 +34,7 @@ The agent needs to know when it's done. Every agent brief must have concrete, te
 
 ### Dependencies
 
-When another issue must land first, name it on a `Blocked by:` line, and set it as a native dependency when the tracker has one (`docs/agents/issue-tracker.md`). Without native dependencies, also put `Blocked by: #n` at the top of the issue body: the ready list reads the body, not the brief. An independent issue's brief has no such line.
+When another issue must land first, name it on a `Blocked by:` line, and set it as a native dependency when the tracker has one (`docs/agents/issue-tracker.md`). An independent issue's brief has no such line.
 
 ### Explicit scope boundaries
 
