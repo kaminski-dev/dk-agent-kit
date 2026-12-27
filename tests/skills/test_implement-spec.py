@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Checks on the dk:implement-spec skill: its prose, and its preflight against the eval `gh` stand-in (no call
 reaches GitHub), with dk:triage's ready.py beside it on how a body names a blocker. The checks across skills are in tests/test_skills.py."""
-import importlib.util
 import json
 import os
 import pathlib
@@ -11,10 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-_spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-errors, skills = lib.errors, lib.skills
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _skills import DK, errors, finish, section, skills
 
 spec_steps = skills["implement-spec"].read_text().replace("**", "")
 for step in ("4", "7"):
@@ -47,9 +44,9 @@ for m in re.finditer(r"(\w+ \w+) the Skill tool with `dk:code-review`", spec_ste
                       f"as the integration diff's author")
 
 # The preflight reads the spec's sub-issues and their blockers before any worktree exists.
-PREFLIGHT = lib.DK / "skills" / "implement-spec" / "preflight.py"
-READY = lib.DK / "skills" / "triage" / "ready.py"
-GH = lib.DK / "evals" / "_fixture" / "bin" / "gh"
+PREFLIGHT = DK / "skills" / "implement-spec" / "preflight.py"
+READY = DK / "skills" / "triage" / "ready.py"
+GH = DK / "evals" / "_fixture" / "bin" / "gh"
 
 
 def ticket(title, labels=("ready-for-agent",), body="", state="open", blocked_by=()):
@@ -140,32 +137,32 @@ try:
         (508, "another repo's open blocker", r"acme/infra#7.*outside the spec"),
     ):
         if not re.search(pattern, blocked.get(n, "")):
-            lib.errors.append(f"implement-spec preflight: #{n} ({what}) is not listed under Cannot finish: {got}")
+            errors.append(f"implement-spec preflight: #{n} ({what}) is not listed under Cannot finish: {got}")
     if not re.search(r"in acme/infra, not this repo", blocked.get("acme/infra#9", "")):
-        lib.errors.append(f"implement-spec preflight: an open sub-issue in another repo must be under Cannot finish: {got}")
+        errors.append(f"implement-spec preflight: an open sub-issue in another repo must be under Cannot finish: {got}")
     if "acme/infra#8" not in got.get("Done", {}):
-        lib.errors.append(f"implement-spec preflight: a closed sub-issue in another repo must be under Done: {got}")
+        errors.append(f"implement-spec preflight: a closed sub-issue in another repo must be under Done: {got}")
     if code != 3 or "#500 cannot finish" not in err:
-        lib.errors.append(f"implement-spec preflight: an unfinishable spec must exit 3 and say so, got {code}: {err}")
+        errors.append(f"implement-spec preflight: an unfinishable spec must exit 3 and say so, got {code}: {err}")
     if sorted(got.get("Can finish now", {})) != [501, 507] or sorted(got.get("Waits inside the spec", {})) != [502]:
-        lib.errors.append(f"implement-spec preflight: spec 500's frontier and inside waits are wrong: {got}")
+        errors.append(f"implement-spec preflight: spec 500's frontier and inside waits are wrong: {got}")
 
     code, got, err = preflight("510")
     if code != 0 or got.get("Cannot finish"):
-        lib.errors.append(f"implement-spec preflight: a finishable spec must exit 0, got {code}: {got} {err}")
+        errors.append(f"implement-spec preflight: a finishable spec must exit 0, got {code}: {got} {err}")
     if sorted(got.get("Can finish now", {})) != [501, 507]:
-        lib.errors.append(f"implement-spec preflight: spec 510's frontier must be #501 and #507: {got}")
+        errors.append(f"implement-spec preflight: spec 510's frontier must be #501 and #507: {got}")
     if not re.search(r"#501", got.get("Waits inside the spec", {}).get(502, "")):
-        lib.errors.append(f"implement-spec preflight: #502 must wait on #501 inside the spec: {got}")
+        errors.append(f"implement-spec preflight: #502 must wait on #501 inside the spec: {got}")
     # A native blocker in another repo is outside the spec, even when its number is a spec ticket's (#178).
     code, got, err = preflight("520")
     if code != 3 or not re.search(r"acme/infra#501.*outside the spec", got.get("Cannot finish", {}).get(521, "")):
-        lib.errors.append(f"implement-spec preflight: #521's native blocker acme/infra#501 is another repo's, so it "
+        errors.append(f"implement-spec preflight: #521's native blocker acme/infra#501 is another repo's, so it "
                           f"cannot finish; got {code}: {got}")
     # A body blocker written as this repo's owner/repo#n, in any case, is a spec ticket (#178).
     code, got, err = preflight("530")
     if code != 0 or not re.search(r"#501", got.get("Waits inside the spec", {}).get(531, "")):
-        lib.errors.append(f"implement-spec preflight: #531's `Blocked by: ACME/ledger#501` is this repo's #501, "
+        errors.append(f"implement-spec preflight: #531's `Blocked by: ACME/ledger#501` is this repo's #501, "
                           f"inside the spec; got {code}: {got} {err}")
 
     def body_blockers():
@@ -195,7 +192,7 @@ try:
     log = ws / ".tracker" / "repos.log"
     asked = {line.split("\t", 1)[0] for line in log.read_text().splitlines()} if log.exists() else set()
     if not asked or not asked <= {"acme/ledger", "acme/infra"}:
-        lib.errors.append(f"implement-spec preflight: asked gh about {asked}, not origin's acme/ledger")
+        errors.append(f"implement-spec preflight: asked gh about {asked}, not origin's acme/ledger")
 finally:
     shutil.rmtree(ws, ignore_errors=True)
 
@@ -203,4 +200,4 @@ finally:
 if not re.search(r"`dk:code-review`[^.]*as its evidence, the `\$RUN/evidence\.md` your `dk:verify` run wrote", spec_steps):
     errors.append("skills/implement-spec: step 7 must hand the review subagent the `$RUN/evidence.md` its `dk:verify` run wrote")
 
-lib.finish("dk:implement-spec")
+finish("dk:implement-spec")

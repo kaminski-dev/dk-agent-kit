@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Static checks on the dk:ordering-check skill's prose; the checks across skills are in tests/test_skills.py."""
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-errors, frontmatter, skills = lib.errors, lib.frontmatter, lib.skills
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _skills import DK, ROOT, errors, finish, frontmatter, names, section, skills
 
 # Other skills (dk:diagnosing-bugs, dk:triage) and the agent mid-work must reach it, so it is model-invoked, and its
 # description, loaded every turn, stays narrow (#141).
@@ -24,7 +21,7 @@ else:
                      r"skills/statechart, MIT", text):
         errors.append("skills/ordering-check: no `<!-- Adapted from cursor/plugins pstack@<commit> "
                       "skills/create-formal-verification-skill, skills/statechart, MIT` marker")
-    for what, pattern in (
+    names("skills/ordering-check: does not name", text, (
         # The jetztbar trial's model invented a path its replay could not reproduce (#141): a path counts only once a
         # test on the real code reproduces it, and one that does not is the explorer's mistake, named in the report.
         ("the replay rule: a path counts only once a test on the real code reproduces it, one step per explorer step",
@@ -67,9 +64,7 @@ else:
         ("the never-commit rule", r"never commits or pushes"),
         ("filing outside an issue as bug plus needs-triage", r"`bug` and `needs-triage`"),
         ("the report posted per dk:issue-flow's Comments", r"`dk:issue-flow`'s \*\*Comments\.\*\*"),
-    ):
-        if not re.search(pattern, text):
-            errors.append(f"skills/ordering-check: does not name {what}")
+    ))
     if "checks nothing" in text:
         errors.append("skills/ordering-check: the TLA+ branch still checks nothing (#210)")
 
@@ -96,9 +91,9 @@ else:
         if tla_text and not re.search(pattern, tla_text):
             errors.append(f"skills/ordering-check/tla.md: does not name {what}")
 
-    report = re.search(r"^## \d+\. Report.*?(?=^## |\Z)", text, re.M | re.S)
+    report = section(text, r"\d+\. Report[^\n]*")
     order = ["**Rule**", "**Harm**", "**Tool**", "**Bound**", "**Paths**", "**Replay**", "**Left out**"]
-    at = [report.group(0).find(item) if report else -1 for item in order]
+    at = [report.find(item) for item in order]
     if -1 in at or at != sorted(at):
         errors.append(f"skills/ordering-check: the Report section does not list {', '.join(order)} in that order")
 
@@ -111,15 +106,15 @@ else:
 # The view's labelling rules are adapted from statechart's Pick the chart, so each file's "Adapted from" header
 # says so (#210).
 for name in ("SKILL.md", "tla.md"):
-    path = lib.DK / "skills" / "ordering-check" / name
+    path = DK / "skills" / "ordering-check" / name
     header = re.search(r"<!-- Adapted from [^\n]*?skills/statechart[^\n]*?-->", path.read_text()) if path.is_file() else None
     if not header or "view's labelling rules" not in header.group(0) or "checks nothing" in header.group(0):
         errors.append(f"skills/ordering-check/{name}: its Adapted from header does not name skills/statechart and "
                       "the view's labelling rules, or says the TLA+ branch checks nothing (#210)")
 
-readme = (lib.ROOT / "README.md").read_text()
+readme = (ROOT / "README.md").read_text()
 overview = re.search(r"^\| `plugins/dk` \|.*$", readme, re.M)
 if not overview or "`ordering-check`" not in overview.group(0):
     errors.append("README.md: the plugins/dk row does not name `ordering-check`")
 
-lib.finish("dk:ordering-check")
+finish("dk:ordering-check")
