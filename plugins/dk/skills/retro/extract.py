@@ -93,7 +93,8 @@ def text_of(content):
 
 
 def origin_kind(record):
-    """human, peer (another agent), coordinator, task-notification, or None in older transcripts."""
+    """human, peer (another agent), coordinator or task-notification; None when the record names no origin, as a typed
+    prompt's does."""
     origin = record.get("origin")
     return origin.get("kind") if isinstance(origin, dict) else None
 
@@ -147,8 +148,6 @@ def events(path, since, until):
                 record = json.loads(line)
             except ValueError:
                 continue  # a torn line, as a killed session leaves at the end
-            if not isinstance(record, dict):
-                continue
             record_type, ts = record.get("type"), str(record.get("timestamp", ""))
             if record_type == "assistant":
                 for block in (record.get("message") or {}).get("content") or []:

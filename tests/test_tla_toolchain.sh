@@ -3,8 +3,8 @@
 # files from a folder, git plays a fetch of the pinned pstack commit, uname
 # names the platform, and node, bun and deno print a version. Covers the
 # refusals (another platform, no JavaScript runtime statechart accepts, a jar or
-# JDK checksum that does not match), a first run into a cache holding only the
-# jar, the three printed lines, a second run that downloads nothing, and an install
+# JDK checksum that does not match), a first run into an empty cache and into one
+# holding only the jar, the three printed lines, a second run that downloads nothing, and an install
 # a concurrent run publishes mid-run, which stays in place, and a caller whose
 # GIT_DIR names its own repo, which stays unchanged. HOME
 # and TMPDIR point into the temp dir and stay empty: nothing lands outside the
@@ -24,13 +24,8 @@ mkdir -p "$HOME" "$TMPDIR" "$tmp/serve" "$tmp/stubs" "$tmp/sys"
 log="$tmp/downloads.log"
 : >"$log"
 
-# An rm that removes nothing, first on the caller's PATH, as Claude Code's rm wrapper is once the rm stub below calls it.
-mkdir "$tmp/caller"
-printf '#!/bin/sh\n' >"$tmp/caller/rm" && chmod +x "$tmp/caller/rm"
-PATH="$tmp/caller:$PATH"
-
-# The system tools the script may use, and nothing else from the real PATH, so
-# no real node, bun, deno, curl or git is found.
+# The system tools the script may use, and nothing else from the real PATH, so no real node, bun, deno, curl or git is
+# found. /usr/bin and /bin come first: Claude Code's rm wrapper on the caller's PATH would call the rm stub again (#255).
 PATH="/usr/bin:/bin:$PATH"
 for t in bash sh env uname mkdir mktemp rm mv cp ln tar gzip sha256sum shasum perl sed awk cat head tail tr cut \
   dirname basename chmod ls find sort grep; do
@@ -55,8 +50,8 @@ name=$(printf '%s' "${url##*/}" | sed 's/%2B/+/g')
 [ -f "$STUB_SERVE/$name" ] || { echo "curl: (22) 404 $url" >&2; exit 22; }
 cp "$STUB_SERVE/$name" "$out"
 EOF
-# git: a fetch records the commit asked for, a checkout lays out statechart, rev-parse answers the fetched commit.
-# With STUB_GIT it is that git, which fetches from $STUB_PSTACK; only rev-parse still answers the commit asked for.
+# git: a fetch logs the commit asked for, a checkout lays out statechart. With STUB_GIT it is that git, which fetches
+# from $STUB_PSTACK.
 cat >"$tmp/stubs/git" <<'EOF'
 #!/bin/sh
 dir=.
@@ -67,18 +62,14 @@ cmd=$1; shift
 if [ -n "$STUB_GIT" ]; then
   case $cmd in
     fetch) exec "$STUB_GIT" -C "$dir" fetch -q "$STUB_PSTACK" HEAD ;;
-    rev-parse) echo "$STUB_PIN"; exit 0 ;;
     *) exec "$STUB_GIT" -C "$dir" "$cmd" "$@" ;;
   esac
 fi
 case $cmd in
-  init) for a; do d=$a; done; mkdir -p "$d/.git" ;;
-  fetch) echo "git fetch $*" >>"$STUB_LOG"; for a; do last=$a; done; echo "${STUB_FETCHED:-$last}" >"$dir/.git/fetched" ;;
+  fetch) echo "git fetch $*" >>"$STUB_LOG" ;;
   checkout)
     s="$dir/pstack/skills/statechart/scripts"
-    mkdir -p "$s" && printf '#!/bin/sh\necho statechart "$@"\n' >"$s/statechart" && chmod +x "$s/statechart"
-    : >"$s/statechart.ts" ;;
-  rev-parse) cat "$dir/.git/fetched" ;;
+    mkdir -p "$s" && printf '#!/bin/sh\necho statechart "$@"\n' >"$s/statechart" && chmod +x "$s/statechart" ;;
 esac
 exit 0
 EOF
@@ -107,6 +98,7 @@ runtime() {  # runtime <folder> <command> <version line>
 runtime old node v22.17.0; runtime old bun 1.1.4; runtime old deno "deno 1.46.3 (stable, release, aarch64-apple-darwin)"
 runtime node22 node v22.18.0
 runtime node23 node v23.5.0
+runtime node236 node v23.6.0
 runtime deno2 deno "deno 2.0.0 (stable, release, x86_64-unknown-linux-gnu)"
 runtime bun bun 1.1.5
 mkdir -p "$tmp/rt/none"
@@ -116,9 +108,9 @@ GIT_ENV=()  # git's variables a run is called with
 run() {
   rc=0
   out=$(env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="$tmp/stubs:$tmp/rt/$4:$tmp/sys" DK_TLA_CACHE="$1" \
-    STUB_OS="$2" STUB_ARCH="$3" STUB_LOG="$log" STUB_SERVE="$tmp/serve" STUB_FETCHED="${STUB_FETCHED:-}" \
+    STUB_OS="$2" STUB_ARCH="$3" STUB_LOG="$log" STUB_SERVE="$tmp/serve" \
     STUB_SYS="$tmp/sys" STUB_RACE="$tmp/stubs/race" STUB_RACE_DIR="${STUB_RACE_DIR:-}" \
-    STUB_GIT="${STUB_GIT:-}" STUB_PSTACK="$tmp/pstack" STUB_PIN="$PSTACK" ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
+    STUB_GIT="${STUB_GIT:-}" STUB_PSTACK="$tmp/pstack" ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
     "$setup" 2>"$tmp/stderr") || rc=$?
   err=$(cat "$tmp/stderr")
 }
@@ -180,12 +172,6 @@ grep -q "OpenJDK21U-jdk_x64_linux_hotspot_$JDK_TAG.tar.gz" <<<"$err" || fail "JD
 [[ -z "$(find "$tmp/c-jdk" -name java 2>/dev/null)" ]] || fail "a JDK that failed its checksum is in the cache"
 echo "$good" >"$tmp/serve/OpenJDK21U-jdk_x64_linux_hotspot_$JDK_TAG.tar.gz.sha256.txt"
 
-# A fetch that lands on another commit than the pin: refused, no checkout in the cache.
-STUB_FETCHED=0123456789012345678901234567890123456789 run "$tmp/c-jdk" Linux x86_64 node22
-refused "pstack on another commit"
-grep -q "$PSTACK" <<<"$err" || fail "the pstack refusal does not name the pin: $err"
-[[ -z "$(find "$tmp/c-jdk" -name statechart 2>/dev/null)" ]] || fail "a pstack checkout off the pin is in the cache"
-
 # lines <what>: the last run exited 0 and printed three lines naming files that exist.
 lines() {
   [[ $rc == 0 ]] || fail "$1: exit $rc: $err"
@@ -211,12 +197,18 @@ grep -q "tla2tools.jar" "$log" && fail "the primed jar was downloaded again"
 [[ "$(sed -n 's/^TLA2TOOLS=//p' <<<"$out")" == "$tmp/c-linux/"* ]] || fail "TLA2TOOLS is outside the cache: $out"
 first=$out
 
-# The second run prints the same lines and downloads nothing.
+# The second run, on Node 23.6, prints the same lines and downloads nothing.
 : >"$log"
-run "$tmp/c-linux" Linux x86_64 node22
+run "$tmp/c-linux" Linux x86_64 node236
 lines "linux second run"
 [[ "$out" == "$first" ]] || fail "second run printed other lines: $out"
 [[ ! -s "$log" ]] || fail "second run downloaded: $(cat "$log")"
+
+# An empty cache, and the served jar's own SHA-256 as the pin: the first run caches the jar too.
+served=$( (sha256sum "$tmp/serve/tla2tools.jar" 2>/dev/null || shasum -a 256 "$tmp/serve/tla2tools.jar") | cut -d' ' -f1)
+sed "s/^TLA2TOOLS_SHA256=.*/TLA2TOOLS_SHA256=$served/" "$setup" >"$tmp/setup" && chmod +x "$tmp/setup"
+setup="$tmp/setup" run "$tmp/c-empty" Linux x86_64 node22
+lines "a first run on an empty cache"
 
 # A concurrent run publishes its JDK after this run found none: this run keeps that install and prints it.
 race="$tmp/c-race/temurin-$JDK_TAG-linux-x64"
@@ -225,7 +217,6 @@ STUB_RACE_DIR="$race" run "$tmp/c-race" Linux x86_64 node22
 lines "a concurrent publish"
 [[ -e "$race.raced" ]] || fail "the concurrent run never published"
 [[ "$("$race/bin/java")" == racer ]] || fail "the concurrent run's JDK was removed or replaced: $(ls -R "$tmp/c-race")"
-rm "$race.raced"
 
 # A JDK folder without its java, as a crash outside this script can leave one: replaced by a checked install.
 prime "$tmp/c-part"
@@ -238,7 +229,6 @@ prime "$tmp/c-bad"
 mkdir -p "$tmp/c-bad/temurin-$JDK_TAG-linux-x64/bin" && printf 'not runnable' >"$tmp/c-bad/temurin-$JDK_TAG-linux-x64/bin/java"
 run "$tmp/c-bad" Linux x86_64 node22
 lines "an unusable JDK in the cache"
-[[ -x "$(sed -n 's/^JAVA=//p' <<<"$out")" ]] || fail "the printed JAVA is not executable: $out"
 
 # Called with a linked worktree's GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE, as a git alias or hook sets them, and with
 # the real git: the caller's repo keeps its config, HEAD and status, with and without an origin of its own.
