@@ -34,8 +34,8 @@ store cannot be read or written.
 The store: one file per repo in ~/.claude/plugins/data/dk-guard-dk-agent-kit/comment-review/ (under
 $CLAUDE_CONFIG_DIR when set; $DK_COMMENT_REVIEW_DIR overrides the directory). The repo is origin's <owner>/<repo>,
 or the primary checkout's path without an origin, as dk-runs names it, so the worktrees of a repo share one file and
-a record made in one covers the same lines in another. Records append under a lock, so parallel records all keep
-their lines; a record drops entries older than 30 days. $DK_COMMENT_REVIEW_NOW (epoch seconds) sets the clock, for
+a record made in one covers the same lines in another. Records rewrite it under a lock, so parallel records all
+keep their lines; a record drops entries older than 30 days. $DK_COMMENT_REVIEW_NOW (epoch seconds) sets the clock, for
 tests.
 
 check prints nothing else on stdout; a count goes to stderr. A caller in Python (a hook) can load this file and call
@@ -531,26 +531,17 @@ def read_store(path):
 
 
 def write_store(path, fingerprints):
-    """Append the fingerprints under the store's lock; when an entry has aged out, rewrite the file without it."""
+    """Rewrite the store under its lock, with the fingerprints added and the aged-out entries gone."""
     at = int(now())
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            entries = read_store(path)
-            kept = [e for e in entries if e[0] >= at - KEEP_DAYS * 86400]
-            new = [json.dumps({"at": at, "fp": fp}) + "\n" for fp in sorted(set(fingerprints))]
-            if len(kept) == len(entries):
-                with open(path, "a") as f:
-                    f.write("".join(new))
-                return
-            latest = {}
-            for when, fp in kept:
-                latest[fp] = max(when, latest.get(fp, 0))
+            latest = {fp: when for when, fp in read_store(path) if when >= at - KEEP_DAYS * 86400}
+            latest.update(dict.fromkeys(fingerprints, at))
             tmp = f"{path}.{os.getpid()}.tmp"
             with open(tmp, "w") as f:
                 f.write("".join(json.dumps({"at": int(when), "fp": fp}) + "\n" for fp, when in latest.items()))
-                f.write("".join(new))
             os.replace(tmp, path)
     except OSError as e:
         raise Error(f"cannot write the store {path}: {e.strerror}")
