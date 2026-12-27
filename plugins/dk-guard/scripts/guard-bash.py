@@ -289,7 +289,9 @@ class Splitter:
         seg.conditional = self.conditional
         seg.piped_in = seg.piped_in or bool(seg.inside & self.fed)
         for w in itertools.takewhile(lambda w: w in COMPOUND, seg.words):
-            if w in CLOSES and any(kind == w for _, kind in self.open):
+            # `( time for …; done )`: the splitter does not see that loop open, so its `done` may match none in here
+            here = itertools.takewhile(lambda kind: kind != ")", (kind for _, kind in reversed(self.open)))
+            if w in CLOSES and w in here:
                 while (top := self.open.pop())[1] != w:
                     pass  # a construct left open, such as zsh's `while true { … }`, ends with the one around it
                 seg.closes = top[0]
@@ -1839,13 +1841,16 @@ def gh_args(words):
 
 
 def polls(words):
+    if words and os.path.basename(words[0]) in ("pgrep", "grep") and any("pr-wait" in w for w in words[1:]):
+        return True  # in a loop, it waits for a background pr-wait to end
     args = gh_args(words)
     if args and args[0] == "api":
         return api_reads(args[1:])
     return args is not None and len(args) > 1 and args[1] in READS.get(args[0], ())
 
 
-def api_reads(args):
+def api_request(args):
+    """(method or None, fields, endpoint or None) of a `gh api` call, given the words after `api`."""
     method, fields, endpoint, it = None, [], None, iter(args)
     for w in it:
         if w in ("-X", "--method"):
@@ -1864,9 +1869,24 @@ def api_reads(args):
             next(it, None)
         elif endpoint is None and not w.startswith("-"):
             endpoint = w
+    return method, fields, endpoint
+
+
+def api_reads(args):
+    method, fields, endpoint = api_request(args)
     if endpoint == "graphql":
         return any(f.startswith("query=") and GRAPHQL_QUERY.match(f[len("query="):]) for f in fields)
     return (method or "GET").upper() == "GET" and (method is not None or not fields)
+
+
+def reads_another_item(words, seg, names):
+    """A `gh api` call whose endpoint or fields name one of a loop's variables, so each pass reads something else."""
+    args = gh_args(words) or []
+    if args[:1] != ["api"]:
+        return False
+    _, fields, endpoint = api_request(args[1:])
+    return any(re.search(rf"\$\{{?{re.escape(name)}\b", part) and not any(part in w for w in seg.literals)
+               for part in [endpoint or "", *fields] for name in names)
 
 
 def runs_pr_wait(words):
@@ -1923,8 +1943,9 @@ def reads_merge_state(words):
 
 
 class Loop:
-    def __init__(self, keyword, in_condition, loop_last=None, tries=None):
+    def __init__(self, keyword, in_condition, loop_last=None, tries=None, names=()):
         self.keyword = keyword
+        self.names = names  # the variables a for, foreach or select loop sets on each pass
         self.in_condition = in_condition  # a while or until condition runs on every pass, so polling there waits
         self.condition_polls = self.body_polls = self.sleeps = False
         self.loop_last = loop_last
@@ -1964,7 +1985,8 @@ def wait_words(segs):
         for kw in keywords:
             if kw in LOOP_KEYWORDS:
                 loop = Loop(kw, in_condition=kw in ("while", "until"), loop_last=seg.loop_last,
-                            tries=for_tries(rest, seg) if kw == "for" else None)
+                            tries=for_tries(rest, seg) if kw == "for" else None,
+                            names=(loop_header(seg.words) or [()])[0])
                 # this segment's substitutions came before it in segs: the condition of a while or until, the first
                 # body command of a repeat, the word list of a for (read once)
                 sub_polls = any(polls(command(s)[1]) for sub in seg.subs for s in sub)
@@ -1980,8 +2002,9 @@ def wait_words(segs):
         if loops and loops[-1].in_condition and not seg.substituted and polls(words):
             loops[-1].condition_polls = True
         for loop in loops:
-            loop.body_polls = loop.body_polls or polls(words)
-            loop.polls_other = loop.polls_other or polls(words) and not reads_merge_state(words)
+            repeats_poll = polls(words) and not reads_another_item(words, seg, loop.names)
+            loop.body_polls = loop.body_polls or repeats_poll
+            loop.polls_other = loop.polls_other or repeats_poll and not reads_merge_state(words)
             loop.sleeps = loop.sleeps or words[:1] == ["sleep"]
             loop.long_sleep = loop.long_sleep or words[:1] == ["sleep"] and not short_sleep(words)
         while loops and loops[-1].loop_last is seg:
@@ -2194,7 +2217,8 @@ def zsh_name_words(segs):
 
 
 # A zsh modifier after an unbraced name: `$c:refs/heads/x` reads `:r` (drop the extension), then `efs/heads/x`.
-MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):(?:[aAcehlPqQrstu&]|g[s&])")
+# `f`, `g` and `w` may stand before the letter: `$c:web/x` reads `:we` (keep the extension), then `b/x`.
+MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):[fgw]*[aAcehlPqQrstu&]")
 
 
 def modifier_findings(name):
