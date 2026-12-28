@@ -46,9 +46,9 @@ capture_paste() {
   printf '\n>>> %s\n' "$question"
   printf '    [Paste, press Enter, then type END-OF-PASTE on its own line and press Enter]\n'
   while IFS= read -r line && [ "$line" != END-OF-PASTE ]; do
-    answer+="${answer:+$'\n'}$line"
+    answer+="$line"$'\n'
   done
-  printf -v "$var" '%s' "$answer"
+  printf -v "$var" '%s' "${answer%$'\n'}"
 }
 
 # --- edit below ---------------------------------------------------------
