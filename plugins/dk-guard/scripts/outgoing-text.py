@@ -80,7 +80,8 @@ def hits(unslop, text):
         return found
     # A hit is known by its rule and its phrase, so one whose phrase the edit rewords is the edit's.
     had, has = (collections.Counter(hit[1:] for hit in some) for some in (unslop.lint(text.before, lines or ()), found))
-    return [hit for hit in found if hit[1:] in has - had]
+    added = has - had
+    return [hit for hit in found if hit[1:] in added]
 
 
 def template_lines(root):
