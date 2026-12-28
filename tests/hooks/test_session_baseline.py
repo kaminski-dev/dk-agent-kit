@@ -287,9 +287,8 @@ def case_slow_status_leaves_no_index_lock(root):
         started, release = os.path.join(root, f"{name}-started"), os.path.join(root, f"{name}-release")
         with open(os.path.join(repo, ".git", "modules", "sub", "info", "attributes"), "w") as f:
             f.write("* filter=slow\n")
-        subprocess.run(["git", "-C", os.path.join(repo, "sub"), "config", "filter.slow.clean",
-                        f"touch '{started}'; for i in $(seq 600); do [ -e '{release}' ] && break; sleep 0.1; done; cat"],
-                       check=True)
+        git(os.path.join(repo, "sub"), "config", "filter.slow.clean",
+            f"touch '{started}'; for i in $(seq 600); do [ -e '{release}' ] && break; sleep 0.1; done; cat")
         os.utime(os.path.join(repo, "sub", "README.md"), (1, 1))  # so status has to run the filter
         try:
             code, out, err = run(repo, make_stubs(root, name), env={"DK_BASELINE_TIMEOUT": str(budget)})

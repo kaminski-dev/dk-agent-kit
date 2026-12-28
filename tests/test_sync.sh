@@ -4,6 +4,7 @@
 # reads a fixture UPSTREAM.md next to it. HOME and the global git config point
 # into the temp dir, so nothing outside it is read or changed.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars)  # a git hook sets them, and git would then use the caller's repo
 root=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "FAIL: $*" >&2; exit 1; }
 

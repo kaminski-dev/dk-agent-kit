@@ -4,6 +4,7 @@
 # and stubbed gh and docker that answer from fixture files. HOME and the global
 # git config point into the temp dir, so nothing outside it is read or changed.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars)  # a git hook sets them, and git would then use the caller's repo
 root=$(cd "$(dirname "$0")/.." && pwd)
 dkgc="$root/plugins/dk-guard/bin/dk-gc"
 fail() { echo "FAIL: $*" >&2; exit 1; }

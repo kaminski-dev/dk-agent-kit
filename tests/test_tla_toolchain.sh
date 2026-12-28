@@ -10,6 +10,7 @@
 # and TMPDIR point into the temp dir and stay empty: nothing lands outside the
 # cache.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars)  # a git hook sets them, and git would then use the caller's repo
 root=$(cd "$(dirname "$0")/.." && pwd)
 setup="$root/plugins/dk/skills/ordering-check/tla-toolchain"
 fail() { echo "FAIL: $*" >&2; exit 1; }

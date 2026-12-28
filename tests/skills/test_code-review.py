@@ -24,7 +24,6 @@ def unsafe_agents(fields):
 
 agent_fields = {name: frontmatter(path) for name, path in agents.items()}
 errors += unsafe_agents(agent_fields)
-# The check itself: it read no agent from #173 to #342, since it looked for a phrase the skill had dropped.
 for ref in ("reviewer", "comment-reviewer", "proof-reviewer"):
     for what, fields in (("with Edit", {"tools": "Read, Edit"}), ("without a tools line", {})):
         if not any(p.startswith(f"agents/{ref}:") for p in unsafe_agents({**agent_fields, ref: fields})):
