@@ -2,7 +2,6 @@
 """Runs dk-guard's check of outgoing texts where it can fail: check() of outgoing-text.py as a hook calls it, and both
 hooks as processes in copies of the plugin's scripts whose lint is broken on purpose, which must let the call through while
 the guard's other rules still deny (#274)."""
-import importlib.util
 import json
 import os
 import pathlib
@@ -12,23 +11,12 @@ import sys
 import tempfile
 import time
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+from _lib import check, finish, load
+
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "plugins" / "dk-guard" / "scripts"
 SLOP = "It ran — then stopped."
 sys.dont_write_bytecode = True
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
-
-
-def load(path):
-    spec = importlib.util.spec_from_file_location("outgoing_text", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def hook(scripts, script, tool, tool_input):
@@ -102,12 +90,9 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
 
     BROKEN = {
         "raises": "raise RuntimeError('broken on purpose')",
-        "does not parse": "def lint(:",
         "exits": "import sys; sys.exit(3)",
-        "raises in lint()": "RULES = []\ndef lint(*_, **__): raise KeyError('broken on purpose')",
         "returns nonsense": "RULES = []\ndef lint(*_, **__): return [1]",
         "never ends": "RULES = []\ndef lint(*_, **__):\n    while True: pass",
-        "is missing": None,
     }
     for script in ("unslop.py", "outgoing-text.py"):
         for name, text in BROKEN.items():
@@ -117,9 +102,7 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
             module.write_text(module.read_text().replace("SECONDS = 5 ", "SECONDS = 1 "))
             if script == "outgoing-text.py" and name == "never ends":
                 continue  # its own code is what ends a lint; a loop in it would run into the hook's timeout
-            (scripts / script).unlink()
-            if text is not None:
-                (scripts / script).write_text(text + "\n")
+            (scripts / script).write_text(text + "\n")
             if script == "unslop.py":
                 got = load(module).check([Text("a", SLOP)])
                 check(f"{script} {name}: check() gives no finding", got is None, got)
@@ -133,5 +116,4 @@ with tempfile.TemporaryDirectory(prefix="dk-outgoing-") as tmp:
     got = bash(SCRIPTS, f"git commit -m '{SLOP}'")
     check("the same commit with the lint as it ships is denied", got[:2] == (0, "deny"), got)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

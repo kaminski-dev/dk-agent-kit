@@ -28,6 +28,7 @@ import json
 import os
 import pwd
 import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -42,16 +43,12 @@ MAX_DBS = 3
 MAX_CHARS = 200
 MIN_WORKTREES = 5
 ISSUE = re.compile(r"^[^/]+/(\d+)(?:-|$)")
-DEFAULT_TIMEOUT = 5.0
 # The fixed due-date form and the verdict heading, as dk:post-deploy-check writes them; its `due` script reads the same.
-DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t]*$", re.M)
+DUE_LINE = re.compile(r"^Due: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)[ \t\r]*$", re.M)
 VERDICT = re.compile(r"^## Post-deploy check: (?:Pass|Shipped but not exercised|Regressed|Broken check|"
                      r"Waiting on the maintainer)\b", re.M)
 MAX_OVERDUE = 8
-# dk-runs writes the run record and names a repo the same way.
-REPO_URL = re.compile(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?/*$")
 MONTHLY_DAYS = 35
-DAY = timedelta(days=1)
 MAX_MISSING = 3
 FETCH_AGE = 3600
 # These name the session's repository to git, and win over `-C`.
@@ -61,26 +58,22 @@ REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GI
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 
 
-def timeout():
-    """Seconds each git, gh or docker call gets; the gh and docker calls run side by side, inside the hook's timeout."""
-    try:
-        value = float(os.environ.get("DK_BASELINE_TIMEOUT", DEFAULT_TIMEOUT))
-    except ValueError:
-        return DEFAULT_TIMEOUT
-    return value if 0 < value < float("inf") else DEFAULT_TIMEOUT
+def command_timeout():
+    return float(os.environ.get("DK_BASELINE_TIMEOUT", 5))
 
 
 def run(cmd, cwd, env=None):
     try:
-        out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout(),
-                             stdin=subprocess.DEVNULL, env=env)
+        out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env,
+                             timeout=command_timeout())
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
 
 
-def git(cwd, *args):
-    return run(["git", "-C", cwd, *args], cwd)
+def git(cwd, *args, env=None):
+    """Takes no optional lock: run() kills a slow `git status`, which would leave its index.lock behind."""
+    return run(["git", "--no-optional-locks", "-C", cwd, *args], cwd, env)
 
 
 def kit_env():
@@ -88,7 +81,18 @@ def kit_env():
 
 
 def kit_git(*args):
-    return run(["git", "-C", KIT, *args], KIT, kit_env())
+    return git(KIT, *args, env=kit_env())
+
+
+def pin_gh_repo(top):
+    """Points gh at origin's github.com repo. Without one it drops an inherited GH_REPO, which would name another
+    repo, and leaves the choice to gh."""
+    url = (git(top, "config", "--get", "remote.origin.url") or "").strip()
+    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
+    if m:
+        os.environ["GH_REPO"] = m.group(1)
+    else:
+        os.environ.pop("GH_REPO", None)
 
 
 def baseline(cwd):
@@ -108,6 +112,7 @@ def baseline(cwd):
     status = git(top, "status", "--porcelain")
     match = ISSUE.match(branch)
     issue = match.group(1) if match else None
+    pin_gh_repo(top)
     with ThreadPoolExecutor(7) as pool:
         kit = pool.submit(kit_behind)
         parts = [pool.submit(worktrees, top), pool.submit(pull_request, top, branch),
@@ -132,9 +137,7 @@ def changes(status, room):
         return lines + ["  " + e for e in entries]
     shown = max(0, min(MAX_FILES, room - 1))
     lines += ["  " + e for e in entries[:shown]]
-    if room > 0:
-        lines.append(f"  … {len(entries) - shown} more")
-    return lines
+    return lines + [f"  … {len(entries) - shown} more"]
 
 
 def worktrees(top):
@@ -156,9 +159,11 @@ def gh_json(top, *args):
 
 
 def pull_request(top, branch):
-    prs = gh_json(top, "pr", "list", "--head", branch, "--state", "open", "--json", "number,title,url", "--limit", "1")
+    prs = gh_json(top, "pr", "list", "--head", branch, "--state", "open",
+                  "--json", "number,title,url,isCrossRepository", "--limit", "100")
     if not isinstance(prs, list):
         return []
+    prs = [pr for pr in prs if not pr.get("isCrossRepository")]  # --head also matches a fork's branch of that name
     if not prs:
         return ["PR: none open for this branch"]
     pr = prs[0]
@@ -213,22 +218,19 @@ def overdue(comments, now):
 
 def overdue_checks(top):
     """The open awaiting-verification issues whose post-deploy check is overdue; nothing when none is or gh fails."""
-    try:
-        issues = gh_json(top, "issue", "list", "--state", "open", "--label", "awaiting-verification",
-                         "--json", "number,comments", "--limit", "100")
-        if not isinstance(issues, list):
-            return []
-        now = datetime.now(timezone.utc)
-        late = []
-        for issue in issues:
-            try:
-                if overdue(issue["comments"], now):
-                    late.append(int(issue["number"]))
-            except Exception:
-                continue  # fail open: an issue gh answered in another shape, or a date that does not exist
-        late.sort()
-    except Exception:
+    issues = gh_json(top, "issue", "list", "--state", "open", "--label", "awaiting-verification",
+                     "--json", "number,comments", "--limit", "100")
+    if not isinstance(issues, list):
         return []
+    now = datetime.now(timezone.utc)
+    late = []
+    for issue in issues:
+        try:
+            if overdue(issue["comments"], now):
+                late.append(int(issue["number"]))
+        except Exception:
+            continue  # fail open: an issue gh answered in another shape, or a date that does not exist
+    late.sort()
     if not late:
         return []
     names = ", ".join(f"#{n}" for n in late[:MAX_OVERDUE]) + (", …" if len(late) > MAX_OVERDUE else "")
@@ -258,35 +260,22 @@ def monthly_runs(top, primary):
             wanted.append("verify-doc-check")
         if not wanted:
             return []
-        url = REPO_URL.search((git(top, "config", "--get", "remote.origin.url") or "").strip())
-        repo = url.group(1) if url else primary
-        path = os.environ.get("DK_RUNS_FILE") or os.path.join(claude_config(), "plugins", "data",
-                                                               "dk-guard-dk-agent-kit", "runs.jsonl")
-        last = {}
+        dk_runs = runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "bin", "dk-runs"))
+        repo = dk_runs["this_repo"](top, command_timeout())
         try:
-            with open(path) as f:
-                lines = f.read().splitlines()
-        except FileNotFoundError:
-            lines = []
+            last = dk_runs["last_runs"]()
         except OSError:
             return ["monthly runs: cannot read the run record; dk-runs says why"]
-        for line in lines:
-            try:
-                run = json.loads(line)
-                at = datetime.strptime(run["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                if run["repo"] == repo and run["skill"] in wanted and at > last.get(run["skill"], at - DAY):
-                    last[run["skill"]] = at
-            except (ValueError, TypeError, KeyError):
-                continue
         now = datetime.now(timezone.utc)
         due = []
         for skill in wanted:
-            at = last.get(skill)
-            if at is None:
+            if (repo, skill) not in last:
                 due.append(f"/dk:{skill} (none recorded)")
-            elif now - at > MONTHLY_DAYS * DAY:
+                continue
+            at = datetime.strptime(last[repo, skill]["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            if now - at > timedelta(days=MONTHLY_DAYS):
                 due.append(f"/dk:{skill} (last {at:%Y-%m-%d}, {(now - at).days} days ago)")
-    except Exception:
+    except (Exception, SystemExit):  # dk-runs exits when git gives it no repo
         return []
     return [f"monthly runs due: {', '.join(due)}; dk-runs lists the last runs"] if due else []
 
@@ -326,8 +315,7 @@ def setup_drift():
         if not os.path.isfile(fragment_file):
             return []
         config = os.path.join(os.path.expanduser("~"), ".config", "dk-agent-kit")
-        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude",
-                                                                          "settings.json")
+        settings_file = os.environ.get("CLAUDE_SETTINGS") or os.path.join(claude_config(), "settings.json")
         private_file = os.environ.get("DK_PRIVATE_SETTINGS") or os.path.join(config, "private.json")
         settings = read_json(settings_file) if os.path.isfile(settings_file) else {}
         fragment = read_json(fragment_file)

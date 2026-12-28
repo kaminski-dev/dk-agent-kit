@@ -53,7 +53,7 @@ Done when `$RUN/tree` is checked out at the base you name in the report, the fre
 
 ## 2. Source wave
 
-Split the doc by its sections (stack start, database, stubs, suites, seeding, login, endpoints, browser, and any others it has). Launch one read-only `dk:codebase-analyzer` per section, all in one message. Each gets the section's text and the worktree path, checks every claim it makes against the source (each script and path exists, each env var is read under that name, each port, route, seeded user and migration tool matches), and returns: claims confirmed, likely drift with `file:line`, and the one live step that exercises the section.
+Split the doc by its sections (`dk:verify`'s `repo-doc.md` lists them, `../verify/repo-doc.md` from this skill's base directory). Launch one read-only `dk:codebase-analyzer` per section, all in one message. Each gets the section's text and the worktree path, checks every claim it makes against the source (each script and path exists, each env var is read under that name, each port, route, seeded user and migration tool matches), and returns: claims confirmed, likely drift with `file:line`, and the one live step that exercises the section.
 
 Done when every section has a returned list. Spot-check each cited drift yourself before it counts.
 

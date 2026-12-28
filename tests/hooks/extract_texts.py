@@ -9,9 +9,9 @@ DIR (default ~/.claude/projects), subagents' included, and counts a call once by
   {"id", "ts", "session", "cwd", "agent_type", "tool_name", "tool_input", "texts": [{"channel", "text"}, ...]}
 
 A body file is read as it was at the call: from the session's own Write, Edit and here-docs, or from disk when the file
-has not changed since. A text is null when it cannot be read, and "" when the call gives none (`git commit --amend
---no-edit`, a label edit). A `$NAME` or `$()` the call does not tell stays in a text as it is; a text that is nothing
-else cannot be read.
+has not changed since. A call that was denied before it ran is left out. A text is null when it cannot be read, and ""
+when the call gives none (`git commit --amend --no-edit`, a label edit). A `$NAME` or `$()` the call does not tell stays
+in a text as it is; a text that is nothing else cannot be read.
 
 OUT holds customer text: it is refused inside a git checkout. Prints the texts per channel.
 """
@@ -45,7 +45,6 @@ HOST = [(re.compile(r"^mcp__.+__(?:" + names + r")$"), name) for names, name in 
     ("pull_request_respond|add_reply_to_pull_request_comment", "host: answer a PR review"),
     ("pull_request_review|pull_request_review_write|add_comment_to_pending_review", "host: review a PR")]]
 CHANNELS = [COMMIT, *dict.fromkeys(GH.values()), COMMENT_EDIT, API, *(name for _, name in HOST)]
-SENDERS = r"(?:[^\s;&|()<>'\"]*/)?(?:git|gh|dk-comment-edit)"
 API_FIELD = re.compile(r"(?:-[fF]|--(?:raw-)?field=)(.+)", re.S)
 BODY_ENDPOINT = re.compile(r"/(?:comments|replies|reviews|issues|pulls)(?:/\d+)?/?$")  # its JSON input holds a body
 BODY_VARIABLE = re.compile(r"\bbody:\s*\$(\w+)")  # in a GraphQL mutation, and one given in the document itself
@@ -276,11 +275,7 @@ class BashCall:
 def bash_texts(cmd, cwd, files, when):
     """(channel, text) for each command of a Bash call that sends text; `files` takes in what the call writes."""
     segs = guard.split(cmd)
-    if segs is None:
-        for _, words in guard.segments(guard.strip_heredocs(cmd), SENDERS):
-            name = channel(words) if words else None
-            if name and (name != API or "body" in " ".join(words)):
-                yield name, None
+    if segs is None:  # the guard denies it, so it sends nothing
         return
     guard.unescape_heredocs(segs)
     guard.read_body_file = lambda path: files.read(path, when) or ""  # commit_messages reads a -F file with it
@@ -288,9 +283,9 @@ def bash_texts(cmd, cwd, files, when):
 
 
 def calls(paths):
-    """Each tool call of one session's transcripts, its subagents' included, in the order they were made, as
+    """Each tool call of one session's transcripts that was not denied, its subagents' included, in order, as
     (record, tool_use block, the subagent's type or None, whether it failed)."""
-    found, failed, known = [], set(), set()
+    found, failed, denied, known = [], set(), set(), set()
     for path in paths:
         meta, agent = path.with_suffix(".meta.json"), None
         if meta.exists():
@@ -315,9 +310,12 @@ def calls(paths):
                         found.append((record, block, agent))
                     elif block.get("type") == "tool_result" and block.get("is_error"):
                         failed.add(block.get("tool_use_id"))
+                        if record.get("toolDenialKind") not in (None, "interrupted"):  # an interrupted call may have run
+                            denied.add(block.get("tool_use_id"))
     found.sort(key=lambda call: call[0]["timestamp"])
     first = [call for call in found if not (id := call[1].get("id")) or id not in known and not known.add(id)]
-    return [(record, block, agent, block.get("id") in failed) for record, block, agent in first]
+    return [(record, block, agent, block.get("id") in failed) for record, block, agent in first
+            if block.get("id") not in denied]
 
 
 def session_texts(paths):

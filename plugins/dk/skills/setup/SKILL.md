@@ -16,7 +16,7 @@ The dk skills keep the shared process; each repo keeps only its own facts in sma
 | `docs/agents/triage-labels.md` | label strings | triage, to-spec, to-tickets, issue-flow |
 | `docs/agents/domain.md` | glossary and ADR locations, the glossary change rule | domain-modeling, grill-with-docs, triage |
 | `docs/agents/workflow.md` | repo parameters only, the risk paths, the stored-row paths, the CI paths and the mock boundaries | issue-flow, code-review's `tier`, dk-guard, `dk-testlint` |
-| `docs/agents/verify.md` | stack start, stubs, suites, seeding, history data, login, endpoints | verify |
+| `docs/agents/verify.md` | the facts `dk:verify`'s `repo-doc.md` lists | verify |
 | `GLOSSARY.md` | the domain glossary (Matt's skills look for this name) | all |
 | `CODING_STANDARDS.md` | judgement calls for review | code-review |
 | `.claude/settings.json` | `env.GH_REPO` | the harness |
@@ -24,7 +24,7 @@ The dk skills keep the shared process; each repo keeps only its own facts in sma
 
 ## 1. Explore
 
-Read what exists before proposing anything: `git remote -v`, `AGENTS.md` / `CLAUDE.md`, `docs/agents/*`, `GLOSSARY.md` or `CONTEXT.md`, `docs/adr/`, `CODING_STANDARDS.md`, `.claude/settings.json`, `.claude/gate.sh` and its self-test, `.gitignore` (are `docs/agents/` and `docs/research/` tracked? `git check-ignore -v docs/agents/x.md docs/research/x.md`), and the labels (`gh label list --json name`).
+Read what exists before proposing anything: `git remote -v`, `AGENTS.md` / `CLAUDE.md`, `docs/agents/*`, `GLOSSARY.md` or `CONTEXT.md`, `docs/adr/`, `CODING_STANDARDS.md`, `.claude/settings.json`, `.claude/gate.sh` and its self-test, `.gitignore` (are `docs/agents/` and `docs/research/` tracked? `git check-ignore -v docs/agents/x.md docs/research/x.md`), and the labels (`gh label list --limit 1000 --json name`).
 
 ## 2. Draft, then confirm in one round
 

@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """Runs dk-comment-edit against the eval `gh` stand-in: the maintainer's own marked comment is replaced, one that opens
 with the earlier visible note included, and another author's, one without the agent marker, a new body without it
-(or with the earlier note in its place) and an unknown id are refused. Then
-checks its command line against the product repos' ask rules (tests/fixtures/product_ask_rules.json), which ask
-before any `gh api` PATCH, PUT or DELETE: an ask outranks an allow, so the command is only prompt-free while its
-line matches none of them.
+(or with the earlier note in its place) and an unknown id are refused.
 
 The workspace is the shape plugins/dk/evals/_fixture/build.sh builds: .bin/gh first on PATH, its state in
 .tracker/state.json. Nothing reaches GitHub.
@@ -18,30 +15,22 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish, git
+
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-comment-edit"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
 WATCHER = ROOT / "plugins" / "dk" / "skills" / "issue-flow" / "pr-wait"
-ASK = json.loads((ROOT / "tests" / "fixtures" / "product_ask_rules.json").read_text())["ask"]
 NOTE = "<!-- dk-agent -->\n\n"
 LEGACY = "> [!NOTE]\n> **Claude Opus 5.5 responding on behalf of kaminski-dev**\n\n"
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 root = pathlib.Path(tempfile.mkdtemp(prefix="dk-comment-edit-"))
 (root / ".bin").mkdir()
 (root / ".tracker").mkdir()
 (root / "repo").mkdir()
-for args in (["init", "-q", "-b", "main"], ["remote", "add", "origin", "https://github.com/acme/app.git"]):
-    subprocess.run(["git", *args], cwd=root / "repo", check=True, capture_output=True,
-                   env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"})
+git(root / "repo", "init", "-q", "-b", "main")
+git(root / "repo", "remote", "add", "origin", "https://github.com/acme/app.git")
 shutil.copy(GH, root / ".bin" / "gh")
 env = {"PATH": os.pathsep.join([str(root / ".bin"), os.environ["PATH"]]), "HOME": str(root), "TERM": "dumb"}
 STATE = root / ".tracker" / "state.json"
@@ -90,12 +79,11 @@ r = edit(302, new)
 check("own thread reply: replaced", r.returncode == 0 and body(302) == new.read_text()
       and r.stdout.strip() == "https://github.com/acme/app/pull/12#discussion_r302", (r.returncode, r.stdout, r.stderr))
 
-# gh would resolve {owner}/{repo} to GH_REPO or a fork's upstream; the edit pins origin's repo, as pr-wait does.
-(root / ".tracker" / "repos.log").write_text("")
+# An inherited GH_REPO names another repo; the edit goes to origin's.
 r = edit(201, new, extra={"GH_REPO": "kaminski-dev/dk-agent-kit"})
-asked = {line.split("\t", 1)[0] for line in (root / ".tracker" / "repos.log").read_text().splitlines()}
-check("an inherited GH_REPO: the edit asks gh about origin's acme/app",
-      r.returncode == 0 and asked == {"acme/app"}, (r.returncode, r.stderr, asked))
+patch = [call for call in (root / ".tracker" / "calls.log").read_text().splitlines() if "PATCH" in call][-1]
+check("an inherited GH_REPO: the edit goes to origin's acme/app",
+      r.returncode == 0 and " repos/acme/app/" in patch, (r.returncode, r.stderr, patch))
 
 r = edit(102, new)
 check("another author's comment: refused and left as it was",
@@ -134,25 +122,8 @@ calls = (root / ".tracker" / "calls.log").read_text()
 check("a refusal sends no PATCH", calls.count("PATCH") == 5, calls)
 
 watcher = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', WATCHER.read_text(), re.M)
-own = re.search(r'^MARKER = re\.compile\(r"([^"\n]+)"\)$', CMD.read_text(), re.M)
-check("its MARKER pattern is pr-wait's, which tests/skills/test_issue-flow.py ties to the skill's marker",
+own = re.search(r'^NEW_BODY = re\.compile\(r"([^"\n]+)"\)$', CMD.read_text(), re.M)
+check("the pattern of a new body is pr-wait's MARKER, which tests/skills/test_issue-flow.py ties to the skill's marker",
       bool(watcher and own and watcher.group(1) == own.group(1)), (own and own.group(1), watcher and watcher.group(1)))
 shutil.rmtree(root, ignore_errors=True)
-
-
-def asks(rule, line):
-    """Whether a Bash(...) permission rule matches a command line: `*` matches any run of characters, the rest
-    literally, over the whole line, as Claude Code matches it against each command of a compound line."""
-    inner = re.fullmatch(r"Bash\((.*)\)", rule, re.S).group(1)
-    return re.fullmatch(".*".join(map(re.escape, inner.split("*"))), line, re.S) is not None
-
-
-commands = ["dk-comment-edit 4821937 /private/tmp/claude-501/-proj/0f1e/scratchpad/7/reply.md",
-            'dk-comment-edit 4821937 "$SCRATCH/7/reply.md"', "dk-comment-edit 4821937 reply-v2.md"]
-hits = [(c, rule) for c in commands for rule in ASK if asks(rule, c)]
-check("its command line matches none of the product repos' ask rules", not hits, hits)
-raw = "gh api -X PATCH repos/acme/app/issues/comments/4821937 -F body=@reply.md"
-check("the raw PATCH it stands for does match one (the matcher is not vacuous)", any(asks(r, raw) for r in ASK), raw)
-
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

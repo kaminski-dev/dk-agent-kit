@@ -14,40 +14,26 @@ ticket's blockers, and prints:
                              a home in another repo (owner/repo#n), whose work no branch here holds
   ## Done                    closed tickets
 
-A blocker is a native dependency or a `Blocked by: #n` line in the ticket body,
-as in dk:triage's ready.py; `owner/repo#n` there names another repo's issue,
-which is always outside the spec, unless owner/repo is origin's own (any case).
+A blocker is a native dependency, or in the ticket body a `Blocked by: #n` line,
+bold or not, or an issue listed under a `## Blocked by` heading, as in
+dk:triage's ready.py; `owner/repo#n` there names another repo's issue, which is
+always outside the spec, unless owner/repo is origin's own (any case).
 Exit 0: every open ticket can finish. Exit 3: one cannot, or the spec has no
 open ticket; the last line, on stderr, says what blocks it. Exit 1: gh failed,
 or origin is no github.com repo.
 """
 import json
 import os
-import re
-import subprocess
+import pathlib
+import runpy
 import sys
 
-BODY_BLOCKER = re.compile(r"^\s*Blocked by:?(.*)$", re.I | re.M)
-# #12 is this repo's issue, owner/repo#12 another repo's; the lookbehind keeps the second from reading as #12.
-BLOCKER_REF = re.compile(r"(?<![\w/.-])((?:[\w.-]+/[\w.-]+)?)#(\d+)")
-
-
-def gh(*args):
-    r = subprocess.run(["gh", *args], capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"gh {' '.join(args)}: {r.stderr.strip() or r.returncode}")
-    return r.stdout
-
-
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
+ready = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / "triage" / "ready.py"))
+body_blockers, gh, origin_repo = ready["body_blockers"], ready["gh"], ready["origin_repo"]
 
 
 def pages(path):
-    return [item for page in json.loads(gh("api", "--paginate", "--slurp", path)) for item in page]
+    return [item for page in json.loads(gh("api", "--paginate", "--slurp", path).stdout) for item in page]
 
 
 def main():
@@ -75,7 +61,7 @@ def main():
     def is_open(other, n):
         if (other, n) not in states:
             where = ["--repo", other] if other else []
-            states[(other, n)] = gh("issue", "view", n, *where, "--json", "state", "--jq", ".state").strip().upper()
+            states[(other, n)] = gh("issue", "view", n, *where, "--json", "state", "--jq", ".state").stdout.strip().upper()
         return states[(other, n)] == "OPEN"
 
     open_tickets = {n: t for n, t in tickets.items() if t["state"].lower() == "open"}
@@ -83,10 +69,9 @@ def main():
     for n, t in open_tickets.items():
         blockers = {("" if home_of(b).lower() == repo.lower() else home_of(b)) + f"#{b['number']}"
                     for b in pages(f"repos/{repo}/issues/{n}/dependencies/blocked_by") if b["state"].lower() == "open"}
-        for line in BODY_BLOCKER.findall(t.get("body") or ""):
-            refs = [("" if other.lower() == repo.lower() else other, m) for other, m in BLOCKER_REF.findall(line)]
-            blockers |= {f"{other}#{m}" for other, m in refs
-                         if (not other and int(m) in open_tickets) or is_open(other, m)}
+        refs = [("" if other.lower() == repo.lower() else other, m) for other, m in body_blockers(t.get("body") or "")]
+        blockers |= {f"{other}#{m}" for other, m in refs
+                     if (not other and int(m) in open_tickets) or is_open(other, m)}
         inside[n] = sorted(int(b[1:]) for b in blockers if b.startswith("#") and int(b[1:]) in open_tickets)
         reasons = [f"blocked by {b}, outside the spec" for b in sorted(blockers)
                    if not (b.startswith("#") and int(b[1:]) in open_tickets)]
@@ -104,7 +89,7 @@ def main():
 
     def why(n):
         stuck = [f"waits on #{b}, which cannot finish" for b in inside[n] if b not in finishable]
-        return "; ".join(outside[n] + stuck) or "waits in a cycle of tickets"
+        return "; ".join(outside[n] + stuck)
 
     order = sorted(open_tickets)
     away = sorted(elsewhere, key=lambda ref: (ref.split("#")[0].lower(), int(ref.split("#")[1])))

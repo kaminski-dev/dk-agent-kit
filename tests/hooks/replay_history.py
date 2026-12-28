@@ -4,23 +4,18 @@
 Usage: replay_history.py [--base <ref>] <commands.jsonl>   (lines of {"cwd": ..., "cmd": ..., "background": true|false,
                                              "agent_type": the subagent's type, from its .meta.json, or absent})
        replay_history.py --agent <agent_calls.jsonl>   (lines of {"tool_input": {...}} from Agent tool_use blocks)
-       replay_history.py --pr-open <pr_calls.jsonl>   (lines of {"tool_name": "Bash" or an MCP create tool,
-                                                       "tool_input": {...}, "cwd": ..., "agent_type": ..., "pr": ...})
        replay_history.py --unslop <calls.jsonl> <samples.md>   (the rows extract_texts.py writes)
 The first replays Bash commands through guard-bash's decide(), in as many processes as the machine has cores, at most
 8, and prints the same whatever that number is; with --base it also runs the guard of that git ref and lists only the
 commands whose verdict or reason changed. The second replays Agent calls through
-fork-guard and lists each denial's description with what the fork was handed; the third replays calls that open
-a PR, Bash ones through guard-bash and MCP ones through pr-attribution, and lists each one the PR-open comment check
-denies with the lines it names. That check reads each checkout's refs and record store today: a PR whose head
-has merged since adds nothing over its base, so it passes. The fourth lints the texts past calls sent with dk-unslop.
+fork-guard and lists each denial's description with what the fork was handed. The third lints the texts past calls sent
+with dk-unslop.
 --unslop prints two tables, which quote no text: per rule the hits and how many of them to read by hand (SAMPLES, 50
 unless set), and per channel the texts read, those not readable and those with a hit of a deny-level rule. A text sent
-again on the same channel counts as a repeat and is linted once. Rule 19 has a second row for the German texts, where
-the lint does not apply it. <samples.md> gets the hits to read, a random sample that is the same in every run over the
-same hits, and per channel with a denying hit one such call, with the guard's verdict on it today: the shortest that
-sends one text and that the guard lets through, where there is one. It holds customer text, so it is refused inside a
-git checkout.
+again on the same channel counts as a repeat and is linted once. <samples.md> gets the hits to read, a random sample
+that is the same in every run over the same hits, and per channel with a denying hit one such call, with the guard's
+verdict on it today: the shortest that sends one text and that the guard lets through, where there is one. It holds
+customer text, so it is refused inside a git checkout.
 Extract the file from ~/.claude/projects transcripts; it stays out of this repo.
 Implicit pushes resolve against each checkout's branch today, not at the time.
 """
@@ -127,26 +122,6 @@ def verdict(guard, hook, row):
     return hook.decide({"tool_name": row["tool_name"], "tool_input": row["tool_input"], "cwd": cwd}) or ("allow", "")
 
 
-def replay_pr_open(path):
-    guard, hook = load("guard-bash"), load("pr-attribution")
-    counts, denials = collections.Counter(), []
-    for line in open(path):
-        row = json.loads(line)
-        cwd = row.get("cwd") or os.getcwd()
-        reason = verdict(guard, hook, row)[1]
-        denied = guard.COMMENT_DENIAL in reason
-        counts[f"{'Bash' if row['tool_name'] == 'Bash' else 'MCP'} {'deny' if denied else 'pass'}"] += 1
-        if denied:
-            denials.append((row.get("pr"), cwd, reason[reason.index(guard.COMMENT_DENIAL):].partition(". Start")[0]))
-
-    print(dict(sorted(counts.items())))
-    for pr, cwd, reason in denials:
-        print(f"  deny  {pr}  {cwd}\n        {reason}")
-
-
-GERMAN_QUOTES = "19 (German)"
-
-
 def line_around(text, hit, width=300):
     """The hit's line, cut to `width` characters around its phrase."""
     line = text.replace("\r\n", "\n").split("\n")[hit.line - 1].strip()
@@ -173,7 +148,6 @@ def replay_unslop(path, samples_path):
 
     levels = {name_of(rule.number, rule.level): rule.level for rule in lint.RULES}
     hits = {name: [] for name in levels}  # rule: [(row, channel, text, hit)]
-    hits[GERMAN_QUOTES] = []
     denied_calls, denying_hits = {}, {}
     for line in open(path, encoding="utf-8"):
         row = json.loads(line)
@@ -191,16 +165,11 @@ def replay_unslop(path, samples_path):
             denying_hits[channel, text] = [hit for hit in found if hit.level == "deny"]
             for hit in found:
                 hits[name_of(hit.rule, hit.level)].append((row, channel, text, hit))
-            if lint.language(lint.readable(text)) == "de":
-                hits[GERMAN_QUOTES] += [(row, channel, text, hit) for hit in lint.lint(text, lang="en")
-                                        if hit.rule == 19]
             if denying := denying_hits[channel, text]:
                 count["denied"] += 1
                 denied_calls.setdefault(channel, []).append((row, text, denying))
 
     size, rules, drawn = int(os.environ.get("SAMPLES", "50")), [], []
-    applied = any(rule.number == 19 and rule.languages == "all" for rule in lint.RULES)
-    levels[GERMAN_QUOTES] = levels["19"] if applied else "not applied"
     for rule in sorted(hits, key=lambda r: (int(r.split()[0]), r)):
         sample = random.Random(rule).sample(hits[rule], min(size, len(hits[rule])))
         texts = {(channel, text) for _, channel, text, _ in hits[rule]}
@@ -235,8 +204,6 @@ def replay_unslop(path, samples_path):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--agent"]:
         replay_agent(sys.argv[2])
-    elif sys.argv[1:2] == ["--pr-open"]:
-        replay_pr_open(sys.argv[2])
     elif sys.argv[1:2] == ["--unslop"] and len(sys.argv) == 4:
         replay_unslop(sys.argv[2], sys.argv[3])
     elif sys.argv[1:2] == ["--base"] and len(sys.argv) == 4:

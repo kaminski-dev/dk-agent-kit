@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Static checks on the dk:post-deploy-check skill's prose; the checks across skills are in tests/test_skills.py."""
 import ast
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location("_skills", pathlib.Path(__file__).resolve().parent / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-DK, ROOT, errors, skills = lib.DK, lib.ROOT, lib.errors, lib.skills
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _skills import DK, ROOT, errors, finish, skills
 
 text = skills["post-deploy-check"].read_text()
 due_script = (DK / "skills/post-deploy-check/due").read_text()
@@ -46,15 +43,13 @@ for what, needle in (("T3 Code's scheduled tasks as qualifying", r"\*\*Qualifies
                      ("the floor's comment line", r"`Not scheduled: .*session baseline")):
     if not re.search(needle, schedule):
         errors.append(f"skills/post-deploy-check: **Due date and schedule** does not name {what}")
-if not re.search(r"\*\*Shipped but not exercised\*\*[^\n]*scheduled again", text):
-    errors.append("skills/post-deploy-check: a Shipped-but-not-exercised verdict's new due date is not scheduled again")
-if not re.search(r"Every other verdict that keeps the label \(\*\*Shipped but not exercised\*\*, \*\*Broken check\*\*, "
-                 r"\*\*Waiting on the maintainer\*\*\) also sets a new due date, in its fixed form and scheduled again", text):
-    errors.append("skills/post-deploy-check: a Broken check or Waiting verdict settles its date and sets no new one")
+if not re.search(r"Every other verdict that keeps the label[^.]*sets a new due date[^.]*"
+                 r"scheduled again \(\*\*Due date and schedule\*\*", text):
+    errors.append("skills/post-deploy-check: a verdict that keeps the label settles its date and sets no new one")
 if not re.search(r"\*\*Scheduled run\.\*\*[^\n]*`verdict posted` or `not yet due`, it stops with nothing posted", text):
     errors.append("skills/post-deploy-check: a scheduled run does not stop when a verdict already settled its date")
 after_merge = (DK / "skills/issue-flow/after-merge.md").read_text()
 if "**Due date and schedule**" not in after_merge:
     errors.append("skills/issue-flow/after-merge.md: the labelling step does not point at the due date's form and schedule")
 
-lib.finish("dk:post-deploy-check")
+finish("dk:post-deploy-check")

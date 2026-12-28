@@ -12,35 +12,18 @@ The shapes stay recorded so a new issue that names one finds its earlier search.
 
 Each entry: the shape with an example command, the issue, and the search that found no hit (its command, date and the number of calls it covered).
 
-The three searches below ran on 2026-12-01 over one extract: every Bash and Agent `tool_use` in the transcripts under `~/.claude/projects` modified in the 31 days before, as the two files `tests/hooks/replay_history.py` reads. It held 121,964 Bash calls (118,982 distinct by directory, command and background flag) and 3,965 Agent calls made from 2026-10-12 on. Verdicts are `decide()`'s on `origin/main` 8f714c8, in a checkout on a feature branch.
-
-### Wrapper spellings the raw path does not read (#192)
-
-A command the splitter cannot read gets the raw-string checks, whose `PREFIX` reads fewer wrappers than `command_words()` does on the parsed path. Each command below ends in `; echo 'x`, which makes it unreadable:
-
-| Command | Parsed | Raw |
-|---|---|---|
-| `env GIT_TRACE=1 git push origin main` | deny | allow |
-| `/usr/bin/sudo docker system prune -af` | deny | allow |
-| `sudo -u root docker system prune -af` | deny | allow |
-| `timeout -s KILL 9 docker system prune -af` | deny | allow |
-| `perl -e 'alarm shift; shift; exec @ARGV' 9 x git push origin main` | deny | allow |
-| `perl -e 'alarm 9; exec @ARGV' ls -la ~/.netrc` | allow | deny |
-
-The last row is the over-deny: the raw credentials rule takes the `;` inside the quoted perl script as a command start, so its `ls` and pattern-argument exemptions miss.
-
-Search: the Bash calls where `split(cmd)` is `None`, 16 of the 118,982, each matched against five patterns: an assignment after `env`, a wrapper named by a path (`…/sudo`, `…/timeout`), a wrapper option that takes a value (`sudo -u x`, `env -u x`, `nice -n x`, `timeout -s x`), a perl `-e` script with two `shift`s before its `exec`, and a credential name after `perl … exec`. No call matched any of them. 14 of the 16 are `python3 - <<EOF` file edits.
+The searches of the first two entries ran on 2026-12-01 over one extract: every Bash and Agent `tool_use` in the transcripts under `~/.claude/projects` modified in the 31 days before, as the two files `tests/hooks/replay_history.py` reads. It held 121,964 Bash calls (118,982 distinct by directory, command and background flag) and 3,965 Agent calls made from 2026-10-12 on. Verdicts are `decide()`'s on `origin/main` 8f714c8, in a checkout on a feature branch.
 
 ### perl's alarm wrapper with a switch before `-e`, or a `shift` inside a sub (#195)
 
-| Command | Parsed | Raw |
-|---|---|---|
-| `perl -w -e 'alarm 9; exec @ARGV' git push origin main` | allow | allow |
-| `perl -e '$SIG{ALRM}=sub{kill 9, shift}; alarm 9; exec @ARGV' git push origin main` | allow | deny |
+| Command | Verdict |
+|---|---|
+| `perl -w -e 'alarm 9; exec @ARGV' git push origin main` | allow |
+| `perl -e '$SIG{ALRM}=sub{kill 9, shift}; alarm 9; exec @ARGV' git push origin main` | allow |
 
 Only the first word after `perl` is read as the `-e` option, and a `shift` that runs later, inside a `sub { … }` before the exec, is counted as a word taken off the command.
 
-Search: every segment of the 118,982 calls whose program is `perl` and whose script holds `exec @ARGV`, 2,490 segments, and the same text search over the 16 raw-path calls. None has a word between `perl` and its `-e`, and none has a `shift` inside a `sub` before the exec. `command_words()` reads all 2,490 as the wrapper; the one raw-path match is a brief quoting the wrapper inside a here-doc.
+Search: every segment of the 118,982 calls whose program is `perl` and whose script holds `exec @ARGV`, 2,490 segments. None has a word between `perl` and its `-e`, and none has a `shift` inside a `sub` before the exec. `command_words()` reads all 2,490 as the wrapper.
 
 ### fork-guard: `Run:` before a quoted `git push`, `git commit` or `gh pr create` (#201)
 
@@ -67,7 +50,7 @@ The 2026-11 retro (#229, class 2) proposed a wrapper matrix in the guard's test:
 | `eval 'docker container prune -f'` | allow |
 | `c='git push origin main'; eval "$c"` | allow |
 
-The matrix is not built: it would turn each `allow` row above into a failing case that no past command asks for. The other seven wrappers (`bash -c`, `( … )`, `$( … )`, a pipe into the command, `{ …; }`, `for`, `foreach`) gave 157 more replays that were not denied. They were not classified one by one. The ones read are rules whose answer rightly changes inside the wrapper (a `cat` that a pipe now feeds, a zsh-only name inside `bash -c`, a push after a `cd` the wrapper scopes) and commands the splitter cannot read (#192).
+The matrix is not built: it would turn each `allow` row above into a failing case that no past command asks for. The other seven wrappers (`bash -c`, `( … )`, `$( … )`, a pipe into the command, `{ …; }`, `for`, `foreach`) gave 157 more replays that were not denied. They were not classified one by one. The ones read are rules whose answer rightly changes inside the wrapper (a `cat` that a pipe now feeds, a zsh-only name inside `bash -c`, a push after a `cd` the wrapper scopes) and commands the splitter cannot read, which the guard denies since #327.
 
 Search: on 2026-12-03, the 118,982 calls of the 2026-12-01 extract plus 12,903 distinct Bash calls made since, 131,885 in all, with here-doc bodies left out. A `repeat <count>` at a command start, with or without `do`, is in 9 calls, each of them text inside a quoted `grep` pattern or commit message, and none gets another verdict with the `repeat` taken out. An `eval` at a command start is in 1,511 calls (1,523 matches), most of them `eval "$(scripts/verify/stack.sh …)"`; in none is the whole call allowed while its argument, read as a command, is denied or asked.
 
@@ -113,10 +96,8 @@ Search: on 2026-12-22, every Bash call in the transcripts of 2026-11-21 to 2026-
 | `git commit --trailer` | 0 | 0 | 0 |
 | `git rebase -x` or `--exec` | 2 | 2 | 0 |
 
-- **`git merge`**: 73 runs give a trailer in `-m` or `-F`, all on the maintainer's own repos. The 12 on another owner's repo give no message, and 42 more ran in scratch repos, with no message either.
-- **`git cherry-pick`** takes no message, so it can only carry over the trailer of the commit it picks. One of the 8 runs is an `--abort`. Four picked a commit of the same work into a checkout of an upstream project; those commits are in no clone on this machine, so their messages were not read. In one of the four calls, on 2026-12-10, the next commit strips an `Assisted-by:` line. The other three picked into scratch worktrees that were removed after a test run. The range they picked holds five commits of the maintainer's with an `Assisted-by:` line each, so those three carried trailers over, and none of them was pushed from there. The rule reads the `git commit` that first gives such a line.
-
-- **A rebase's own commands**: both `--exec` runs amend each commit to take the `Assisted-by:` line out. One `sed` sequence editor of the window adds an `exec git commit`, on the maintainer's own repo. No call edits the todo file of a rebase that has started.
+- The 12 merges give no message, a cherry-pick only carries over the trailer of the commit it picks, and both `--exec` runs take the line out.
+- **A rebase's own commands**: one `sed` sequence editor of the window adds an `exec git commit`, on the maintainer's own repo. No call edits the todo file of a rebase that has started.
 
 A hit is one of the six that puts a new trailer into a commit on such a repo.
 
@@ -152,3 +133,28 @@ Search: on 2026-12-22, `tests/hooks/extract_texts.py 2026-11-22 2026-12-21 <call
 Search: on 2026-12-23, the 10,078 distinct Bash calls in the 538 transcripts under `~/.claude/projects`, which on this machine start on 2026-12-22. 189 name `pr-wait`, 29 of them with a loop keyword at a command start. A script split each of the 189 with `split()` of `guard-bash.py` and listed the calls where a segment between a loop keyword and its `done` or `end` runs `pr-wait`: 3 calls. Two are #300's own trials, which read three PRs once each. The third restarts a watcher without `--once` and ran in the background. None repeats `--once` on one PR. The flag is new with #300, so a search from January 2027 on says more.
 
 A hit is a foreground loop that reads the same PR with `--once` more than once.
+
+### Five shapes of a push that the guard reads wrong (#328)
+
+The slop audit of 2026-12-25 found five shapes the guard judges wrongly. Verdicts with #328's fixes in, in a checkout on `feat/x` and in one on `main`:
+
+| Command | On `feat/x` | On `main` | Right answer |
+|---|---|---|---|
+| `bash -euo pipefail -c 'git push origin main'` | allow | allow | deny |
+| `git push --all`, `git push --branches` | allow | deny | deny |
+| `git push --tags` | allow | deny | allow |
+| `time (git push origin main)` | allow | allow | deny |
+| `case $x in (a) git push origin main;; esac` | allow | allow | deny |
+| `(cd <feature checkout>); git push`, the same `cd` in `$(…)` or `bash -c` | allow | allow | deny on `main` |
+| `(cd <main checkout>); git push`, the same `cd` in `$(…)` or `bash -c` | deny | deny | allow on `feat/x` |
+| `echo "${a:-don't}"; git push origin main; echo "${b:-don't}"` | allow | allow | deny |
+
+- **`bash -euo pipefail -c`**: only `-o` alone is read as the option that takes the next word, so `pipefail` ends the options and the script is not split.
+- **`--all`, `--branches`, `--tags`**: the push is judged by the current branch, whatever the option adds or leaves out.
+- **`time (…)` and `case … in (a)`**: the `(` is read as the start of a word, so the commands inside are not split.
+- **A `cd` inside `(…)`, `$(…)` or `bash -c`**: the guard moves the directory for the commands after it too.
+- **A quote or brace inside a double-quoted `${…}`**: the splitter reads on to the next one, so the commands between the two are taken for text.
+
+Search: on 2026-12-25 the audit looked for each shape in the 37,828 distinct Bash commands of every transcript on the maintainer's machine, its own left out, and found no hit. On 2026-12-27 a script searched the 52,704 distinct commands left in an extract of 3,046 transcripts (2026-12-22 to 2026-12-27) without the audit's calls and those about the guard itself. No command has `bash -euo pipefail -c`, a push with one of the three options, or a `case` pattern that opens with `(`. 78 have `time (`, none with a `git push`. 183 have a quote or brace inside a double-quoted `${…}`; the one that also pushes is denied for another reason. 6 have both a `cd` in `(…)` or `bash -c` and the text `git push`, and none of them pushes from a directory that `cd` gives.
+
+A hit is a push or another command the guard denies that runs through one of the first, third or fifth shapes, or a push whose verdict one of the other two gets wrong.

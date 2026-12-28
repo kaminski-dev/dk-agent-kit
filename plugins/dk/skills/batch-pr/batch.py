@@ -22,13 +22,18 @@ check outranks closing on merge.
 """
 import json
 import os
+import pathlib
 import re
+import runpy
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
+origin_repo = runpy.run_path(str(pathlib.Path(__file__).resolve().parent.parent / "issue-flow" / "repo-owner"))["origin_repo"]
 BRANCHES = ("main", "pre-main")
-ISSUE_LINE = re.compile(r"^\s*(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs)(?::\s*|\s+)#(\d+)\s*$", re.I | re.M)
+# Text may follow the number, but a list (`#1, closes #2`) is no match, so its PR is named instead of half read.
+ISSUE_LINE = re.compile(r"^\s*(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs)(?::\s*|\s+)#(\d+)\b"
+                        r"(?!(?:[ \t]*[,;&]|[ \t]+and\b)[^(\n]*#\d)", re.I | re.M)
 
 
 def sh(*cmd, ok=(0,)):
@@ -36,13 +41,6 @@ def sh(*cmd, ok=(0,)):
     if r.returncode not in ok:
         sys.exit(f"{' '.join(cmd)}: {r.stderr.strip() or r.returncode}")
     return r
-
-
-def origin_repo():
-    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it."""
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
-    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
-    return m.group(1) if m else None
 
 
 def gh_json(*args):
@@ -97,9 +95,6 @@ def main():
     shallow = sh("git", "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
     sh("git", "fetch", "-q", *(["--unshallow"] if shallow else []), "origin",
        *(f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in BRANCHES))
-    for b in BRANCHES:
-        if sh("git", "rev-parse", "-q", "--verify", f"refs/remotes/origin/{b}^{{commit}}", ok=(0, 1)).returncode:
-            sys.exit(f"origin/{b} is missing after fetching it; the range origin/main..origin/pre-main cannot be read.")
     in_batch = set(sh("git", "rev-list", "origin/main..origin/pre-main").stdout.split())
     if not in_batch:
         print("Nothing to batch: pre-main is not ahead of main.")

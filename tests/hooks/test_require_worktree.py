@@ -9,47 +9,40 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import commit, git, run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "require-worktree.py")
 
 OPT_IN = {"env": {"DK_REQUIRE_WORKTREE": "1"}}
 WORKFLOW = ("# Workflow\n\n## Worktree\n\n"
-            "- Path and branch: `git worktree add ~/workspace/acme-<issue> -b <type>/<issue>-<slug> origin/pre-main`,"
+            "- Path and `branch`: `git worktree add ~/workspace/acme-<issue> -b <type>/<issue>-<slug> origin/pre-main`,"
             " then `pnpm install`.\n")
 
 
 def make_repo(root, name, settings=None, workflow=None):
     path = os.path.join(root, name)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", path]
-    subprocess.run(["git", "init", "-q", path], check=True)
-    os.makedirs(os.path.join(path, "src"))
-    with open(os.path.join(path, "src", "a.ts"), "w") as f:
-        f.write("foo\n")
+    files = {"src/a.ts": "foo\n"}
     if settings is not None:
-        os.makedirs(os.path.join(path, ".claude"))
-        with open(os.path.join(path, ".claude", "settings.json"), "w") as f:
-            json.dump(settings, f)
+        files[".claude/settings.json"] = json.dumps(settings)
     if workflow is not None:
-        os.makedirs(os.path.join(path, "docs", "agents"))
-        with open(os.path.join(path, "docs", "agents", "workflow.md"), "w") as f:
-            f.write(workflow)
-    subprocess.run(git + ["add", "-A"], check=True)
-    subprocess.run(git + ["commit", "-q", "-m", "init"], check=True)
+        files["docs/agents/workflow.md"] = workflow
+    git(".", "init", "-q", path)
+    commit(path, "init", files)
     return path
 
 
 def add_worktree(repo, path):
-    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", "feat/1-x", path], check=True)
+    git(repo, "worktree", "add", "-q", "-b", "feat/1-x", path)
     return path
 
 
 def add_remote_ref(repo, branch, default=False):
-    subprocess.run(["git", "-C", repo, "update-ref", f"refs/remotes/origin/{branch}", "HEAD"], check=True)
+    git(repo, "update-ref", f"refs/remotes/origin/{branch}", "HEAD")
     if default:
-        subprocess.run(["git", "-C", repo, "symbolic-ref", "refs/remotes/origin/HEAD",
-                        f"refs/remotes/origin/{branch}"], check=True)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{branch}")
 
 
 def run(file_path, tool="Edit", cwd=None, raw=None, env=None):
@@ -64,7 +57,8 @@ def run(file_path, tool="Edit", cwd=None, raw=None, env=None):
 
 def denied(out):
     spec = (out or {}).get("hookSpecificOutput", {})
-    return spec.get("permissionDecision") == "deny", spec.get("permissionDecisionReason", "")
+    deny = spec.get("hookEventName") == "PreToolUse" and spec.get("permissionDecision") == "deny"
+    return deny, spec.get("permissionDecisionReason", "")
 
 
 def case_edit_in_opted_in_primary_is_denied_with_the_workflow_command(root):
@@ -172,23 +166,4 @@ def case_unexpected_payload_fails_open(root):
     assert run(os.path.join(repo, "src", "a.ts"), raw='{"tool_input": {"file_path": 3}}') == (0, None, "")
 
 
-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    with tempfile.TemporaryDirectory() as root:
-        root = os.path.realpath(root)
-        for case in CASES:
-            try:
-                case(root)
-                print(f"ok   {case.__name__[5:]}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())

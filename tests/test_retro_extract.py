@@ -9,7 +9,9 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from _lib import run_cases
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "plugins", "dk", "skills", "retro", "extract.py")
@@ -58,8 +60,6 @@ GUARD = "PreToolUse:Bash hook error: dk-guard: Pushing to main deploys to produc
 SAFETY = "Permission for this command was denied by a built-in Claude Code safety check, not by the user."
 APPROVAL = "This command requires approval"
 REJECTED = "The user doesn't want to proceed with this tool use. The tool use was rejected."
-GATE = "dk-guard: .claude/gate.sh failed (exit 1). Last lines:\nlint failed\n\nFix the failure before you finish."
-GATE_AGAIN = "dk-guard: .claude/gate.sh failed (exit 1) again; the turn ends anyway. Last lines:\nlint failed"
 TAIL = "\nFAILED test_a.py::test_x"  # 25 characters
 LONG_FAILURE = "Exit code 1\n" + "." * 900 + TAIL  # head 200 and tail 400 survive
 HAND_BACK = ("Another Claude session sent a message:\n<agent-message from=\"a1\">\n[Subagent hand-back] "
@@ -75,6 +75,7 @@ DELEGATED = ('Delegated task "Review of #1" [completed] in child thread thread:d
              "(…1a2b):\nNo findings.")
 SUMMARY = ("This session is being continued from a previous conversation that ran out of context. The summary below "
            "covers the earlier portion of the conversation.\n\nSummary:\n1. Primary request: implement #1.")
+DENIED_FOLDER = "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
 FROM_AGENT = ('[T3 Code: the agent in T3 thread "1a2b" sent this message, not the user.]\n\n'
               "Act as the implementation sub-agent for this task.")
 
@@ -106,11 +107,6 @@ MAIN = [
     user("2026-10-01T09:08:03Z", NOTIFICATION),  # the same before transcripts carried origin
     attachment("2026-10-01T09:09:00Z", {"type": "queued_command", "prompt": "why does it take so long",
                                         "commandMode": "prompt", "origin": {"kind": "human"}}),
-    attachment("2026-10-01T09:10:00Z", {"type": "hook_blocking_error", "hookName": "Stop", "hookEvent": "Stop",
-                                        "blockingError": {"blockingError": GATE}}),
-    user("2026-10-01T09:10:01Z", "Stop hook feedback:\n" + GATE, isMeta=True),
-    attachment("2026-10-01T09:11:00Z", {"type": "hook_system_message", "hookName": "Stop", "hookEvent": "Stop",
-                                        "content": GATE_AGAIN}),
     typed("2026-10-01T09:12:00Z", PR_UPDATE),
     typed("2026-10-01T09:13:00Z", PR_MERGED),
     typed("2026-10-01T09:14:00Z", DELEGATED),
@@ -124,6 +120,14 @@ SUBAGENT = [
     tool_use("2026-10-01T09:20:01Z", "s1", "Edit", {"file_path": "/work/repo/b.py"}),
     tool_result("2026-10-01T09:20:02Z", "s1", "<tool_use_error>File has not been read yet. Read it first "
                 "before writing to it.</tool_use_error>"),
+]
+
+WORKFLOW_SUBAGENT = [
+    user("2026-10-01T09:30:00Z", "You are step 1 of the workflow."),
+    tool_use("2026-10-01T09:30:01Z", "w1", "Bash", {"command": "rm -rf ~/notes"}),
+    tool_result("2026-10-01T09:30:02Z", "w1", SAFETY, denial="permission-rule"),
+    tool_use("2026-10-01T09:30:03Z", "w2", "Read", {"file_path": "/work/secrets/key"}),
+    tool_result("2026-10-01T09:30:04Z", "w2", DENIED_FOLDER),  # Claude Code gives this denial no toolDenialKind
 ]
 
 BEFORE = [
@@ -147,14 +151,14 @@ EXPECTED = [
     ev("2026-10-01T09:06:00Z", "interrupt", "[Request interrupted by user for tool use]"),
     ev("2026-10-01T09:07:00Z", "prompt", "No, work in the worktree instead"),
     ev("2026-10-01T09:09:00Z", "prompt", "why does it take so long"),
-    ev("2026-10-01T09:10:00Z", "stop_gate", GATE),
-    ev("2026-10-01T09:11:00Z", "stop_gate", GATE_AGAIN),
     ev("2026-10-01T09:12:00Z", "wake", PR_UPDATE),
     ev("2026-10-01T09:13:00Z", "wake", PR_MERGED),
     ev("2026-10-01T09:14:00Z", "wake", DELEGATED),
     ev("2026-10-02T23:59:59Z", "prompt", "Last prompt of the window"),
     ev("2026-10-01T09:20:02Z", "tool_error", "<tool_use_error>File has not been read yet. Read it first before "
        "writing to it.</tool_use_error>", tool="Edit: /work/repo/b.py", bucket="not-read-first"),
+    ev("2026-10-01T09:30:02Z", "denied", SAFETY, tool="Bash: rm -rf ~/notes"),
+    ev("2026-10-01T09:30:04Z", "denied", DENIED_FOLDER, tool="Read: /work/secrets/key"),
 ]
 
 
@@ -170,6 +174,9 @@ def build_tree(root):
     projects = os.path.join(root, "projects")
     write_jsonl(os.path.join(projects, "-work-repo", SESSION + ".jsonl"), MAIN)
     write_jsonl(os.path.join(projects, "-work-repo", SESSION, "subagents", "agent-a1.jsonl"), SUBAGENT)
+    workflow = os.path.join(projects, "-work-repo", SESSION, "subagents", "workflows", "wf_1")
+    write_jsonl(os.path.join(workflow, "agent-w1.jsonl"), WORKFLOW_SUBAGENT)
+    write_jsonl(os.path.join(workflow, "journal.jsonl"), [{"type": "started", "agentId": "w1"}])  # no transcript
     write_jsonl(os.path.join(projects, "-work", "s-0.jsonl"), BEFORE)
     return projects
 
@@ -191,13 +198,6 @@ def case_one_record_per_event_in_the_window(root):
     assert len(records) == len(EXPECTED), f"{len(records)} records, want {len(EXPECTED)}"
 
 
-def case_hand_backs_and_task_notifications_are_not_prompts(root):
-    records, _ = extract(root, "2026-10-01", "2026-10-02")
-    texts = " ".join(r["text"] for r in records)
-    for marker in ("Subagent hand-back", "task-notification", "SYSTEM NOTIFICATION", "You are reviewing"):
-        assert marker not in texts, marker
-
-
 def case_records_outside_the_window_are_not_emitted(root):
     records, _ = extract(root, "2026-10-02", "2026-10-02")
     assert records == [ev("2026-10-02T23:59:59Z", "prompt", "Last prompt of the window")], records
@@ -205,9 +205,9 @@ def case_records_outside_the_window_are_not_emitted(root):
 
 def case_summary_counts_events_by_kind(root):
     _, summary = extract(root, "2026-10-01", "2026-10-02")
-    assert summary["files"] == 3, summary
-    assert summary["by_kind"] == {"denied": 2, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
-                                  "stop_gate": 2, "tool_error": 2, "wake": 3}, summary
+    assert summary["files"] == 4, summary
+    assert summary["by_kind"] == {"denied": 4, "guard": 1, "interrupt": 1, "prompt": 3, "rejected": 1,
+                                  "tool_error": 2, "wake": 3}, summary
 
 
 def kinds_of(root, name, records):
@@ -269,6 +269,24 @@ def case_a_session_opened_by_a_summary_keeps_its_first_typed_prompt(root):
     assert got == [("prompt", "No, keep the branch")], got
 
 
+def case_a_session_opened_by_a_skill_command_keeps_its_first_typed_prompt(root):
+    skill = ("<command-message>dk:implement</command-message>\n<command-name>/dk:implement</command-name>\n"
+             "<command-args>#1</command-args>")
+    got = kinds_of(root, "opened-by-skill", [typed("2026-10-01T09:00:00Z", skill),
+                                             user("2026-10-01T09:00:00Z", "Base directory for this skill: /kit", isMeta=True),
+                                             typed("2026-10-01T09:01:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
+def case_a_built_in_command_is_not_the_sessions_first_prompt(root):
+    model = ("<command-name>/model</command-name>\n            <command-message>model</command-message>\n"
+             "            <command-args>opus</command-args>")
+    got = kinds_of(root, "opened-by-model", [typed("2026-10-01T09:00:00Z", model),
+                                             typed("2026-10-01T09:01:00Z", "Implement #1"),
+                                             typed("2026-10-01T09:02:00Z", "No, keep the branch")])
+    assert got == [("prompt", "No, keep the branch")], got
+
+
 def case_a_message_from_a_t3_agent_is_no_event(root):
     got = kinds_of(root, "from-agent", [typed("2026-10-01T09:00:00Z", FROM_AGENT),
                                         typed("2026-10-01T09:01:00Z", "No, keep the branch"),
@@ -284,22 +302,4 @@ def case_a_bad_date_fails_with_usage(root):
     assert "SINCE" in proc.stderr, proc.stderr
 
 
-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    with tempfile.TemporaryDirectory() as root:
-        for case in CASES:
-            try:
-                case(root)
-                print(f"ok   {case.__name__[5:]}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())

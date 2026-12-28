@@ -6,18 +6,14 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 CMD = ROOT / "plugins" / "dk-guard" / "bin" / "dk-unslop"
 TMP = tempfile.TemporaryDirectory(prefix="dk-unslop-")
 DIR = pathlib.Path(TMP.name)
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def run(*args, stdin=None):
@@ -188,6 +184,14 @@ expect("an English text that names a German word", "The label \"und\" is crucial
 for name, unit in {"words": "the reader stops here and ", "lines": "the reader stops here\n", "trailers": "Key-Id: value\n",
                    "backticks": "a ` b `` c ", "list items": "- a ** b\n"}.items():
     expect(f"64 KiB of {name} end in time", unit * (65536 // len(unit)), [])
+for name, emoji in {"a party emoji": "\U0001f389", "a sign told to be an emoji": "\u26a0\ufe0f",
+                    "a hand with a skin tone": "\U0001f44b\U0001f3fd", "a family joined to one emoji": "\U0001f468\u200d\U0001f469",
+                    "a keycap": "1\ufe0f\u20e3", "a party emoji and a space": "\U0001f389 "}.items():
+    started = time.monotonic()
+    expect(f"4,000 of {name} inside a line, beside a denied phrase",
+           f"Rating: {emoji * 4000} is crucial.\n", ["t.md:1: rule 7: crucial"])
+    took = time.monotonic() - started
+    check(f"4,000 of {name} are checked in under a second", took < 1, f"{took:.2f} s")
 
 # What is skipped, each beside a line that is not.
 D = "one \u2014 two"
@@ -257,5 +261,4 @@ listed = [(int(m[1]), m[2]) for m in (re.match(r" +(\d+)  (deny|hint) ", line) f
 check("--help lists each rule that has a case here, at its level, and rule 13's spaced hyphen as a hint", code == 0
       and sorted(listed) == sorted([(13, "hint"), *((rule, case[0]) for rule, case in CASES.items())]), (code, listed, err))
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

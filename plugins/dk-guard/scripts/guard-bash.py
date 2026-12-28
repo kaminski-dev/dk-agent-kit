@@ -1,46 +1,18 @@
 #!/usr/bin/env python3
-"""dk-guard PreToolUse hook for the Bash tool.
+"""dk-guard PreToolUse hook for the Bash and Monitor tools.
 
 Reads the hook JSON on stdin and answers with a permission decision:
-deny for commands that destroyed shared state before (docker prune, unfiltered
-mass removal, pushes to main, force pushes, git clean of ignored files),
-leaked a credential (reading a credential file) or broke the shell (a zsh
-special parameter such as `path` as a loop, read or assigned variable, `$name:`
-before a zsh modifier, a variable holding a spaced command as the command, a
-function named like one of the user's zsh aliases) or blocked the session (a CI
-or merge wait outside run_in_background, though not three quick reads of the
-merge state) or dropped the issue body (`gh issue view --comments`) or put
-the attribution line dk:pr rules out in a PR body (`gh pr create` or `edit`) or
-opened a PR whose change touches a stored-row path of the repo's workflow.md with
-no `Old rows:` line in the body (`gh pr create`) or opened a PR whose commits add
-a comment line no comment reviewer read, in a repo of the gh user (`gh pr create`
-or `new`, a `gh api` write to a repo's `pulls`; this rule passes whatever it
-cannot read, and on any error of its own) or put an AI trailer into another
-owner's history (`git commit` with a Claude or Anthropic co-author line or an
-Assisted-by line in its message, where a remote names an owner other than the gh
-user; a message or a repo it cannot read passes) or sent other people a text that
-breaks a deny rule of dk-unslop (the body of a PR, an issue or a comment, a commit
-message; its hints are handed on, and a text it cannot read, a line of another
-owner's template and any error of this rule pass) or removed a
-dk:verify run's evidence (`rm` inside a verify.XXXXXX run directory, outside its
-control checkout and its cookie jars) or ran a Markdown code span (a backtick
-span in an unquoted here-doc body) or hung on stdin (a `cat` with no file and no
-input) or wrote a comment review record from a caller that is not the comment
-reviewer (`dk-comment-review record` outside a dk:comment-reviewer subagent, as the
-hook input's agent_type names it), ask for rewriting the shared pre-main branch, a push to the current branch when the
-guard cannot tell which branch that is, or answering dk-gc's question for the
-human across the workspace (--workspace with --yes or piped input), and
-hints for `gh pr view --comments`, which drops the body, for an unlabelled
-Postgres server that dk-pg should start instead, and for `git worktree remove`
-in a loop, which dk-gc does. Everything else passes.
+deny, ask or hint. Everything else passes. Each rule's reason is the text of its
+finding below. Two rules pass on any error of their own: the comment-review
+check of a call that opens a PR and the lint of outgoing text.
 
 The rules match on words: the command is split once, as the shell reads it,
 into segments of words (quotes, here-docs, redirections, substitutions and
 `<shell> -c` scripts included). Quoted text and quoted here-doc bodies are data
 to the command rules, so a commit message may mention a command; a credential
 path is caught even when quoted. The substitutions of an unquoted here-doc run,
-so they are checked. A command the splitter cannot read gets the raw-string
-checks, so a parse failure never lets a command through.
+so they are checked. A command the splitter cannot read is denied, so a parse
+failure never lets a command through.
 
 This raises the floor against agent mistakes; it is not a security boundary.
 """
@@ -73,167 +45,6 @@ SHARED = {"pre-main"}
 FORCE_OK = LazyPattern(r"^verify-assets/")
 CREDENTIALS = LazyPattern(r"\.sentryclirc|\.aws/credentials|(?<![\w.])\.netrc\b|\.ssh/id_[a-z0-9]+\b(?!\.pub)")
 
-# The raw-string checks, for a command the splitter cannot read.
-# Where a command can start: line start, after a control operator, inside $( or
-# backticks, after a shell keyword, or at the opening quote of `bash -c '...'`.
-OPENERS = r"[;&|\n({`]|\$\(|\b(?:then|do|else|while|until|if)\s|-c\s+['\"]"
-START = r"(?:^|" + OPENERS + r")\s*"
-# `perl -e 'alarm N; exec @ARGV' <command>`: how dk:issue-flow bounds a command where `timeout` is missing. A script
-# that shifts (`alarm shift; exec @ARGV`) takes its first argument, the seconds, off the command.
-EXEC_ARGV = r"\bexec\s*(?:\(\s*)?(?:\{\s*\$ARGV\[0\]\s*\}\s*)?@ARGV\b"
-EXEC_SCRIPT = r"(?:'(?=[^']*" + EXEC_ARGV + r")[^']*'|\"(?=[^\"]*" + EXEC_ARGV + r")[^\"]*\")"
-SHIFTS = r"(?=(?:'(?:(?!" + EXEC_ARGV + r")[^'])*?|\"(?:(?!" + EXEC_ARGV + r")[^\"])*?)\bshift\b)"
-PERL_EXEC = r"(?:[^\s;&|()<>'\"]*/)?perl\s+-[A-Za-z]*[eE]\s*(?:" + SHIFTS + EXEC_SCRIPT + r"(?:\s+--)?\s+\S+|" \
-    + EXEC_SCRIPT + r"(?:\s+--)?)"
-PREFIX = r"(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:sudo|command|exec|nohup|time|env|nice|xargs(?:\s+-\S+)*|g?timeout\s+\S+|" \
-    + PERL_EXEC + r")\s+)*"
-END = r"[^;&|\n)`]*"
-
-
-# A here-doc operator and its delimiter word: plain characters, backslash escapes and closed quotes, up to a blank,
-# an operator or a backtick. A word starting with a digit is taken as a shift (`1<<2`), though the shell would
-# read `<<2` as a here-doc.
-HEREDOC = LazyPattern(r"(?<!<)<<(?!<)(-?)[ \t]*"
-                     r"""((?=[A-Za-z_'"\\])(?:[^\s;&|<>()`'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)(?![^\s;&|<>()`])""")
-QUOTED_PART = LazyPattern(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")
-
-
-def unquote(part):
-    """A quoted part of a delimiter word as the shell reads it: inside double quotes a backslash escapes only
-    $, `, " and itself."""
-    single, double, escaped = part.groups()
-    if double is not None:
-        return re.sub(r'\\([$`"\\])', r"\1", double)
-    return escaped if single is None else single
-
-
-def without_arithmetic(line):
-    """The line with the < in each $((...)) and ((...)) that closes on it blanked, since a << in one is a shift."""
-    opens, spans = [], []
-    for i, c in enumerate(line):
-        if c == "(":
-            opens.append(i)
-        elif c == ")" and opens:
-            start = opens.pop()
-            if line.startswith("((", start):
-                spans.append((start, i + 1))
-    kept, end = [], 0
-    for start, stop in sorted(spans):
-        if start >= end:  # an outermost span; a nested one lies inside the blanked one already
-            kept += line[end:start], line[start:stop].replace("<", " ")
-            end = stop
-    return "".join(kept) + line[end:]
-
-
-class QuoteState:
-    """What is still open after the command lines read so far, innermost last: quotes, substitutions, `${` and plain
-    parentheses. A `${` inside double quotes is not tracked, so a quote in it counts as the outer string's."""
-
-    def __init__(self):
-        self.open, self.in_word, self.continued = [], False, False
-
-    def depth(self):
-        """How many of them hold back a here-doc body; plain parentheses do not."""
-        return sum(o != "(" for o in self.open)
-
-    def read_line(self, line):
-        """Read one command line and return the (depth, dash, word) of each here-doc it opens outside quotes and
-        comments."""
-        line, found, i = without_arithmetic(line), [], 0
-        self.in_word, self.continued = self.in_word and self.continued, False
-        while i < len(line):
-            c, inner, was_in_word = line[i], self.open[-1] if self.open else "", self.in_word
-            self.in_word = c not in " \t;&|<>)"
-            i += 1
-            if c == "\\" and inner != "'":
-                self.continued = i == len(line)
-                if self.continued:
-                    self.in_word = was_in_word
-                i += 1
-            elif inner in ("'", "$'"):
-                if c == "'":
-                    self.open.pop()
-            elif (inner, c) in (('"', '"'), ("`", "`"), ("$(", ")"), ("(", ")"), ("${", "}")):
-                self.open.pop()
-                self.in_word = inner != "("
-            elif c == "`":
-                self.open.append(c)
-                self.in_word = False
-            elif c == "$" and line.startswith("(", i):
-                self.open.append("$(")
-                self.in_word = False
-                i += 1
-            elif inner == '"':
-                pass
-            elif c == "$" and line.startswith(("'", "{"), i):
-                self.open.append(c + line[i])
-                i += 1
-            elif c in "'\"" or c == "(" and inner != "${":
-                self.open.append(c)
-                self.in_word = was_in_word or c != "("
-            elif c == "#" and not was_in_word and inner != "${":
-                break
-            elif c == "<" and (m := HEREDOC.match(line, i - 1)):
-                found.append((self.depth(), *m.groups()))
-        return found
-
-
-def heredoc_lines(cmd):
-    """Yield (line, None) for each command line and (line, expands) for each line of a heredoc body, `expands`
-    True when no part of its delimiter word is quoted or escaped."""
-    lines, i, quotes, pending = cmd.split("\n"), 0, QuoteState(), []
-    while i < len(lines):
-        line = lines[i]
-        i += 1
-        yield line, None
-        pending += quotes.read_line(line)
-        if quotes.continued or not pending:
-            continue
-        # a body starts after the last line of its command, past a quote or substitution opened after the operator;
-        # with its own substitution closed, it has none (one reopened at the same depth is not told apart)
-        now = quotes.depth()
-        ready = [(dash, word) for depth, dash, word in pending if depth == now]
-        pending = [(depth, dash, word) for depth, dash, word in pending if depth < now]
-        for dash, word in ready:
-            delim = QUOTED_PART.sub(unquote, word)
-            expands = not QUOTED_PART.search(word)
-            while i < len(lines):
-                body = lines[i]
-                i += 1
-                if (body.lstrip("\t") if dash else body) == delim:
-                    break
-                yield body, expands
-
-
-def strip_heredocs(cmd):
-    """The command lines without heredoc bodies, for the raw-string command checks; check_heredoc_backticks reads
-    the bodies that expand."""
-    return "\n".join(line for line, expands in heredoc_lines(cmd) if expands is None)
-
-
-def segments(cmd, program):
-    """Yield (offset, tokens) for each invocation of `program` (a regex)."""
-    for m in re.finditer(START + PREFIX + r"(" + program + r")\b(" + END + ")", cmd):
-        text = m.group(1) + m.group(2)
-        try:
-            tokens = shlex.split(text)
-        except ValueError:
-            tokens = text.replace("'", " ").replace('"', " ").split()
-        yield m.start(1), drop_redirections(tokens)
-
-
-def drop_redirections(tokens):
-    """Remove `2>`, `>/dev/null`, `<file` and the target of a bare operator."""
-    out, skip = [], False
-    for t in tokens:
-        if skip:
-            skip = False
-        elif re.match(r"^(?:\d*|&)(?:>>?|<)&?", t):
-            skip = re.fullmatch(r"(?:\d*|&)(?:>>?|<)&?", t) is not None
-        else:
-            out.append(t)
-    return out
-
 
 # The splitter reads the command the way the shell does, into segments (simple commands) of words, so each rule
 # sees a command's own words wherever they are spelled: after `2>&1`, inside `$(...)`, in `bash -lc '...'`.
@@ -262,7 +73,7 @@ Heredoc = collections.namedtuple("Heredoc", "seg delim strip_tabs expands depth"
 
 
 class Unsplittable(Exception):
-    """The splitter cannot read the command; the raw-string checks decide instead."""
+    """The splitter cannot read the command, so decide() denies it."""
 
 
 Step = collections.namedtuple("Step", "list conditional")
@@ -450,7 +261,9 @@ class Splitter:
         seg.conditional = self.conditional
         seg.piped_in = seg.piped_in or bool(seg.inside & self.fed)
         for w in itertools.takewhile(lambda w: w in COMPOUND, seg.words):
-            if w in CLOSES and any(kind == w for _, kind in self.open):
+            # `( time for …; done )`: the splitter does not see that loop open, so its `done` may match none in here
+            here = itertools.takewhile(lambda kind: kind != ")", (kind for _, kind in reversed(self.open)))
+            if w in CLOSES and w in here:
                 while (top := self.open.pop())[1] != w:
                     pass  # a construct left open, such as zsh's `while true { … }`, ends with the one around it
                 seg.closes = top[0]
@@ -737,6 +550,10 @@ def command(seg):
     return command_words(seg.words)
 
 
+# The arguments of `command -v <name>` or `-V`, which prints what the name stands for and runs nothing.
+LOOKUP = LazyPattern(r"(?:-p+ )*-p*[vV]")
+
+
 def command_words(words):
     i, wrappers = 0, []
     while i < len(words):
@@ -744,6 +561,8 @@ def command_words(words):
         name = os.path.basename(w)
         if w in LEAD or ASSIGNMENT.match(w):
             i += 1
+        elif name == "command" and LOOKUP.match(" ".join(words[i + 1:])):
+            break
         elif name in WRAPPERS:
             wrappers.append(name)
             i += 1
@@ -764,6 +583,11 @@ def command_words(words):
     return wrappers, words[i:]
 
 
+# `perl -e 'alarm N; exec @ARGV' <command>`: how dk:issue-flow bounds a command where `timeout` is missing. A script
+# that shifts (`alarm shift; exec @ARGV`) takes its first argument, the seconds, off the command.
+EXEC_ARGV = LazyPattern(r"\bexec\s*(?:\(\s*)?(?:\{\s*\$ARGV\[0\]\s*\}\s*)?@ARGV\b")
+
+
 def perl_wrapper_word_count(args):
     """A shift after the exec never runs, so it takes no word."""
     option = re.match(r"-[A-Za-z]*?[eE]", args[0]) if args else None
@@ -771,7 +595,7 @@ def perl_wrapper_word_count(args):
         return 0
     attached = args[0][option.end():]
     script = attached or "".join(args[1:2])
-    execs = re.search(EXEC_ARGV, script)
+    execs = EXEC_ARGV.search(script)
     if not execs:
         return 0
     count = 1 if attached else 2
@@ -1041,7 +865,7 @@ def switch_of(seg, words, path):
     if target is None:
         return None
     branch, ambiguous, keeps = target
-    return Switch(path, branch, None if seg is None or seg.piped_out else seg.step, ambiguous, keeps)
+    return Switch(path, branch, None if seg.piped_out else seg.step, ambiguous, keeps)
 
 
 def same_checkout(a, b):
@@ -1096,46 +920,8 @@ class SwitchesBefore:
         return any(switch.branch is None or switch.branch != here for switch in moving)
 
 
-RAW_PUSH_CD = LazyPattern(r"(?:^|[;&|\n(]|\b(?:then|do|else)\s)\s*cd\s+(\S+)")
-
-
-def raw_walk(cwd, moves):
-    """The Walk at the end of the raw `moves`, (offset, words) each, and a segment there. No segment has a step, since
-    the raw text does not tell what runs: no variable is certain."""
-    walk = Walk(cwd)
-    for _, words in sorted(moves):
-        seg = Segment("zsh", False)
-        seg.words = words
-        walk.follow(seg)
-    return walk, Segment("zsh", False)
-
-
-def raw_invocations(cmd, cwd, program):
-    """(offset, words, the directory it runs in) for each invocation of `program` (a regex) in the raw text."""
-    for offset, words in segments(cmd, program):
-        walk, seg = raw_walk(cwd, [(m.start(), ["cd", m.group(1).strip("'\"")])
-                                   for m in RAW_PUSH_CD.finditer(cmd[:offset])])
-        yield offset, words, walk.path(seg)
-
-
-def raw_git(cmd, cwd):
-    """(words, the directory it runs in, branches_at) for each `git` invocation in the raw text, `branches_at` giving
-    the branches a directory's checkout may be on when it runs. The raw text does not tell what ran, so each switch
-    before the invocation adds its branch."""
-    switches = []
-    rows = sorted([*raw_invocations(cmd, cwd, "git"), *raw_invocations(cmd, cwd, "gh")], key=lambda row: row[0])
-    for _, words, path in rows:
-        if os.path.basename(words[0]) == "git":
-            yield words, path, SwitchesBefore(None, list(switches))
-        switches += filter(None, [switch_of(None, words, path)])
-
-
 def short_ref(ref):
     return ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
-
-
-def check_git(cmd, cwd):
-    return [f for words, path, branches_at in raw_git(cmd, cwd) for f in git_findings(words, path, branches_at)]
 
 
 def git_subcommand(tokens, path):
@@ -1151,9 +937,9 @@ def git_subcommand(tokens, path):
     return args, path
 
 
-def git_findings(tokens, path, branches_at=None):
+def git_findings(tokens, path, branches_at):
     """Findings for one `git` invocation (`tokens[0]` is git), run in `path` (None when unknown); `branches_at` gives
-    the branches a checkout may be on, its current one by default."""
+    the branches a checkout may be on."""
     args, path = git_subcommand(tokens, path)
     findings = []
     if not args:
@@ -1197,30 +983,35 @@ def destination(spec):
     return dst if colon else src
 
 
-def check_push(rest, path, branches_at=None):
-    force = delete = False
-    lease = False
-    positional = []
+def push_words(rest):
+    """(which of force, lease, delete and mirror the flags of `git push <rest>` name, its refspecs)."""
+    flags, positional = set(), []
     it = iter(rest)
     for a in it:
         if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
             next(it, None)
         elif a.startswith("--force-with-lease") or a == "--force-if-includes":
-            lease = True
+            flags.add("lease")
         elif a == "--force" or (re.match(r"^-[a-zA-Z]+$", a) and "f" in a):
-            force = True
+            flags.add("force")
         elif a in ("--delete", "-d"):
-            delete = True
+            flags.add("delete")
         elif a == "--mirror":
-            return [("deny", "git push --mirror rewrites every ref on the remote. Push one branch.")]
+            flags.add("mirror")
         elif not a.startswith("-"):
             positional.append(a)
+    return flags, positional[1:]
 
-    refspecs = positional[1:]
+
+def check_push(rest, path, branches_at):
+    flags, refspecs = push_words(rest)
+    if "mirror" in flags:
+        return [("deny", "git push --mirror rewrites every ref on the remote. Push one branch.")]
+    force, delete, lease = (name in flags for name in ("force", "delete", "lease"))
     # no refspec, or HEAD as the destination, pushes to the current branch
     if refspecs and "HEAD" not in map(destination, refspecs):
         return push_findings(refspecs, None, force, delete, lease)
-    found = branches_at(path) if branches_at else {current_branch(path)}
+    found = branches_at(path)
     if None in found:  # the refspecs that name their destination keep their findings
         named = [spec for spec in refspecs if destination(spec) != "HEAD"]
         return push_findings(named, None, force, delete, lease) + [UNKNOWN_BRANCH]
@@ -1254,21 +1045,6 @@ PRUNE = ("deny", "docker/podman prune is machine-wide: it deletes other projects
          "`docker rm -f $(docker ps -aq --filter label=dk.issue=<n>)`.")
 MASS_REMOVAL = ("deny", "Mass docker removal without a label or name filter hits other projects' resources. Filter "
                 "by a label your session set, e.g. --filter label=dk.issue=<n>.")
-
-
-def check_docker(cmd):
-    findings = []
-    for _, tokens in segments(cmd, "docker|podman"):
-        if "prune" in tokens:
-            findings.append(PRUNE)
-    mass = re.finditer(r"\b(?:docker|podman)\s+(?:rm|rmi|stop|kill|(?:container|volume|network|image)\s+rm)\b[^;&|\n]*?"
-                       r"\$\(\s*((?:docker|podman)\s+[^)]*)\)", cmd)
-    piped = re.finditer(r"\b((?:docker|podman)\s+(?:ps|volume\s+ls|images|image\s+ls|network\s+ls)\b[^|;&\n]*)\|\s*"
-                        r"xargs\s+(?:-\S+\s+)*(?:docker|podman)\s+(?:rm|rmi|stop|kill|volume\s+rm)", cmd)
-    for m in list(mass) + list(piped):
-        if not re.search(r"(?:--filter|-f)[=\s]+[\"']?(?:label|name|ancestor|id)=", m.group(1)):
-            findings.append(MASS_REMOVAL)
-    return findings
 
 
 def is_docker(words):
@@ -1339,10 +1115,6 @@ def run_image(args):
     return None
 
 
-BOOLEANS = {"1": True, "t": True, "T": True, "true": True, "True": True, "TRUE": True,
-            "0": False, "f": False, "F": False, "false": False, "False": False, "FALSE": False}
-
-
 def run_options(options):
     """Split `docker run` options into flags (`--rm=True` read as `--rm`, `--rm=false` dropped, as docker parses
     booleans) and label keys (`--label k=v`, `--label=k=v`, `-l k=v`, `-lk=v`)."""
@@ -1357,17 +1129,11 @@ def run_options(options):
             labels.add((short.group(2) or next(it, "")).partition("=")[0])
         elif a.startswith("--label="):
             labels.add(a[len("--label="):].partition("=")[0])
-        elif re.fullmatch(r"--[\w-]+=\w+", a) and a.partition("=")[2] in BOOLEANS:
-            name, _, value = a.partition("=")
-            flags += [name] if BOOLEANS[value] else []
+        elif boolean := re.fullmatch(r"(--[\w-]+)=(?:(1|t|true)|0|f|false)", a, re.I):
+            flags += [boolean.group(1)] if boolean.group(2) else []
         else:
             flags.append(a)
     return flags, labels
-
-
-def check_postgres(cmd):
-    cmd = cmd.replace("\\\n", " ")
-    return next(filter(None, (postgres_findings(tokens) for _, tokens in segments(cmd, "docker|podman"))), [])
 
 
 def postgres_findings(tokens):
@@ -1385,13 +1151,9 @@ def postgres_findings(tokens):
     if "dk.issue" not in labels and (detached or "--rm" not in flags):
         return [("hint", "This Postgres server carries no issue label, so nothing ties it to an issue or "
                  "cleans it up. `dk-pg up <issue>` starts a throwaway one on a free port (--rm, tmpfs, labels "
-                 "dk.repo and dk.issue) and prints its URL; `dk-pg url <issue>` reprints it, "
+                 "dk.root and dk.issue) and prints its URL; `dk-pg url <issue>` reprints it, "
                  "`dk-pg down <issue>` removes it.")]
     return []
-
-
-def check_gh(cmd):
-    return next(filter(None, (gh_findings(tokens) for _, tokens in segments(cmd, "gh"))), [])
 
 
 def gh_findings(tokens):
@@ -1421,15 +1183,7 @@ UNNAMED_TEST = ("deny", "This issue opens with `Found while working on #N` but d
 def issue_bodies(words):
     """The bodies a `gh issue create` carries in its --body or -b, or None for another command."""
     args = gh_args(words) or []
-    if args[:2] != ["issue", "create"]:
-        return None
-    bodies, it = [], iter(args[2:])
-    for w in it:
-        if w in ("--body", "-b"):
-            bodies.append(next(it, ""))
-        elif w.startswith(("--body=", "-b")) and not w.startswith("--body-"):
-            bodies.append(w.partition("=")[2] if w.startswith("--") else w[2:])
-    return bodies
+    return body_options(args[2:])[0] if args[:2] == ["issue", "create"] else None
 
 
 def side_finding_words(segs):
@@ -1879,8 +1633,8 @@ AI_TRAILER = LazyPattern(r"^[ \t]*(?:Assisted-by[ \t]*:|Co-Authored-By[ \t]*:(?:
 
 
 def ai_trailer_words(segs, cwd):
-    """A `git commit` whose message carries an AI trailer, in a repo of another owner. A command the splitter cannot
-    read passes: its raw text does not tell which here-doc feeds the commit."""
+    """A `git commit` whose message carries an AI trailer, in a repo of another owner. A message the guard
+    cannot read passes."""
     for path, message, on_disk, _ in commit_messages(segs, cwd):
         lines = [m.group().strip() for m in AI_TRAILER.finditer(message or "")]
         if lines and (owner := other_owner(path)):
@@ -1949,8 +1703,8 @@ def gh_login(host):
 
 
 def local_base(root):
-    """The base a PR is measured from when the call names none: tier's default_base from local refs alone, as
-    require-worktree reads it, since origin may not answer in the hook's time."""
+    """The base a PR is measured from when the call names none: tier's default_base from local refs alone,
+    since origin may not answer in the hook's time. require-worktree calls it too."""
     out = git_read(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin/pre-main",
                    "refs/remotes/origin/HEAD") or ""
     refs = dict(line.partition(" ")[::2] for line in out.splitlines())
@@ -2019,50 +1773,6 @@ def comment_review_words(segs, cwd, deadline=None):
     return []
 
 
-def check_comment_review(cmd, cwd, deadline=None):
-    """comment_review_words for a command the splitter cannot read, each switch and commit in the raw text before a
-    call counting as one that may run."""
-    switches, commits = [], []
-    for _, words, path in sorted([*raw_invocations(cmd, cwd, "git"), *raw_invocations(cmd, cwd, "gh")],
-                                 key=lambda row: row[0]):
-        switches += filter(None, [switch_of(None, words, path)])
-        if (commit := git_commit_dir(words, path)) is not False:
-            commits.append(commit)
-        refs = pr_open_refs(words, lambda value: value)
-        if refs is not None and (finding := comment_review_finding(
-                path, refs, SwitchesBefore(None, switches), commits, deadline)):
-            return [finding]
-    return []
-
-
-def check_pr_attribution(cmd, cwd):
-    """The attribution-line rule of pr_body_words for a command the splitter cannot read: the raw text from the call
-    on when it carries --body, since a quoted body may span lines the raw words stop at, and its body files. Which
-    here-doc feeds what is not known here, so every here-doc body of the call counts when the body may come from one:
-    stdin, a `$` in --body, or a body file the raw text redirects into, which is then not read from disk."""
-    raw = strip_heredocs(cmd)
-    heredocs = "\n".join(line for line, expands in heredoc_lines(cmd) if expands is not None)
-    for offset, words, path in raw_invocations(raw, cwd, "gh"):
-        found = pr_body_options(words)
-        if found is None:
-            continue
-        bodies, files = found
-        texts = [raw[offset:]] if bodies else []
-        fed = any("$" in b for b in bodies)
-        for name, attached in files:
-            if name == "-" or re.search(r">[|!]?\s*['\"]?" + re.escape(name) + r"(?![\w./-])", raw):
-                fed = True
-            elif not RUN_TIME.search(name):
-                target = name if attached else os.path.expanduser(name)
-                texts.append(read_body_file(target if os.path.isabs(target) else os.path.join(path, target)
-                                            if path else ""))
-        if fed:
-            texts.append(heredocs)
-        if any(map(carries_attribution, texts)):
-            return [ATTRIBUTION_FINDING]
-    return []
-
-
 def postgres_words(segs):
     return next(filter(None, (postgres_findings(w) for _, w in map(command, segs) if is_docker(w))), [])
 
@@ -2077,7 +1787,6 @@ WAITS_HERE = "This waits on CI or a merge in the foreground, and the session ans
 FOREGROUND_WAIT = ("deny", WAITS_HERE + "a single `gh pr checks <N>` without --watch reads the state once.")
 FOREGROUND_PR_WAIT = ("deny", WAITS_HERE + "`pr-wait <PR> --once` reads the state once and exits.")
 LOOP_KEYWORDS = ("for", "foreach", "select", "while", "until", "repeat")
-GH_REPO_FLAG = r"(?:\s+(?:-R\s*\S+|--repo[=\s]\S+))*"
 # the gh calls that read PR or run state, the ones a wait repeats; writes such as `gh pr comment` wait on nothing
 READS = {"pr": ("checks", "view", "status", "list"), "run": ("view", "list", "watch")}
 # `gh api` reads with no method and no fields or body (fields alone make it a POST), with GET named last (the fields
@@ -2088,24 +1797,7 @@ API_VALUE_OPTIONS = ("-H", "--header", "-q", "--jq", "-t", "--template", "--cach
 # a GraphQL document that opens with a query (`{ … }` or `query …`) reads; a mutation, a subscription, or a document
 # the guard cannot see (`-F query=@q.graphql`, a substitution) may write
 GRAPHQL_QUERY = LazyPattern(r"\s*(?:#[^\n]*\n\s*)*(?:\{|query\b)")
-# gh keeps the last method flag, so a method writes only when no later one replaces it
-API_WRITE = r"\s(?:(?:-X\s*=?|--method[=\s]\s*)(?=[^\s=])(?!['\"]?(?i:get)\b)(?!" + END + r"\s(?:-X|--method\b))|" \
-    + "|".join(API_SHORT_FIELDS) + r"|(?:" + "|".join(API_FIELDS) + r")\b)"
-API_GET = r"\s(?:-X\s*=?|--method[=\s]\s*)['\"]?(?i:get)\b(?!" + END + r"\s(?:-X|--method\b))"
-API_QUERY = r"(?=" + END + r"\sgraphql\b)(?=" + END + r"\s(?:-[fF]\s*|--(?:raw-)?field[=\s]\s*)['\"]?query=['\"]?" \
-    + GRAPHQL_QUERY.pattern + ")"
-GH_POLL = r"\bgh" + GH_REPO_FLAG + r"\s+(?:(?:" + "|".join(
-    rf"{group}\s+(?:{'|'.join(subs)})" for group, subs in READS.items()) + r")\b|api\b(?:" + API_QUERY \
-    + r"|(?!" + END + r"\sgraphql\b)(?:(?!" + END + API_WRITE + r")|(?=" + END + API_GET + r"))))"
 EXITS_AT_ONCE = {"-h", "--help", "--once"}
-NOT_AT_ONCE = r"(?!" + END + r"(?<![<>\s])\s+(?:" + "|".join(sorted(EXITS_AT_ONCE)) + r")\b)"  # `> --help` is a file
-RAW_WAITS = [LazyPattern(p, re.S) for p in (
-    START + PREFIX + r"(gh)" + GH_REPO_FLAG + r"\s+(?:pr\s+checks\b" + END + r"\s--watch\b(?!=false)|run\s+watch\b)",
-    START + PREFIX + r"(?:python[\d.]*\s+(?:-[WX]\s+\S+\s+|-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?(pr-wait)(?=$|[\s;&|)`<>])" + NOT_AT_ONCE,
-    START + PREFIX + r"(watch)\s" + END + GH_POLL,
-    START + r"(" + "|".join(LOOP_KEYWORDS) + r")\b(?=.*?" + GH_POLL + r")(?=.*?\bsleep\b)",
-    START + r"(while|until)\b[^;\n]*?" + GH_POLL,
-)]
 
 
 def gh_args(words):
@@ -2119,13 +1811,16 @@ def gh_args(words):
 
 
 def polls(words):
+    if words and os.path.basename(words[0]) in ("pgrep", "grep") and any("pr-wait" in w for w in words[1:]):
+        return True  # in a loop, it waits for a background pr-wait to end
     args = gh_args(words)
     if args and args[0] == "api":
         return api_reads(args[1:])
     return args is not None and len(args) > 1 and args[1] in READS.get(args[0], ())
 
 
-def api_reads(args):
+def api_request(args):
+    """(method or None, fields, endpoint or None) of a `gh api` call, given the words after `api`."""
     method, fields, endpoint, it = None, [], None, iter(args)
     for w in it:
         if w in ("-X", "--method"):
@@ -2144,9 +1839,24 @@ def api_reads(args):
             next(it, None)
         elif endpoint is None and not w.startswith("-"):
             endpoint = w
+    return method, fields, endpoint
+
+
+def api_reads(args):
+    method, fields, endpoint = api_request(args)
     if endpoint == "graphql":
         return any(f.startswith("query=") and GRAPHQL_QUERY.match(f[len("query="):]) for f in fields)
     return (method or "GET").upper() == "GET" and (method is not None or not fields)
+
+
+def reads_another_item(words, seg, names):
+    """A `gh api` call whose endpoint or fields name one of a loop's variables, so each pass reads something else."""
+    args = gh_args(words) or []
+    if args[:1] != ["api"]:
+        return False
+    _, fields, endpoint = api_request(args[1:])
+    return any(re.search(rf"\$\{{?{re.escape(name)}\b", part) and not any(part in w for w in seg.literals)
+               for part in [endpoint or "", *fields] for name in names)
 
 
 def runs_pr_wait(words):
@@ -2159,16 +1869,12 @@ def runs_pr_wait(words):
 
 def watches(words):
     if words and os.path.basename(words[0]) == "watch":  # watch(1) reruns its command until stopped
-        return bool(re.search(GH_POLL, " ".join(words[1:])))
+        # its own words too, since `watch -x` runs them without a shell
+        runs = [words, *(seg.words for seg in split(" ".join(words[1:])) or [])]
+        return any(polls(run[k:]) for run in runs for k in range(len(run)))
     args = gh_args(words) or []
     return args[:2] == ["run", "watch"] or args[:2] == ["pr", "checks"] and any(
         w == "--watch" or w.startswith("--watch=") and w != "--watch=false" for w in args)
-
-
-def check_waits(cmd):
-    hits = [m for pattern in RAW_WAITS for m in pattern.finditer(cmd)]
-    waits = [m.group(1) for m in hits if not quoted_text(cmd, m.start(1))]
-    return [FOREGROUND_PR_WAIT if "pr-wait" in waits else FOREGROUND_WAIT] if waits else []
 
 
 # a retry this short on a merge state GitHub has not computed yet waits on no CI
@@ -2207,8 +1913,9 @@ def reads_merge_state(words):
 
 
 class Loop:
-    def __init__(self, keyword, in_condition, loop_last=None, tries=None):
+    def __init__(self, keyword, in_condition, loop_last=None, tries=None, names=()):
         self.keyword = keyword
+        self.names = names  # the variables a for, foreach or select loop sets on each pass
         self.in_condition = in_condition  # a while or until condition runs on every pass, so polling there waits
         self.condition_polls = self.body_polls = self.sleeps = False
         self.loop_last = loop_last
@@ -2248,7 +1955,8 @@ def wait_words(segs):
         for kw in keywords:
             if kw in LOOP_KEYWORDS:
                 loop = Loop(kw, in_condition=kw in ("while", "until"), loop_last=seg.loop_last,
-                            tries=for_tries(rest, seg) if kw == "for" else None)
+                            tries=for_tries(rest, seg) if kw == "for" else None,
+                            names=(loop_header(seg.words) or [()])[0])
                 # this segment's substitutions came before it in segs: the condition of a while or until, the first
                 # body command of a repeat, the word list of a for (read once)
                 sub_polls = any(polls(command(s)[1]) for sub in seg.subs for s in sub)
@@ -2264,8 +1972,9 @@ def wait_words(segs):
         if loops and loops[-1].in_condition and not seg.substituted and polls(words):
             loops[-1].condition_polls = True
         for loop in loops:
-            loop.body_polls = loop.body_polls or polls(words)
-            loop.polls_other = loop.polls_other or polls(words) and not reads_merge_state(words)
+            repeats_poll = polls(words) and not reads_another_item(words, seg, loop.names)
+            loop.body_polls = loop.body_polls or repeats_poll
+            loop.polls_other = loop.polls_other or repeats_poll and not reads_merge_state(words)
             loop.sleeps = loop.sleeps or words[:1] == ["sleep"]
             loop.long_sleep = loop.long_sleep or words[:1] == ["sleep"] and not short_sleep(words)
         while loops and loops[-1].loop_last is seg:
@@ -2334,53 +2043,14 @@ def busy_loop_words(segs):
     return []
 
 
-DK_GC = LazyPattern(r"(?:^|(\|\|?|" + OPENERS + r"))\s*" + PREFIX
-                   + r"(?:python3?\s+(?:-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?dk-gc"
-                   + r"(?=$|[\s;&|)`<>]|['\"](?:$|[\s;&|)]))(" + END + ")")
 DK_GC_YES = ("ask", "dk-gc --workspace removes worktrees, branches and databases in every repo under the workspace "
              "after one yes, and that yes is the human's. Clean one repo with `dk-gc --yes` run in it, or run "
              "`dk-gc --workspace --dry-run` and leave the answer to them.")
-OUTPUT_REDIRECT = LazyPattern(r"\d*>>?&(?:\d+|-)?|&>>?")
-
-
-def open_quote(cmd, pos):
-    """Index of the quote that `pos` sits inside, or None outside quotes."""
-    quote, start, i = None, None, 0
-    while i < pos:
-        c = cmd[i]
-        if c == "\\" and quote != "'":
-            i += 1
-        elif quote is None and c in "'\"":
-            quote, start = c, i
-        elif c == quote:
-            quote = None
-        i += 1
-    return start if quote else None
-
-
-def quoted_text(cmd, pos, shell=""):
-    """True when `pos` sits in a quoted string that is data, not the script of `<shell> -c '...'`."""
-    quote = open_quote(cmd, pos)
-    return quote is not None and not re.search(shell + r"-c\s+$", cmd[:quote])
 
 
 def workspace_wide(args):
     """--workspace, or a `$` word that may hold it."""
     return any(a == "--workspace" or a.startswith("--workspace=") or "$" in a for a in args)
-
-
-def check_dk_gc(cmd):
-    # `2>&1` and `&>` would end the match at their `&` and hide a later --yes or `<`; `<&3` stays as input
-    cmd = OUTPUT_REDIRECT.sub(lambda r: " " * len(r.group()), cmd)
-    for m in DK_GC.finditer(cmd):
-        sep, rest = m.group(1) or "", m.group(2)
-        if quoted_text(cmd, m.end(1) if m.group(1) else m.start()):
-            continue
-        piped = sep == "|" or (sep == "&" and cmd[m.start() - 1:m.start()] == "|")
-        args = rest.split()
-        if "--dry-run" not in args and workspace_wide(args) and ("--yes" in args or "<" in rest or piped):
-            return [DK_GC_YES]
-    return []
 
 
 INLINE_SCRIPT = ("-", "-c", "-m")  # python runs stdin, a -c string or a -m module, so a later dk-gc is an argument
@@ -2408,19 +2078,7 @@ COMMENT_RECORD = ("deny", "Only a dk:comment-reviewer subagent runs `dk-comment-
                   "`dk:comment-reviewer` subagent with `dk:code-review`'s prompt for the Comments axis and the "
                   "change's fixed point; it records the lines it read as its last step. `dk-comment-review check "
                   "<base> <head>` is open to every caller.")
-COMMENT_RECORD_RAW = LazyPattern(r"(?:^|(\|\|?|" + OPENERS + r"))\s*" + PREFIX
-                                 + r"(?:(?:python3?|bash|sh|zsh)\s+(?:-\S+\s+)*)?(?:[^\s;&|()<>'\"]*/)?"
-                                 + r"(?:dk-comment-review|comment-review\.py)\s+['\"]?record(?=$|[\s;&|)'\"])")
 INTERPRETER = LazyPattern(r"python3?|bash|sh|zsh")
-
-
-def check_comment_record(cmd, agent_type):
-    if agent_type == COMMENT_REVIEWER:
-        return []
-    for m in COMMENT_RECORD_RAW.finditer(cmd):
-        if not quoted_text(cmd, m.end(1) if m.group(1) else m.start()):
-            return [COMMENT_RECORD]
-    return []
 
 
 def comment_record_words(segs, agent_type):
@@ -2450,13 +2108,6 @@ def comment_record_words(segs, agent_type):
 WORKTREE_LOOP = ("hint", "This loop removes worktrees by hand. `dk-gc --dry-run`, run in the repo, lists the worktrees "
                  "and branches of its merged PRs and the databases of its closed issues; `dk-gc --yes` removes them "
                  "and keeps a worktree with uncommitted changes.")
-RAW_WORKTREE_LOOP = LazyPattern(START + r"(" + "|".join(k for k in LOOP_KEYWORDS if k != "repeat")
-                               + r")\b(?=.*?\bgit\b[^;&|\n]*?\sworktree\s+remove\b)", re.S)
-
-
-def check_worktree_loop(cmd):
-    cmd = strip_heredocs(cmd)
-    return [WORKTREE_LOOP] if any(not quoted_text(cmd, m.start(1)) for m in RAW_WORKTREE_LOOP.finditer(cmd)) else []
 
 
 def worktree_loop_words(segs):
@@ -2481,29 +2132,7 @@ def worktree_loop_words(segs):
 # call.
 ZSH_SPECIAL = {"path", "PATH", "fpath", "module_path", "cdpath", "manpath", "status", "pipestatus", "argv",
                "commands", "functions", "aliases", "options", "parameters", "history"}
-LOOP = LazyPattern(START + r"(?:for|foreach|select)\s+((?:[A-Za-z_]\w*\s+)*?[A-Za-z_]\w*)\b(?=\s+in\b|\s*[(;\n]|\s*$)")
 LOOP_ITEM = r"\"[^\"]*\"|'[^']*'|[^\s;&|()\"']+"
-ZSH_SCRIPT_OPENER = r"\bzsh\s+(?:(?:[-+]o\s+\w+|[-+][a-zA-Z]+)\s+)*"
-
-
-def check_zsh_names(cmd):
-    targets = [(m.start(1), m.group(1).split()) for m in LOOP.finditer(cmd)]
-    targets += [(offset, [t.partition("?")[0] for t in tokens[1:] if not t.startswith("-")])
-                for offset, tokens in segments(cmd, "read")]
-    for m in re.finditer(START, cmd):
-        text = re.match(END, cmd[m.end():]).group()
-        try:
-            words = shlex.split(text)
-        except ValueError:
-            words = text.split()
-        targets.append((m.end(), list(overwritten(words))))
-    for offset, names in targets:
-        if quoted_text(cmd, offset, shell=ZSH_SCRIPT_OPENER):
-            continue
-        findings = zsh_name_findings(names)
-        if findings:
-            return findings
-    return []
 
 
 def zsh_name_findings(names):
@@ -2558,23 +2187,14 @@ def zsh_name_words(segs):
 
 
 # A zsh modifier after an unbraced name: `$c:refs/heads/x` reads `:r` (drop the extension), then `efs/heads/x`.
-MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):(?:[aAcehlPqQrstu&]|g[s&])")
+# `f`, `g` and `w` may stand before the letter: `$c:web/x` reads `:we` (keep the extension), then `b/x`.
+MODIFIER = LazyPattern(r"\$([A-Za-z_]\w*|\d):[fgw]*[aAcehlPqQrstu&]")
 
 
 def modifier_findings(name):
     return [("deny", f"In zsh, `${name}:` before a letter applies a modifier (`:r` drops an extension, `:t` keeps "
              "the last path part), so the text after the colon is lost. Write `${" + name + "}:` for a literal "
              "colon, or `${" + name + ":t}` and the like when you mean the modifier.")]
-
-
-def check_modifiers(cmd):
-    for m in MODIFIER.finditer(cmd):
-        escaped = re.search(r"(?<!\\)(?:\\\\)*\\$", cmd[:m.start()])
-        quote = open_quote(cmd, m.start())
-        if escaped or quote is not None and cmd[quote] == "'" and quoted_text(cmd, m.start(), shell=ZSH_SCRIPT_OPENER):
-            continue
-        return modifier_findings(m.group(1))
-    return []
 
 
 def modifier_words(segs):
@@ -2586,24 +2206,6 @@ VARIABLE_COMMAND = ("deny", "zsh does not word-split a variable, so a command ke
                     "(\"command not found: git grep -n\"). Use a function with a descriptive name, an array "
                     "(`cmd=(git grep -n); $cmd foo`), or `${=name}`, which splits it (the fix for a loop "
                     "over quoted commands).")
-SPACED_RAW = LazyPattern(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(?:\"[^\"]*\s[^\"]*\"|'[^']*\s[^']*')")
-LOOP_ITEMS_RAW = LazyPattern(START + r"(?:for|foreach|select)\s+((?:[A-Za-z_]\w*\s+)*?[A-Za-z_]\w*)(?:\s+in\b|\s*\()"
-                            + r"((?:[ \t]*(?:" + LOOP_ITEM + "))*)")
-
-
-def check_command_variable(cmd):
-    spaced = [(m.start(1), m.end(), [m.group(1)], START) for m in SPACED_RAW.finditer(cmd)]
-    # the one-line `for c (…) $c` starts its body right after the list's `)`
-    spaced += [(m.start(1), m.end(), spaced_loop_names(m.group(1).split(), re.findall(LOOP_ITEM, m.group(2))),
-                r"(?:" + START + r"|^\)\s*)") for m in LOOP_ITEMS_RAW.finditer(cmd)]
-    for start, end, names, opener in spaced:
-        if quoted_text(cmd, start, shell=ZSH_SCRIPT_OPENER):
-            continue
-        for name in names:
-            use = opener + PREFIX + r"[\"']?\$\{?" + name + r"\}?[\"']?(?=\s|[;&|)]|$)"
-            if re.search(use, cmd[end:]):
-                return [VARIABLE_COMMAND]
-    return []
 
 
 def spaced_loop_names(names, items):
@@ -2635,7 +2237,6 @@ def command_variable_words(segs):
 # A function named like one of the user's zsh aliases fails: "defining function based on alias", or the alias runs.
 # bootstrap.sh writes the alias names, one per line, beside the private settings overlay; without the file, no deny.
 ALIASES_FILE = "~/.config/dk-agent-kit/zsh-aliases"
-FUNCTION_RAW = LazyPattern(START + r"(?:function\s+([^\s(){};&|<>'\"$]+)|([^\s(){};&|<>'\"$=]+)\s*\(\s*\))")
 
 
 def alias_names():
@@ -2651,12 +2252,6 @@ def alias_function_findings(names):
     return [("deny", f"`{hit}` is one of your zsh aliases, so zsh refuses to define a function with that name "
              "(\"defining function based on alias\") or runs the alias instead. Use a descriptive name, e.g. "
              "`git_in`.")] if hit else []
-
-
-def check_function_names(cmd):
-    names = [m.group(1) or m.group(2) for m in FUNCTION_RAW.finditer(cmd)
-             if not quoted_text(cmd, m.start(1) if m.group(1) else m.start(2), shell=ZSH_SCRIPT_OPENER)]
-    return alias_function_findings(names)
 
 
 def function_name_words(segs):
@@ -2690,25 +2285,9 @@ PATTERN_TOOLS = {"grep": GREP, "egrep": GREP, "fgrep": GREP, "rg": RG, "sed": SE
 
 def in_code_span(text, m):
     """True when a literal backtick pair encloses the match: a Markdown code span in text, not a read (a real
-    backtick substitution of the bare path would run the file). In raw text an escaped closing backtick keeps its
-    backslash, so one may stand before it."""
+    backtick substitution of the bare path would run the file). In single quotes an escaped closing backtick
+    keeps its backslash, so one may stand before it."""
     return bool(re.search(r"`[\w~/${}.-]*$", text[:m.start()]) and re.match(r"[\w./-]*\\?`", text[m.end():]))
-
-
-def last_start(cmd, pos):
-    """The last place a command can start before `pos`, or None."""
-    return next(reversed(list(re.finditer(START, cmd[:pos]))), None)
-
-
-def only_checks_file(cmd, pos):
-    start = last_start(cmd, pos)
-    opener = cmd[start.start():start.end()].strip() if start else ""
-    if opener in ("$(", "`") or (opener == "(" and start.start() > 0 and cmd[start.start() - 1] in "<>"):
-        return False  # its output is substituted into another command
-    words = re.sub("^" + PREFIX, "", cmd[start.end() if start else 0:pos]).split()
-    end = re.search(r"[;&|\n)`]", cmd[pos:])
-    piped = end and end.group() == "|" and cmd[pos + end.end():pos + end.end() + 1] != "|"
-    return bool(words) and words[0] in FILE_CHECKS and not piped
 
 
 def pattern_args(words):
@@ -2746,28 +2325,6 @@ def pattern_args(words):
     if not given and operands:
         found.add(operands[0])
     return {k for k in found if k < len(words) and not tool.script_reads(words[k])}
-
-
-def in_pattern_arg(cmd, pos):
-    start, quote = last_start(cmd, pos), open_quote(cmd, pos)
-    close = cmd.find(cmd[quote], pos) if quote is not None else -1
-    end = close + 1 if close >= 0 else re.compile(r"\s|$").search(cmd, pos).start()
-    word = cmd[start.end() if start else 0:end] + (cmd[quote] if quote is not None and close < 0 else "")
-    try:
-        words = shlex.split(re.sub("^" + PREFIX, "", word))  # up to the end of the word `pos` sits in
-    except ValueError:
-        return False
-    if REDIRECT.match(words[-1]) or len(words) > 1 and REDIRECT.fullmatch(words[-2]):
-        return False  # the shell reads a redirection's target
-    _, words = command_words(drop_redirections(words))
-    return len(words) - 1 in pattern_args(words)
-
-
-def check_credentials(cmd):
-    scan = OUTPUT_REDIRECT.sub(lambda r: " " * len(r.group()), cmd)  # `2>&1 | xargs cat` still pipes
-    m = next((m for m in CREDENTIALS.finditer(cmd) if not in_code_span(cmd, m)
-              and not only_checks_file(scan, m.start()) and not in_pattern_arg(scan, m.start())), None)
-    return credential_findings(m.group(0)) if m else []
 
 
 def credential_findings(path):
@@ -2851,44 +2408,16 @@ def verify_rm_words(segs, cwd):
     return [VERIFY_RM] if any(removes_run(walk.follow(seg), walk, seg) for seg in segs) else []
 
 
-RAW_ASSIGN = LazyPattern(r"(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|)]*)")
-RAW_CD = LazyPattern(START + r"cd\s+(?!-(?:[\s;&|)]|$))(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
-
-
-def check_verify_rm(cmd, cwd):
-    moves = [(m.start(1), [m.group(1) + "=" + m.group(2).strip("'\"")]) for m in RAW_ASSIGN.finditer(cmd)] \
-        + [(m.start(1), ["cd", m.group(1).strip("'\"")]) for m in RAW_CD.finditer(cmd)]
-    moves = [move for move in moves if not quoted_text(cmd, move[0])]
-    for offset, tokens in segments(cmd, r"(?:[\w./~-]*/)?rm"):
-        if not quoted_text(cmd, offset) \
-                and removes_run(tokens, *raw_walk(cwd, [move for move in moves if move[0] < offset])):
-            return [VERIFY_RM]
-    return []
-
-
 STDIN_CAT = ("deny", "This cat has no file to read and nothing piped, redirected or here-doc'd into it, so it waits on "
              "stdin until the call times out. Write the file with the Write tool, or give cat its text as a "
              "here-doc: `cat > <file> <<'EOF'`, the text, then `EOF` on a line of its own.")
 INPUT_REDIRECTS = {"<", "<<", "<<-", "<<<", "<>", "<&"}
-# a cat whose words after it are only options and output redirections, at the start of a command a pipe does not feed
-RAW_STDIN_CAT = LazyPattern(r"(?:^|[;\n(]|(?<!\|)&|\|\||\$\(|\b(?:then|do|else)\s)\s*" + PREFIX + r"(?:[\w./~-]*/)?(cat)"
-                           r"(?:\s+(?:-\w*|\d*>>?[&|!]?\s*[^\s;&|<>()]+|&>>?\s*[^\s;&|<>()]+))*\s*(?=$|[;&|\n)`])")
 
 
 def reads_stdin(seg):
     wrappers, words = command(seg)
     return bool(words) and os.path.basename(words[0]) == "cat" and "xargs" not in wrappers and not seg.piped_in \
         and not any(op in INPUT_REDIRECTS for op, _ in seg.redirects) and all(w == "-" for w in operands(words))
-
-
-def in_function_body(cmd, pos):
-    starts = [m.end() for m in FUNCTION_RAW.finditer(cmd, 0, pos)]
-    return bool(starts) and cmd.count("{", starts[-1], pos) > cmd.count("}", starts[-1], pos)
-
-
-def check_stdin_cat(cmd):
-    return [STDIN_CAT] if any(not quoted_text(cmd, m.start(1)) and not in_function_body(cmd, m.start(1))
-                              for m in RAW_STDIN_CAT.finditer(cmd)) else []
 
 
 def stdin_cat_words(segs):
@@ -2910,21 +2439,10 @@ def stdin_cat_words(segs):
     return []
 
 
-UNESCAPED_BACKTICK = LazyPattern(r"(?<!\\)(?:\\\\)*`(?:([^`]*)`)?")
-
-
 def heredoc_backtick_findings(span):
-    """`span` is the backtick substitution, or None for a backtick that never closes."""
-    runs = f"{span} runs as a command" if span else "a backtick that never closes stops the shell with a parse error"
-    return [("deny", f"The shell runs each backtick span in an unquoted here-doc body, so {runs} instead of staying "
-             "text. Quote the delimiter (`<<'EOF'`) to keep the body as text; `$(...)` is the way to interpolate "
-             "on purpose.")]
-
-
-def check_heredoc_backticks(cmd):
-    body = "\n".join(line for line, expands in heredoc_lines(cmd) if expands)
-    m = UNESCAPED_BACKTICK.search(body)
-    return heredoc_backtick_findings(None if m.group(1) is None else f"`{m.group(1)}`") if m else []
+    return [("deny", f"The shell runs each backtick span in an unquoted here-doc body, so {span} runs as a command "
+             "instead of staying text. Quote the delimiter (`<<'EOF'`) to keep the body as text; `$(...)` is the way "
+             "to interpolate on purpose.")]
 
 
 def heredoc_backtick_words(segs):
@@ -3098,10 +2616,9 @@ def lint_findings(rows):
 
 
 def text_findings(segs, cwd):
-    """lint_findings of a call split into `segs`, None for one the splitter cannot read: it passes, as a text the guard
-    cannot read does."""
+    """lint_findings of a call split into `segs`. A text the guard cannot read passes."""
     try:
-        if not any(sent_as(command(seg)[1]) for seg in segs or []):
+        if not any(sent_as(command(seg)[1]) for seg in segs):
             return []
         unescape_heredocs(segs)
         rows = list(outgoing_texts(segs, cwd))
@@ -3110,29 +2627,27 @@ def text_findings(segs, cwd):
     return lint_findings(rows) if any(text for _, text, _, _ in rows) else []
 
 
+UNREADABLE = ("deny", "The guard cannot read this command, so it did not check it. The shell may still accept it: as the "
+              "guard reads it, a quote, a backtick, `$(` or `${` never closes, a redirection has no target, or the "
+              "nesting is too deep. Write the text or script to a file with the Write tool and pass the file: "
+              "`git commit -F <file>`, `gh pr create --body-file <file>`, `python3 <file>`.")
+
+
 def decide(cmd, cwd, background=False, agent_type=None):
     import time
     segs = split(cmd)
-    outgoing = text_findings(segs, cwd)
-    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks, whichever route runs
-    if segs is None:  # a command the splitter cannot read gets the raw-string checks, so the guard never fails open
-        raw = strip_heredocs(cmd)
-        findings = check_docker(raw) + check_git(raw, cwd) + check_credentials(raw) + check_gh(raw) \
-            + check_postgres(raw) + check_dk_gc(raw) + check_zsh_names(raw) + check_waits(raw) \
-            + check_modifiers(raw) + check_command_variable(raw) + check_function_names(raw) \
-            + check_verify_rm(raw, cwd) + check_heredoc_backticks(cmd) + check_stdin_cat(raw) \
-            + check_pr_attribution(cmd, cwd) + check_comment_record(raw, agent_type) \
-            + check_comment_review(raw, cwd, deadline)
-    else:
-        findings = docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
-            + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
-            + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
-            + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
-            + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
-            + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd) + busy_loop_words(segs)
-    findings = outgoing + findings
-    findings += check_worktree_loop(cmd) if segs is None else worktree_loop_words(segs)
-    if background:  # the same wait started with run_in_background blocks nothing
+    if segs is None:
+        return UNREADABLE
+    findings = text_findings(segs, cwd)
+    deadline = time.monotonic() + COMMENT_CHECK_SECONDS  # one for the call's PR-open checks
+    findings += docker_words(segs) + git_words(segs, cwd) + credential_words(segs) + gh_words(segs) \
+        + postgres_words(segs) + dk_gc_words(segs) + zsh_name_words(segs) + wait_words(segs) \
+        + modifier_words(segs) + command_variable_words(segs) + function_name_words(segs) \
+        + verify_rm_words(segs, cwd) + heredoc_backtick_words(segs) + stdin_cat_words(segs) \
+        + side_finding_words(segs) + pr_body_words(segs, cwd) + comment_record_words(segs, agent_type) \
+        + comment_review_words(segs, cwd, deadline) + ai_trailer_words(segs, cwd) + busy_loop_words(segs) \
+        + worktree_loop_words(segs)
+    if background:  # the same wait started with run_in_background or under Monitor blocks nothing
         findings = [f for f in findings if f not in (FOREGROUND_WAIT, FOREGROUND_PR_WAIT)]
     for level in ("deny", "ask"):
         reasons = [r for l, r in findings if l == level]
@@ -3158,7 +2673,8 @@ def main():
     tool_input = data.get("tool_input") or {}
     cmd = tool_input.get("command") or ""
     cwd = data.get("cwd") or os.getcwd()
-    level, reason = decide(cmd, cwd, tool_input.get("run_in_background") is True, data.get("agent_type"))
+    background = tool_input.get("run_in_background") is True or data.get("tool_name") == "Monitor"
+    level, reason = decide(cmd, cwd, background, data.get("agent_type"))
     if level == "allow":
         return
     out = {"hookEventName": "PreToolUse"}

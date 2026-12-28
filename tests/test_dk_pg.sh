@@ -6,6 +6,7 @@
 # throwaway repos so their labels match no real container.
 # Skips when no Docker daemon answers, after the check that needs none.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars)  # a git hook sets them, and git would then use the caller's repo
 root=$(cd "$(dirname "$0")/.." && pwd)
 dkpg="$root/plugins/dk-guard/bin/dk-pg"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -49,6 +50,8 @@ for issue in "$a" "$b"; do
   fs=$(docker exec "$(docker ps -q --filter "label=dk.issue=$issue")" sh -c 'df -P "$PGDATA" | tail -1 | cut -d" " -f1')
   [[ "$fs" == tmpfs ]] || fail "issue $issue keeps its data on $fs, not tmpfs"
 done
+labels=$(docker inspect --format '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}} {{end}}' "$(docker ps -q --filter "label=dk.issue=$a")")
+[[ "$labels" == "dk.issue=$a dk.root=$(cd "$repo" && pwd -P) " ]] || fail "labels of a: $labels"
 port() { sed -E 's/.*:([0-9]+)\/.*/\1/' <<<"$1"; }
 [[ "$(port "$url_a")" != "$(port "$url_b")" ]] || fail "both issues on port $(port "$url_a")"
 

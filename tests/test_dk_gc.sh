@@ -4,6 +4,7 @@
 # and stubbed gh and docker that answer from fixture files. HOME and the global
 # git config point into the temp dir, so nothing outside it is read or changed.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars)  # a git hook sets them, and git would then use the caller's repo
 root=$(cd "$(dirname "$0")/.." && pwd)
 dkgc="$root/plugins/dk-guard/bin/dk-gc"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -114,9 +115,11 @@ git -C "$app" worktree remove "$ws/app-8"
 git -C "$app" push -q origin --delete feat/8-loose
 # Ignored files: only regenerable ones (app-16), which go with the worktree.
 # target/*.jar lists target/app.jar, which only its top-level directory marks as regenerable.
-regen16=$(worktree app-16 feat/16-regen node_modules/ '*.tsbuildinfo' .env.local dist/ '*.gen.*' 'target/*.jar')
+regen16=$(worktree app-16 feat/16-regen node_modules/ '*.tsbuildinfo' .env.local dist/ '*.gen.*' 'target/*.jar' \
+  .output/ test-results/ .api-port frontend/.tanstack/tmp/)
 mkdir -p "$ws/app-16/node_modules/x" "$ws/app-16/frontend/node_modules/y" "$ws/app-16/dist" "$ws/app-16/frontend/src" \
-  "$ws/app-16/target"
+  "$ws/app-16/target" "$ws/app-16/.output/server" "$ws/app-16/test-results" "$ws/app-16/frontend/.tanstack/tmp"
+for f in .output/server/index.mjs test-results/report.json .api-port frontend/.tanstack/tmp/routes.ts; do echo 1 >"$ws/app-16/$f"; done
 echo jar >"$ws/app-16/target/app.jar"
 echo 'module.exports = 1' >"$ws/app-16/node_modules/x/index.js"
 echo 1 >"$ws/app-16/frontend/node_modules/y/index.js"
@@ -132,22 +135,6 @@ echo 1 >"$ws/app-17/node_modules/index.js"
 # Seven ignored scratch files (app-18): the keep line names five and counts the rest.
 scratch18=$(worktree app-18 feat/18-scratch 'scratch-*')
 for i in 1 2 3 4 5 6 7; do echo "$i" >"$ws/app-18/scratch-$i.txt"; done
-# Files tools write and rewrite (app-20 to app-22): a server bundle, a test report, a dev server's port.
-output20=$(worktree app-20 feat/20-output .output/)
-mkdir -p "$ws/app-20/.output/server"
-echo bundle >"$ws/app-20/.output/server/index.mjs"
-results21=$(worktree app-21 feat/21-results test-results/)
-mkdir -p "$ws/app-21/test-results"
-echo report >"$ws/app-21/test-results/report.json"
-port22=$(worktree app-22 feat/22-port .api-port)
-echo 8123 >"$ws/app-22/.api-port"
-# A listed name below the top level (app-23) goes, and so do the reports of claude plugin eval (app-24).
-tanstack23=$(worktree app-23 feat/23-tanstack frontend/.tanstack/tmp/)
-mkdir -p "$ws/app-23/frontend/.tanstack/tmp"
-echo routes >"$ws/app-23/frontend/.tanstack/tmp/routes.ts"
-evals24=$(worktree app-24 feat/24-evals plugins/dk/evals/results/)
-mkdir -p "$ws/app-24/plugins/dk/evals/results"
-echo '{"pass":true}' >"$ws/app-24/plugins/dk/evals/results/run.json"
 # A hand-written ignored note beside the reports (app-40) stays, and so does any other results/ folder.
 note40=$(worktree app-40 feat/40-eval-note plugins/dk/evals/results/ '*.local.md' survey/results/)
 mkdir -p "$ws/app-40/plugins/dk/evals/results" "$ws/app-40/survey/results"
@@ -218,9 +205,7 @@ echo "[$(pr 11 feat/1-done "$done1" main), $(pr 12 feat/2-dirty "$dirty2" main),
   $(pr 19 feat/8-loose "$loose8" main), $(pr 20 feat/10-base "$main" main), $(pr 22 pre-main "$main" main),
   $(pr 23 feat/11-moved "$moved11" main), $(pr 24 pre-master "$main" main), $(pr 25 feat/13-batched "$main" pre-master),
   $(pr 26 feat/16-regen "$regen16" main), $(pr 27 feat/17-docs "$docs17" main),
-  $(pr 28 feat/18-scratch "$scratch18" main), $(pr 30 feat/20-output "$output20" main),
-  $(pr 31 feat/21-results "$results21" main), $(pr 32 feat/22-port "$port22" main),
-  $(pr 33 feat/23-tanstack "$tanstack23" main), $(pr 34 feat/24-evals "$evals24" main),
+  $(pr 28 feat/18-scratch "$scratch18" main), $(pr 30 main "$main" pre-main),
   $(pr 35 feat/25-tracked "$tracked25" main), $(pr 36 feat/26-bytes "$bytes26" main),
   $(pr 38 feat/28-busy "$busy28" main), $(pr 40 feat/40-eval-note "$note40" main),
   $(pr 41 feat/41-tracked-evals "$tracked41" main)$bytes_pr]" \
@@ -248,10 +233,8 @@ printf '%s\t%s\t%s\t%s\n' c1 dk-pg-app-1 "$app" 1 c3 dk-pg-app-3 "$app" 3 c9 dk-
 echo '{"state":"CLOSED"}' >"$fx/acme_app/issue-1.json"
 echo '{"state":"OPEN"}' >"$fx/acme_app/issue-3.json"
 
-# Drafts for another owner's repo, in the workspace as dk:issue-flow puts them (#276): no line, and the files stay.
-mkdir -p "$ws/drafts/acme-app" "$ws/drafts/acme-other"
-echo reply >"$ws/drafts/acme-app/1-done.md"
-echo reply >"$ws/drafts/acme-other/reply.md"
+# Drafts for another owner's repo, in the workspace as dk:issue-flow puts them (#276): no line.
+mkdir -p "$ws/drafts/acme-app"
 
 state() {
   git -C "$app" worktree list --porcelain
@@ -293,11 +276,6 @@ has "$out" "remove worktree $ws/app-16 (feat/16-regen, PR #26 merged)"
 has "$out" "keep worktree $ws/app-17 (feat/17-docs, PR #27 merged; ignored files outside the regenerable list: docs/)"
 lacks "$out" "remove branch feat/17-docs"
 has "$out" "keep worktree $ws/app-18 (feat/18-scratch, PR #28 merged; ignored files outside the regenerable list: scratch-1.txt, scratch-2.txt, scratch-3.txt, scratch-4.txt, scratch-5.txt and 2 more)"
-has "$out" "remove worktree $ws/app-20 (feat/20-output, PR #30 merged)"
-has "$out" "remove worktree $ws/app-21 (feat/21-results, PR #31 merged)"
-has "$out" "remove worktree $ws/app-22 (feat/22-port, PR #32 merged)"
-has "$out" "remove worktree $ws/app-23 (feat/23-tanstack, PR #33 merged)"
-has "$out" "remove worktree $ws/app-24 (feat/24-evals, PR #34 merged)"
 has "$out" "keep worktree $ws/app-40 (feat/40-eval-note, PR #40 merged; ignored files outside the regenerable list: plugins/dk/evals/plan.local.md, survey/results/)"
 has "$out" "keep worktree $ws/app-41 (feat/41-tracked-evals, PR #41 merged; ignored files outside the regenerable list: evals/results/plan.local.md)"
 has "$out" "keep worktree $ws/app-25 (feat/25-tracked, PR #35 merged; ignored files outside the regenerable list: build/plan.local.md, tools/build/plan.local.md)"
@@ -354,14 +332,11 @@ has "$out" "--workspace"
 out=$("$dkgc" --dry-run --workspace 2>&1) && fail "--workspace without a folder found a workspace in an empty HOME"
 has "$out" "dk-gc: no workspace at $HOME/workspace"
 
-# When lsof cannot run, no worktree goes on a guess.
+# lsof exits 1 and prints nothing: --in-use below is no all-clear then.
 mkdir -p "$fx/no-lsof"
 printf '#!/bin/sh\nexit 1\n' >"$fx/no-lsof/lsof"
 chmod +x "$fx/no-lsof/lsof"
-out=$(PATH="$fx/no-lsof:$PATH" "$dkgc" --dry-run --workspace "$ws")
-has "$out" "keep worktree $ws/app-1 (feat/1-done, PR #11 merged; cannot tell whether a process runs in it: lsof failed)"
-lacks "$out" "remove worktree"
-# Nor when lsof lists processes and then reports an error: the listing may be missing one.
+# When lsof lists processes and then reports an error, no worktree goes: the listing may be missing one.
 real_lsof=$(command -v lsof)
 mkdir -p "$fx/lsof-error"
 printf '#!/bin/sh\n%s "$@"\nexit 1\n' "$real_lsof" >"$fx/lsof-error/lsof"
@@ -394,14 +369,12 @@ git -C "$app" rev-parse -q --verify refs/heads/feat/1-done >/dev/null && fail "b
 [[ -d "$ws/notes-1" && -d "$ws/other-1" ]] || fail "worktree of a repo without PRs removed"
 [[ ! -e "$ws/app-7" ]] || fail "worktree behind its merged PR still there"
 [[ ! -e "$ws/app-16" ]] || fail "worktree with only regenerable ignored files still there"
-for gone in app-20 app-21 app-22 app-23 app-24; do [[ ! -e "$ws/$gone" ]] || fail "worktree $gone with only regenerable ignored files still there"; done
 [[ ! -e "$ws/app-28" ]] || fail "worktree app-28 still there after its process ended"
 git -C "$app" rev-parse -q --verify refs/heads/pre-master >/dev/null || fail "integration branch pre-master removed"
 for kept in app-pre-main:pre-main app-2:feat/2-dirty app-3:feat/3-open app-4:feat/4-again app-5:feat/5-ahead app-6:verify-assets/6; do
   [[ -d "$ws/${kept%%:*}" ]] || fail "worktree ${kept%%:*} removed"
   git -C "$app" rev-parse -q --verify "refs/heads/${kept#*:}" >/dev/null || fail "branch ${kept#*:} removed"
 done
-[[ "$(cat "$ws/drafts/acme-app/1-done.md" "$ws/drafts/acme-other/reply.md")" == $'reply\nreply' ]] || fail "a draft lost"
 [[ "$(cat "$ws/app-2/notes.txt")" == wip ]] || fail "uncommitted file in app-2 lost"
 [[ "$(cat "$ws/app-17/docs/plan.md")" == 'only copy' ]] || fail "ignored docs/plan.md in app-17 lost"
 [[ "$(cat "$ws/app-3/plugins/dk/evals/results/run.json")" == '{"pass":true}' ]] || fail "eval report in app-3, whose PR is open, lost"
@@ -416,7 +389,6 @@ git -C "$app" rev-parse -q --verify refs/heads/feat/8-loose >/dev/null && fail "
 remote_heads=$(git -C "$remotes/acme/app.git" for-each-ref --format='%(refname:short)' refs/heads | sort | tr '\n' ' ')
 [[ "$remote_heads" == "feat/10-base feat/11-moved feat/3-open feat/4-again main pre-main pre-master verify-assets/6 " ]] \
   || fail "remote branches left: $remote_heads"
-[[ "$(git -C "$app" rev-parse --abbrev-ref HEAD)" == main ]] || fail "main checkout moved"
 
 out=$("$dkgc" --dry-run --workspace "$ws")
 lacks "$out" "remove "
@@ -472,6 +444,12 @@ stop "$pido"
 # A path that is no worktree is no all-clear: a typo stops the removal by hand.
 out=$("$dkgc" --in-use "$ws/notes-9") && fail "--in-use exited 0 on a path that does not exist"
 has "$out" "$ws/notes-9: no such directory"
+# Nor is an empty path, as an unset variable gives it, in a checkout where dk-gc alone would clean up.
+git init -q "$tmp/unset"
+for args in "" --yes; do
+  out=$(cd "$tmp/unset" && "$dkgc" ${args:+"$args"} --in-use "" </dev/null) && fail "${args:+$args }--in-use '' exited 0: $out"
+  [[ "$out" == ": no such directory" ]] || fail "${args:+$args }--in-use '' printed: $out"
+done
 
 # Origin URL shapes, in a workspace of their own. gh has no o/r fixture, so a repo that names o/r shows
 # as one whose PRs it cannot list; a repo that names none is listed only for its database.

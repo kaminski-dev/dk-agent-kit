@@ -40,12 +40,7 @@ A test file is one whose name ends in `_test` before its extension, starts with 
 before the extension, or ends in `.snap`, or one in a `tests`, `__tests__`, `e2e` or `testdata` directory at any depth.
 So is one in a `test` directory directly under a `src` directory (`src/test/`, as Maven and Gradle lay it out), and a
 `.java`, `.kt` or `.scala` file whose name ends in `Test`, `Tests` or `IT`.
-Another script imports this definition as is_test_file(<repo-relative path>); the file has no .py suffix, so it names
-the loader:
-
-    loader = importlib.machinery.SourceFileLoader("tier", "<path to tier>")
-    tier = importlib.util.module_from_spec(importlib.util.spec_from_loader("tier", loader))
-    loader.exec_module(tier)
+`dk:suite-score`'s suite-score imports is_test_file, changes and default_base from this file.
 
 Exit 2 when <base> does not resolve.
 """
@@ -66,15 +61,15 @@ TEST_FILE = re.compile(r"(^|/)(tests|__tests__|e2e|testdata)/|(^|/)test_[^/]*$|_
 ANY_WAIT = (r"\b(?:[sS]leep|[wW]ait(?:For|Until)|wait_(?:for|until)|[eE]ventually)(?:[A-Z_0-9]\w*)?\s*\("
             r"|\.[wW]ait\s*\(")
 JVM_WAIT = (r"\bawait\w*\s*\(|\bAwait\.(?:result|ready)\(|\beventually\s*\{|(?<![@\w])wait\s*\("
-            r"|\b(?:CountDownLatch|CyclicBarrier|Semaphore|Phaser|Exchanger)\s*\("
-            r"|\b(?:Thread|FutureTask|ThreadPoolExecutor|ForkJoinPool)\s*\("
+            r"|\b(?:CountDownLatch|CyclicBarrier|Semaphore|Phaser)\s*\("
+            r"|\b(?:Thread|ThreadPoolExecutor|ForkJoinPool|(?:FutureTask|Exchanger)(?:<[^()]*>)?)\s*\("
             r"|\bThread\.(?:ofVirtual|ofPlatform|startVirtualThread)\(|\bLockSupport\.park"
-            r"|\bnew(?:\w*ThreadPool|\w*ThreadExecutor|WorkStealingPool|\w*PerTaskExecutor)\("
+            r"|\bnew(?:\w*ThreadPool|\w*Thread(?:Scheduled)?Executor|WorkStealingPool|\w*PerTaskExecutor)\("
             r"|\b\w*[eE]xecutor\w*(?:\(\))?\.(?:submit|execute\w*|schedule\w*|invoke(?:All|Any))\("
             r"|\bnew CompletableFuture\b|\.(?:supply|run)Async\(|\b\w*[fF]uture\w*\.(?:get|join)\("
             r"|\.get\(\s*\w+\s*,\s*(?:TimeUnit\.)?(?:NANO|MICRO|MILLI)?SECONDS\s*\)"
             r"|(?:\bMockito\.|(?<![@\w.]))timeout\(\s*\d")
-KOTLIN_SCALA = r"|\b(?:delay\s*\(|(?:launch|async|thread|Future)\s*[({])"
+KOTLIN_SCALA = r"|\b(?:delay\s*\(|(?:launch|async|[tT]hread|Future)\s*[({])"
 GO_WAIT = (r"\btime\.(?:After|AfterFunc|NewTimer|NewTicker|Tick)\(|^\s*go\s+[\w.]+.*\(|\.Go\("
            r"|\b(?:Never|Consistently)\w*\("
            r"|(?:^|[=({,:;!]|\b(?:case|return|if|range))\s*<-\s*(?!chan\b)\w")

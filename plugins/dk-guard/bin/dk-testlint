@@ -17,6 +17,9 @@ boundaries as backticked globs in the bullets of a `## Mock boundaries` section 
 `## Risk paths`: a specifier, as the test writes it, or a test path that one of them matches is not reported (without
 regard to case, `*` crossing `/`).
 
+Not read: in JavaScript and TypeScript, a mock below a regex literal that holds a backtick or `/*`, when a later
+backtick or `*/` makes the lines between look like a string or a comment.
+
 Each finding is one line, `<path>:<line>: <rule>: <what to do>`. Exit 0 without a finding, 1 with one, 2 when <base>
 does not resolve or git cannot tell the change.
 
@@ -52,8 +55,9 @@ RULES = [
          "sqlmock", "mock at a system boundary only, and run the query against a real test database"),
 ]
 # A string, so that a `//` or `/*` inside one opens no comment, or a comment.
-STRING_OR_COMMENT = re.compile(r"""(?P<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""",
-                               re.S)
+STRING_OR_COMMENT = r"""(?P<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`%s*`)|//[^\n]*|/\*.*?\*/"""
+JS_TEXT = re.compile(STRING_OR_COMMENT % r"(?:\\.|[^`\\])", re.S)
+GO_TEXT = re.compile(STRING_OR_COMMENT % "[^`]", re.S)  # a raw string has no escapes
 
 
 class Failed(Exception):
@@ -75,10 +79,6 @@ def default_base():
     return "origin/pre-main" if found.strip() else "origin/main"
 
 
-def is_test_file(path):
-    return TEST_FILE.search(path) is not None
-
-
 def read_code(path):
     """The file's text with each comment blank, on the lines it had, and the span of each string in it."""
     strings = []
@@ -89,7 +89,7 @@ def read_code(path):
             return m.group()
         return re.sub(r"[^\n]", " ", m.group())
 
-    return STRING_OR_COMMENT.sub(blank, path.read_bytes().decode(errors="replace")), strings
+    return (GO_TEXT if path.suffix == ".go" else JS_TEXT).sub(blank, path.read_bytes().decode(errors="replace")), strings
 
 
 def changed(merge_base):
@@ -133,7 +133,7 @@ def findings(root, merge_base):
 
     for path, old in sorted(changed(merge_base).items()):
         rules = [r for r in RULES if path.endswith(r.extensions)]
-        if not rules or not is_test_file(path) or exempt(path) or not (root / path).is_file():
+        if not rules or not TEST_FILE.search(path) or exempt(path) or not (root / path).is_file():
             continue
         text, strings = read_code(root / path)
         hits = []

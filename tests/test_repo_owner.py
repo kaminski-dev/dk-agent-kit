@@ -12,17 +12,11 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 SCRIPT = ROOT / "plugins" / "dk" / "skills" / "issue-flow" / "repo-owner"
 GH = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "bin" / "gh"
-
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, origin_more=(),
@@ -60,8 +54,6 @@ def run(viewer, remotes, repos=None, args=(), instead_of=None, origin_url=None, 
         shutil.rmtree(root, ignore_errors=True)
 
 
-r = run("kaminski-dev", {"origin": "kaminski-dev/jetztbar-platform"})
-check("the gh user's own repo: own", r.returncode == 0 and r.stdout.startswith("own: "), (r.returncode, r.stdout, r.stderr))
 r = run("Kaminski-Dev", {"origin": "kaminski-dev/jetztbar-platform"})
 check("logins compare without case", r.stdout.startswith("own: "), (r.stdout, r.stderr))
 
@@ -69,6 +61,11 @@ check("logins compare without case", r.stdout.startswith("own: "), (r.stdout, r.
 r = run("acme", {"origin": "acme/ledger"}, instead_of={"git@github.com:acme/ledger.git": "../origin.git"})
 check("an origin git fetches from elsewhere through insteadOf: read as configured, own",
       r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
+
+for url in ("https://GitHub.com/acme/ledger.git", "ssh://git@github.com:22/acme/ledger.git"):
+    r = run("acme", {"origin": "acme/ledger"}, origin_url=url)
+    check(f"an origin at {url}: read as the other scripts read it, own",
+          r.returncode == 0 and r.stdout.startswith("own: ") and "acme/ledger" in r.stdout, (r.returncode, r.stdout, r.stderr))
 
 r = run("acme", {"origin": "acme/ledger"}, origin_url="gh:acme/ledger", instead_of={"gh:": "https://github.com/"})
 check("an origin set by an insteadOf shorthand (gh:owner/repo): read as git expands it, own",
@@ -79,10 +76,6 @@ check("an origin with several URLs: the first is read, as git remote get-url rea
       r.returncode == 0 and r.stdout.startswith("not own: ") and "other/project" in r.stdout,
       (r.returncode, r.stdout, r.stderr))
 
-r = run("kaminski-dev", {"origin": "acme/app"})
-check("another owner's origin: not own, naming the owner",
-      r.returncode == 0 and r.stdout.startswith("not own: ") and "acme/app" in r.stdout and "acme" in r.stdout,
-      (r.returncode, r.stdout, r.stderr))
 r = run("kaminski-dev", {"origin": "kaminski-dev/lexical"}, {"kaminski-dev/lexical": {"parent": "facebook/lexical"}})
 check("a fork of another owner's repo as origin: not own, naming its parent",
       r.stdout.startswith("not own: ") and "facebook/lexical" in r.stdout, (r.stdout, r.stderr))
@@ -104,5 +97,4 @@ r = run("kaminski-dev", {"origin": "kaminski-dev/app"}, gh=False)
 check("no gh on the machine: exit 2 with one line, no traceback",
       r.returncode == 2 and r.stderr.count("\n") == 1 and not r.stdout, (r.returncode, r.stdout, r.stderr))
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

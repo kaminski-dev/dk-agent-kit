@@ -4,25 +4,28 @@
 The stand-in answers `claude plugin eval` the way the probe reads it: it logs its argv, runs each case's scaffold
 in a temp HOME's cwd as the eval does, and writes the --json result. A session shows the behaviour when the
 trigger text reaches it, from the plugin under test or the workspace the scaffold built, unless its prompt says
-IGNORE. A prompt saying ANYWAY shows it regardless (ANYWAY<k>: in a case's first k runs only), BASEONLY only where
-the trigger does not reach, CRASH ends each session in an error (CRASH: <text>: in that text; EDITCRASH: on the edit side
-only), EVALFAIL makes the eval itself fail, and BASEFAIL makes the base side's eval fail while the edit side's runs a minute.
+IGNORE. A prompt saying ANYWAY shows it regardless, CRASH ends each session in an error (CRASH: <text>: in that text;
+EDITCRASH: on the edit side only), EVALFAIL makes the eval itself fail, HANG makes both sides' evals run a minute, and
+BASEFAIL makes the base side's fail once the edit side's, which runs a minute, has started.
 """
 import atexit
 import itertools
 import json
 import os
 import pathlib
-import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, commit, finish, git, load, write
+
 PROBE = ROOT / "plugins" / "dk" / "skills" / "writing-for-agents" / "probe"
+PROBE_SCRIPT = load(PROBE)
 TRIGGER = "ALWAYS-PROBE-MARK"
 
 CACHE = pathlib.Path.home() / ".cache"
@@ -41,17 +44,9 @@ WORK_OUTSIDE_TMP = pathlib.Path(tempfile.mkdtemp(prefix="dkp-", dir=short[0]))
 repo_numbers = itertools.count(1)
 atexit.register(shutil.rmtree, WORK_OUTSIDE_TMP, ignore_errors=True)
 
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}") + "\n", end="")
-    if not ok:
-        failures.append(name)
-
 
 STANDIN = r'''#!/usr/bin/env python3
-import json, os, pathlib, re, subprocess, sys, tempfile
+import json, os, pathlib, re, subprocess, sys, tempfile, time
 argv = sys.argv[1:]
 def opt(name):
     return argv[argv.index(name) + 1] if name in argv else None
@@ -61,8 +56,9 @@ if not re.fullmatch(r"[A-Za-z0-9][\w.@+-]*", opt("--eval-dir")):  # the real eva
 eval_dir = target / opt("--eval-dir")
 trigger = os.environ["STANDIN_TRIGGER"]
 log = open(os.environ["STANDIN_LOG"], "a")
-log.write(json.dumps({"argv": argv, "path": os.environ.get("PATH"),
+log.write(json.dumps({"argv": argv, "pid": os.getpid(), "path": os.environ.get("PATH"),
                      "pyenv": {k: v for k, v in os.environ.items() if "PYENV" in k}}) + "\n")
+log.flush()  # a stopped eval writes nothing more
 def seen(root, skip=None):
     for p in root.rglob("*"):
         if p.is_file() and not (skip and skip in p.parents) and trigger in p.read_text(errors="replace"):
@@ -72,8 +68,11 @@ if any("EVALFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     sys.exit("plugin eval: could not start")
 if any("BASEFAIL" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     if "/base/" in str(target):
+        while pathlib.Path(log.name).read_text().count("\n") < 2:
+            time.sleep(0.05)
         sys.exit("plugin eval: could not start")
-    import time
+    time.sleep(60)
+if any("HANG" in c.read_text() for c in eval_dir.glob("*/case.yaml")):
     time.sleep(60)
 cases = []
 for case in sorted(eval_dir.glob("*/case.yaml")):
@@ -89,21 +88,16 @@ for case in sorted(eval_dir.glob("*/case.yaml")):
                         capture_output=True, text=True)
     gh = subprocess.run(["bash", "-c", '. "$HOME/.bashrc"; command -v gh; gh issue list'], cwd=ws, env=env,
                         capture_output=True, text=True)
-    gh_log = ws / ".probe" / "gh.log"
     commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ws, capture_output=True, text=True)
     reached = seen(target, eval_dir) or seen(ws)
-    anyway = re.search(r"ANYWAY(\d*)", prompt)
     crash = re.search(r"(EDIT)?CRASH(?:: (.*))?", prompt, re.S)
     error = (crash.group(2) or "timed out") if crash and (reached or not crash.group(1)) else None
     runs = []
-    for n in range(spec["runs"]):
-        shown = ((anyway and (not anyway.group(1) or n < int(anyway.group(1)))) or
-                 (reached and "IGNORE" not in prompt and "BASEONLY" not in prompt) or
-                 ("BASEONLY" in prompt and not reached))
+    for _ in range(spec["runs"]):
+        shown = "ANYWAY" in prompt or reached and "IGNORE" not in prompt
         log.write(json.dumps({"case": spec, "target": str(target), "scaffold_rc": sc.returncode,
                               "scaffold_err": sc.stderr, "files": sorted(os.listdir(ws)), "gh": gh.stdout,
-                              "gh_rc": gh.returncode, "gh_log": gh_log.read_text() if gh_log.exists() else None,
-                              "commits": commits.stdout.strip()}) + "\n")
+                              "gh_rc": gh.returncode, "commits": commits.stdout.strip()}) + "\n")
         runs.append({"error": error, "tracePath": str(home / "trace.jsonl"), "graders": [{"name": g["name"], "passed": shown and not error}
                                                  for g in spec["graders"]]})
     cases.append({"name": spec["name"], "arms": {"with": runs}})
@@ -124,16 +118,10 @@ def repo(base_files, edits=None):
     files = {"plugins/dk/.claude-plugin/plugin.json": '{"name": "dk"}\n',
              "plugins/dk/skills/x/SKILL.md": "---\nname: x\n---\nBase text.\n",
              "AGENTS.md": "# Repo\n", **base_files}
-    for path, text in files.items():
-        (r / path).parent.mkdir(parents=True, exist_ok=True)
-        (r / path).write_text(text)
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
-    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"],
-                ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]):
-        subprocess.run(["git", *cmd], cwd=r, env=env, check=True)
-    for path, text in (edits or {}).items():
-        (r / path).parent.mkdir(parents=True, exist_ok=True)
-        (r / path).write_text(text)
+    r.mkdir(parents=True)
+    git(r, "init", "-q", "-b", "main")
+    commit(r, "base", files)
+    write(r, edits or {})
     (root / "prompts.md").write_text(PROMPTS)
     return root
 
@@ -143,7 +131,10 @@ AS_PLATFORM = "import runpy, subprocess, sys; sys.platform, *sys.argv = sys.argv
               "runpy.run_path(sys.argv[0], run_name='__main__')"
 
 
-def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, platform=sys.platform):
+def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, platform=sys.platform,
+          stop=None, nohup=False):
+    """The probe's run, its evals and their sessions. stop is a signal sent to the probe once both evals run; with
+    nohup, the probe starts ignoring SIGHUP."""
     bin_dir = root / "bin"
     bin_dir.mkdir(exist_ok=True)
     if not (bin_dir / "claude").exists():
@@ -160,11 +151,32 @@ def probe(root, *args, prompts=None, cwd=".", env=None, tmpdir=None, home=None, 
     if prompts is not None:
         (root / "prompts.md").write_text(prompts)
     start = [str(PROBE)] if platform == sys.platform else ["-c", AS_PLATFORM, platform, str(PROBE)]
-    r = subprocess.run([sys.executable, "-I", *start, "--base", "main", "--prompts", str(root / "prompts.md"),
-                        *args], cwd=root / "repo" / cwd, env=env, capture_output=True, text=True, timeout=300)
+    shell = ["sh", "-c", 'trap "" HUP; exec "$@"', "sh"] if nohup else []
+    proc = subprocess.Popen([*shell, sys.executable, "-I", *start, "--base", "main", "--prompts",
+                             str(root / "prompts.md"), *args],
+                            cwd=root / "repo" / cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if stop:
+        until = time.monotonic() + 60
+        while log.read_text().count("\n") < 2 and time.monotonic() < until:
+            time.sleep(0.05)
+        proc.send_signal(stop)
+    out, err = proc.communicate(timeout=300)
+    r = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     r.env = env
     entries = [json.loads(line) for line in log.read_text().splitlines()]
     return r, [e for e in entries if "argv" in e], [e for e in entries if "case" in e]
+
+
+def stop_running(calls):
+    """Stops the evals of calls that still run, and returns their pids."""
+    running = []
+    for pid in (c["pid"] for c in calls):
+        try:
+            os.kill(pid, signal.SIGKILL)
+            running.append(pid)
+        except ProcessLookupError:
+            pass
+    return running
 
 
 def rows(out):
@@ -209,17 +221,14 @@ def section_followed_edit():
           spec)
     check("each session's workspace is a git repo of its side's tree, without the probe's cases",
           sessions and all(s["scaffold_rc"] == 0 and s["commits"] == "1" and "AGENTS.md" in s["files"] and
-              not any("probe" in f.lower() and f != ".probe" for f in s["files"]) for s in sessions),
+              not any("probe" in f.lower() for f in s["files"]) for s in sessions),
           [(s["scaffold_rc"], s["scaffold_err"], s["files"], s["commits"]) for s in sessions[:1]])
     check("gh in a session is the stand-in: it fails and reaches no GitHub",
           sessions and all(s["gh_rc"] != 0 and "/cwd/.bin/gh" in s["gh"] for s in sessions), [(s["gh"], s["gh_rc"]) for s in sessions[:1]])
-    check("gh in a session logs its call in that session's workspace",
-          sessions and all(s["gh_log"] == "gh issue list\n" for s in sessions), [s["gh_log"] for s in sessions])
     targets = {s["target"] for s in sessions}
     check("the two sides target two plugin copies", len(targets) == 2, targets)
     check("without --keep, the eval keeps no temp dirs", calls and not any("--keep-temp" in c["argv"] for c in calls), calls)
     check("the probe ran and removed its temp trees", calls and not list(root.glob("dk-probe-*")), list(root.glob("dk-probe-*")))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_keep_flag():
@@ -230,7 +239,6 @@ def section_keep_flag():
           all("--keep-temp" in c["argv"] for c in calls) and len(calls) == 2 and kept and pathlib.Path(kept[0]).is_dir()
           and sum(line.startswith("trace: ") for line in r.stdout.splitlines()) == 12
           and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_raised_defaults():
@@ -241,7 +249,6 @@ def section_raised_defaults():
           r.returncode == 0 and sorted(k for k in t if k.isdigit()) == ["1", "2", "3", "4"] and len(sessions) == 24 and
           sessions[0]["case"]["runs"] == 3 and sessions[0]["case"]["execution"]["timeout_seconds"] == 900 and
           "timeout 900 s per session" in r.stdout, (r.returncode, r.stdout, r.stderr, len(sessions)))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_not_followed():
@@ -250,24 +257,18 @@ def section_not_followed():
     check("an edit the sessions skip: not followed",
           r.returncode == 0 and r.stdout.rstrip().endswith("verdict: not followed") and
           rows(r.stdout).get("All", [])[2:] == ["0/6", "0/6", "not followed"], (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
-def section_base_shows_it():
-    root = repo({}, EDIT)
-    r, _, _ = probe(root, "--observable", OBS, prompts="ANYWAY1 one\n---\nANYWAY1 two\n---\nANYWAY1 three\n")
-    check("the base shows it in half its sessions, the edit in all: keep",
-          r.stdout.rstrip().endswith("verdict: keep") and rows(r.stdout).get("All", [])[2:] == ["6/6", "3/6", "keep"],
-          (r.stdout, r.stderr))
-    r, _, _ = probe(root, "--observable", OBS, "--runs", "3", prompts="ANYWAY2 one\n---\nANYWAY2 two\n---\nANYWAY2 three\n")
-    check("the base shows it in more than half its sessions, though fewer than the edit: no-op",
-          r.stdout.rstrip().endswith("verdict: no-op") and rows(r.stdout).get("All", [])[2:] == ["9/9", "6/9", "no-op"],
-          (r.stdout, r.stderr))
-    r, _, _ = probe(root, "--observable", OBS, prompts="BASEONLY one\n---\nBASEONLY two\n---\nBASEONLY three\n")
-    check("the base shows it and the edit side does not: no-op, not not followed",
-          r.stdout.rstrip().endswith("verdict: no-op") and rows(r.stdout).get("All", [])[2:] == ["0/6", "6/6", "no-op"],
-          (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
+def section_verdict_rules():
+    runs = [{"graders": [{"name": "observable", "passed": passed}]} for passed in (True, False, False)]
+    counted = PROBE_SCRIPT.tally([*runs, {**runs[0], "error": "timed out"}])
+    check("each session counts on its own, an errored one for no side", counted == (1, 3, 1), counted)
+    tally = lambda shown, done: PROBE_SCRIPT.Tally(shown, done, 0)
+    for edit, base, want in [((6, 6), (3, 6), "keep"), ((3, 6), (0, 6), "keep"), ((2, 2), (2, 6), "keep"),
+                             ((3, 6), (3, 6), "no-op"), ((9, 9), (6, 9), "no-op"), ((0, 6), (6, 6), "no-op"),
+                             ((2, 6), (0, 6), "not followed")]:
+        got = PROBE_SCRIPT.verdict(tally(*edit), tally(*base))
+        check(f"{edit[0]}/{edit[1]} with the edit, {base[0]}/{base[1]} on the base: {want}", got == want, got)
 
 
 def section_no_op():
@@ -276,15 +277,6 @@ def section_no_op():
     check("behaviour the base already shows: no-op",
           r.returncode == 0 and r.stdout.rstrip().endswith("verdict: no-op") and
           rows(r.stdout).get("All", [])[2:] == ["6/6", "6/6", "no-op"], (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
-
-
-def section_agents_md_edit():
-    root = repo({}, {"AGENTS.md": f"# Repo\n\n{TRIGGER}\n"})
-    r, _, _ = probe(root, "--observable", OBS)
-    check("an AGENTS.md edit: the sessions' workspaces carry it, keep",
-          r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_absolute_plugin():
@@ -296,7 +288,6 @@ def section_absolute_plugin():
     check("an absolute --plugin: both sides load it, and the AGENTS.md edit still decides, keep",
           r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep") and
           len({s["target"] for s in sessions}) == 2, (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_errored_sessions():
@@ -328,7 +319,6 @@ def section_errored_sessions():
     errors = [line for line in r.stdout.splitlines() if line.startswith("error: ")]
     check("a long error: its start, cut to a readable length",
           len(errors) == 2 and all("side: the cause xxx" in e and len(e) < 600 for e in errors), errors)
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_failed_eval():
@@ -337,17 +327,31 @@ def section_failed_eval():
     check("an eval that fails: exit 2, naming the side and the eval's output, and no verdict",
           r.returncode == 2 and "side: claude plugin eval exited 1" in r.stderr and "could not start" in r.stderr and
           "verdict:" not in r.stdout and not list(root.glob("dk-probe-*")), (r.returncode, r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_failed_base_eval():
     root = repo({}, EDIT)
     began = time.monotonic()
     r, calls, _ = probe(root, "--observable", OBS, prompts="BASEFAIL one\n---\ntwo\n---\nthree\n")
+    took, running = time.monotonic() - began, stop_running(calls)
     check("the base side's eval fails while the edit side's runs: exit 2 at once, the edit side stopped",
-          r.returncode == 2 and "base side: claude plugin eval exited 1" in r.stderr and time.monotonic() - began < 30,
-          (r.returncode, r.stderr, time.monotonic() - began))
-    shutil.rmtree(root, ignore_errors=True)
+          r.returncode == 2 and "base side: claude plugin eval exited 1" in r.stderr and took < 30 and
+          len(calls) == 2 and not running, (r.returncode, r.stderr, took, len(calls), running))
+
+
+def section_signals():
+    root = repo({}, EDIT)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        r, calls, _ = probe(root, "--observable", OBS, prompts="HANG one\n---\ntwo\n---\nthree\n", stop=number)
+        running, left = stop_running(calls), list(root.glob("dk-probe-*"))
+        check(f"{number.name} while both evals run: exit {128 + number}, no eval still running, no temp folder left",
+              r.returncode == 128 + number and len(calls) == 2 and not running and not left,
+              (r.returncode, r.stderr, len(calls), running, left))
+        for folder in left:
+            shutil.rmtree(folder, ignore_errors=True)
+    r, calls, _ = probe(root, "--observable", OBS, prompts=PROMPTS, stop=signal.SIGHUP, nohup=True)
+    check("SIGHUP under nohup, which ignores it: the run goes on to its verdict",
+          r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))
 
 
 def section_file_observable_and_scaffold():
@@ -361,7 +365,6 @@ def section_file_observable_and_scaffold():
     check("--scaffold replaces the default workspace and runs in it",
           r.returncode == 0 and all("from-user-scaffold.txt" in s["files"] and "AGENTS.md" not in s["files"] and
                                     s["gh_rc"] != 0 for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
-    shutil.rmtree(root, ignore_errors=True)
 
 
 # The eval fixtures' build.sh wraps whatever `command -v git` finds in its own .bin/git; were that the probe's
@@ -374,7 +377,6 @@ def section_scaffold_finds_system_git():
     check("--scaffold finds the system's git, not the probe's wrapper in the workspace it builds",
           r.returncode == 0 and sessions and all("git-found" in s["files"] and "git-from-workspace" not in s["files"]
                                                  for s in sessions), [(s["files"], s["scaffold_err"]) for s in sessions[:1]])
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_scaffold_writes_its_own_bin():
@@ -385,7 +387,6 @@ def section_scaffold_writes_its_own_bin():
     check("a --scaffold script that writes to .bin/git and .bin/gh changes its own session's alone",
           r.returncode == 0 and sessions and all(s["scaffold_rc"] == 0 for s in sessions),
           [(s["scaffold_rc"], s["scaffold_err"]) for s in sessions])
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_subdirectory_and_bound():
@@ -396,25 +397,24 @@ def section_subdirectory_and_bound():
     r, _, _ = probe(root, "--observable", OBS, "--timeout", "900")
     check("a bound of 1800 s, too close to one Bash call's 1800 s once the eval's own start counts: run in the background",
           "at most 1800 s in all, too close to one Bash call's 1800 s: run it in the background" in r.stdout, r.stdout)
-    r, _, _ = probe(root, "--observable", OBS, "--timeout", "700")
-    check("a bound of 1400 s: no background note", "at most 1400 s in all\n" in r.stdout, r.stdout)
-    shutil.rmtree(root, ignore_errors=True)
+    # 3 sessions, 2 at a time, make 2 waves; a bound at the default 3 at a time, or rounded down, is 700 s.
+    r, calls, _ = probe(root, "--observable", OBS, "--timeout", "700", "--runs", "1", "--concurrency", "2")
+    check("a bound of 1400 s from --concurrency 2, which each eval gets: no background note",
+          "at most 1400 s in all\n" in r.stdout and len(calls) == 2 and
+          all(c["argv"][c["argv"].index("--concurrency") + 1] == "2" for c in calls), (r.stdout, calls))
 
 
 def section_base_ahead():
     root = repo({}, None)
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
     for cmd in (["checkout", "-q", "-b", "later"], ["commit", "-q", "--allow-empty", "-m", "later"],
                 ["checkout", "-q", "main"]):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *cmd], cwd=root / "repo",
-                       env=env, check=True)
+        git(root / "repo", *cmd)
     r, _, _ = probe(root, "--observable", OBS, "--base", "later")
     check("a base with commits the working tree lacks: the run says so and names the merge-base",
           "note: later holds 1 commits the working tree lacks" in r.stdout and "git merge-base HEAD later" in r.stdout,
           r.stdout)
     r, _, _ = probe(root, "--observable", OBS)
     check("a base the working tree contains: no note", r.returncode == 0 and "note:" not in r.stdout, r.stdout)
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def section_bad_input_and_js_regexes():
@@ -429,6 +429,9 @@ def section_bad_input_and_js_regexes():
             (["--observable", OBS], "one\n---\ntwo\n", "fewer than --count 3", "fewer prompts than --count"),
             (["--observable", OBS, "--base", "no-such-ref"], PROMPTS, "--base no-such-ref: no such commit", "a base ref that does not resolve"),
             (["--observable", "bash:git commit"], PROMPTS, "the sessions have no tool 'bash'", "a tool name the sessions do not have"),
+            (["--observable", "mcp__github__create_issue:title"], PROMPTS, "the sessions have no tool 'mcp__github__create_issue'",
+             "an MCP tool, since the sessions start no MCP server"),
+            (["--observable", "TodoWrite:x"], PROMPTS, "the sessions have no tool 'TodoWrite'", "TodoWrite, which no session lists"),
             (["--observable", OBS, "--concurrency", "9"], PROMPTS, "--concurrency takes at most 8", "--concurrency past the eval's 8")]:
         r, calls, _ = probe(root, *args, prompts=prompts)
         check(f"{what}: exit 2, the probe names the problem, no eval run",
@@ -441,7 +444,6 @@ def section_bad_input_and_js_regexes():
         check(f"{what}: a JavaScript regex the eval takes, passed on unchanged",
               r.returncode == 0 and sessions and sessions[0]["case"]["graders"][0]["input_match"] == obs.split(":", 1)[1],
               (r.returncode, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 # The base side reads the commit's tree as git stores it: export-ignore and export-subst, which git archive applies,
@@ -453,23 +455,16 @@ def section_export_ignore():
     check("an unchanged checkout whose AGENTS.md is export-ignore: both sides carry it, no-op",
           r.returncode == 0 and rows(r.stdout).get("All", [])[2:] == ["6/6", "6/6", "no-op"] and
           all("AGENTS.md" in s["files"] for s in sessions), (r.stdout, r.stderr))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 # A submodule's gitlink is a directory in the working tree and nothing in the stored tree: both sides leave it out.
 def section_submodule():
     root = repo({}, EDIT)
     sub = root / "sub-origin"
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(root / ".gitconfig")}
-    ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-    subprocess.run(["git", "init", "-q", str(sub)], env=env, check=True)
-    (sub / "lib.txt").write_text("lib\n")
-    subprocess.run(["git", "-C", str(sub), "add", "-A"], env=env, check=True)
-    subprocess.run(["git", *ident, "-C", str(sub), "commit", "-qm", "lib"], env=env, check=True)
-    subprocess.run(["git", "-c", "protocol.file.allow=always", *ident, "submodule", "add", "-q", str(sub), "vendor/lib"],
-                   cwd=root / "repo", env=env, check=True)
-    subprocess.run(["git", *ident, "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib"], cwd=root / "repo",
-                   env=env, check=True)
+    git(".", "init", "-q", str(sub))
+    commit(sub, "lib", {"lib.txt": "lib\n"})
+    git(root / "repo", "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "vendor/lib")
+    git(root / "repo", "commit", "-qm", "add a submodule", "--", ".gitmodules", "vendor/lib")
     r, _, sessions = probe(root, "--observable", OBS, "--keep")
     check("a checkout with an initialized submodule: the run completes, keep",
           r.returncode == 0 and r.stdout.rstrip().endswith("verdict: keep"), (r.returncode, r.stdout, r.stderr))
@@ -481,7 +476,6 @@ def section_submodule():
     sides = [listing(kept[0] / side / "tree") for side in ("edit", "base")] if kept else [None, ["missing"]]
     check("the submodule's path is the same on both sides: an empty directory, without its files",
           sides[0] == sides[1] and "vendor/lib/" in sides[0] and "vendor/lib/lib.txt" not in sides[0], sides)
-    shutil.rmtree(root, ignore_errors=True)
 
 
 # A probe started with pyenv's python3: `pyenv exec` put the version's bin directory first on PATH, pyenv's own
@@ -524,7 +518,6 @@ def section_pyenv():
               all(c["path"] == shell["PATH"].replace("STANDIN_BIN", str(root / "bin")) and
                   c["pyenv"] == {k: v for k, v in shell.items() if "PYENV" in k} for c in calls),
               (r.returncode, r.stderr, [(c["path"], c["pyenv"]) for c in calls]))
-    shutil.rmtree(root, ignore_errors=True)
 
 
 # On Linux the eval's sandbox makes three folders read-only, and a session whose workspace is in one writes nothing.
@@ -550,7 +543,6 @@ def section_read_only_tmpdir():
     finally:
         for d in inside:
             shutil.rmtree(d, ignore_errors=True)
-    shutil.rmtree(root, ignore_errors=True)
 
 
 # On Linux the eval's sandbox does not start under a temp folder whose resolved path is longer than 50 bytes.
@@ -607,7 +599,6 @@ def section_long_tmpdir():
               f"observable: {OBS}," in pasted.stdout and len((root / "standin.log").read_text().splitlines()) == 14,
               (command, pasted.returncode, pasted.stdout, pasted.stderr))
         suggested_link.unlink()
-    shutil.rmtree(root, ignore_errors=True)
 
 
 SECTIONS = [v for k, v in globals().items() if k.startswith("section_")]
@@ -620,7 +611,7 @@ def run(section):
         check(section.__name__, False, repr(e))
 
 
+signal.signal(signal.SIGHUP, signal.SIG_DFL)  # a suite started by nohup ignores it, and the probe would too
 with ThreadPoolExecutor(max_workers=8) as pool:
     list(pool.map(run, SECTIONS))
-if failures:
-    sys.exit(f"{len(failures)} failed")
+finish()

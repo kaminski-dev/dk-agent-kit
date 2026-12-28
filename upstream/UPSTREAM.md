@@ -40,12 +40,12 @@ Each vendored or ported file, the commit it was taken from, and whether it was c
 | dk file | Upstream path | Changes |
 |---|---|---|
 | skills/blast-radius | pstack/skills/blast-radius | adapted |
-| skills/ordering-check | pstack/skills/create-formal-verification-skill, pstack/skills/statechart | adapted |
+| skills/ordering-check | pstack/skills/create-formal-verification-skill, pstack/skills/statechart/SKILL.md | adapted |
 | skills/ordering-check/tla-toolchain | pstack/skills/statechart/scripts/statechart | adapted |
 | skills/retro correct step, rule-to-check table | pstack/skills/correct | adapted |
-| agents/reviewer Empty Test, Defensive Interior, Swallowed Error (moved from code-review, #174) | pstack/skills/principle-test-behavior-not-implementation, pstack/skills/principle-boundary-discipline, pstack/skills/principle-fix-root-causes | adapted |
+| agents/reviewer Empty Test, Defensive Interior, Swallowed Error | pstack/skills/principle-test-behavior-not-implementation, pstack/skills/principle-boundary-discipline, pstack/skills/principle-fix-root-causes | adapted |
 | skills/verify/performance.md | pstack/skills/benchmark-checklist, pstack/skills/principle-explain-the-number | adapted |
-| skills/pr diagram rules | pstack/skills/statechart, pstack/skills/ketchup | adapted |
+| skills/pr diagram rules | pstack/skills/statechart/SKILL.md, pstack/skills/ketchup | adapted |
 | skills/verify-doc-check | pstack/skills/maintain-verification-skill | adapted |
 | agents/comment-reviewer | pstack/agents/comment-sicko.md | adapted |
 

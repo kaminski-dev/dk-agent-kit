@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, finish
+
 BUILD = ROOT / "plugins" / "dk" / "evals" / "_fixture" / "build.sh"
 
 SITECUSTOMIZE = """\
@@ -24,14 +26,6 @@ def getpwuid(uid):
 pwd.getpwuid = getpwuid
 """
 
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
-
 
 def contents_by_path(root):
     return {str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
@@ -39,7 +33,7 @@ def contents_by_path(root):
 
 def build(tmp, home_in_tmp, passwd_home_in_tmp):
     passwd = f"{tmp}/{passwd_home_in_tmp}" if passwd_home_in_tmp else ""
-    env = {"PATH": f"{tmp}/stub:{os.environ['PATH']}", "HOME": f"{tmp}/{home_in_tmp}", "TERM": "dumb",
+    env = {"PATH": os.environ["PATH"], "HOME": f"{tmp}/{home_in_tmp}", "TERM": "dumb",
            "PYTHONPATH": f"{tmp}/stub", "PYTHONDONTWRITEBYTECODE": "1", "PASSWD_HOME": passwd}
     return subprocess.run(["bash", str(BUILD), "app", "353-briefed"], cwd=tmp / "work" / "cwd", env=env,
                           capture_output=True, text=True)
@@ -52,9 +46,6 @@ def make_homes_and_stubs(tmp):
         (tmp / "home" / rc).write_text("# the user's own\n")
     (tmp / "link").symlink_to("home")
     (tmp / "stub" / "sitecustomize.py").write_text(SITECUSTOMIZE)
-    # macOS has no getent.
-    (tmp / "stub" / "getent").write_text("#!/bin/sh\nexit 127\n")
-    (tmp / "stub" / "getent").chmod(0o755)
 
 
 for name, home, passwd_home in (
@@ -91,5 +82,4 @@ for name, passwd_home in (("HOME is another folder", "home"), ("the user has no 
         after = contents_by_path(tmp / "home")
         check(f"{name}: the user's home is unchanged", after == before, sorted(after))
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

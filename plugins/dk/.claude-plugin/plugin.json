@@ -1,6 +1,6 @@
 {
   "name": "dk",
-  "description": "Daniel Kaminski's engineering skills: issue → worktree → TDD → review → verified PR into pre-main. Adapted from mattpocock/skills, pstack and HumanLayer.",
+  "description": "Daniel Kaminski's engineering skills: issue → worktree → TDD → review → verified PR into pre-main. Adapted from the projects the README at github.com/kaminski-dev/dk-agent-kit credits.",
   "author": { "name": "Daniel Kaminski" },
   "license": "MIT"
 }

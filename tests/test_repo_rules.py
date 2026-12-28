@@ -9,26 +9,17 @@ untracked, as tests/run.py reads them) and run against fixture diffs first. With
 say so: CI fetches the full history for them.
 """
 import fnmatch
-import importlib.util
 import pathlib
 import re
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("run", ROOT / "tests" / "run.py")
-run = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(run)
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+import run
+from _lib import ROOT, check, finish
 
 BASE = "origin/main"
 GUARD = "plugins/dk-guard/"
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 def untested(paths, deleted=()):
@@ -46,20 +37,11 @@ def untested(paths, deleted=()):
 
 
 def as_is(upstream):
-    """The paths under plugins/dk that UPSTREAM.md records as identical to their upstream."""
-    out = []
-    for line in upstream.splitlines():
-        cells = [c.strip() for c in line.split("|")]
-        if len(cells) != 5 or cells[3] != "as-is":
-            continue
-        prefix = "skills/"  # a bare name is a skill, or lies beside the item before it
-        for item in filter(None, (i.split() for i in cells[1].split(","))):
-            name = item[0].strip("`")
-            if name.startswith(("skills/", "agents/")):
-                prefix = name.split("/")[0] + "/"
-                name = name.split("/", 1)[1]
-            out.append("plugins/dk/" + prefix + name)
-    return out
+    """The paths under plugins/dk that UPSTREAM.md records as identical to their upstream, one per row. A bare name
+    is a skill."""
+    rows = [[c.strip() for c in line.split("|")] for line in upstream.splitlines()]
+    names = [r[1] for r in rows if len(r) == 5 and r[3] == "as-is"]
+    return ["plugins/dk/" + (n if n.startswith(("skills/", "agents/")) else "skills/" + n) for n in names]
 
 
 def stale_as_is(paths, upstream):
@@ -97,10 +79,11 @@ FIXTURE = """## a/b (MIT) @ 1234567
 ## c/d (MIT) @ 89abcde
 | dk file | Upstream path | Changes |
 |---|---|---|
-| agents/locator, finder, skills/pr diagram rules | x, y, z | as-is |
+| agents/locator | x | as-is |
+| skills/pr | y | as-is |
 """
 check("fixture: the as-is rows' paths", as_is(FIXTURE) == [
-    "plugins/dk/skills/grilling", "plugins/dk/agents/locator", "plugins/dk/agents/finder", "plugins/dk/skills/pr"],
+    "plugins/dk/skills/grilling", "plugins/dk/agents/locator", "plugins/dk/skills/pr"],
       as_is(FIXTURE))
 check("fixture: a change inside an as-is skill is named",
       stale_as_is(["plugins/dk/skills/grilling/SKILL.md"], FIXTURE) == ["plugins/dk/skills/grilling"])
@@ -124,7 +107,6 @@ else:
     for path in stale_as_is(paths, upstream):
         check(f"diff: {path} is not as-is", False,
               "it changed since origin/main: turn its Changes cell in upstream/UPSTREAM.md into `adapted`")
-    check(f"diff: {len(paths)} paths changed since {BASE} read", True)
 
 # Apache-2.0 asks a changed file to say so: each HumanLayer file's marker carries its "Modified" notice.
 marked = [p for p in sorted((ROOT / "plugins" / "dk").rglob("*.md")) if "Adapted from humanlayer/" in p.read_text()]
@@ -154,5 +136,4 @@ unsafe = [f"{p.relative_to(ROOT)}:{n}" for d in ("tests", "plugins", "upstream")
           for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1) if 'cd "$(mktemp' in line]
 check("no script enters a temp directory it may have failed to make", not unsafe, unsafe)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

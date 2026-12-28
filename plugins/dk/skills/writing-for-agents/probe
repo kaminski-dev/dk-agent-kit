@@ -13,7 +13,7 @@ The session's workspace is a git repo of its side's tree, so an AGENTS.md or doc
 
 PROMPTS is a file of prompts separated by lines of `---`; the first --count (default 3) are used, each run --runs
 times per side (default 2). The observable is read from the session's record, never from its final message:
-  TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it, or an mcp__ tool) whose input,
+  TOOL:REGEX       a call of TOOL (Bash, Write, Skill, ... as the eval spells it) whose input,
                    as compact JSON ({"command":"git commit -m ..."}), REGEX finds; the eval reads REGEX as
                    JavaScript and the probe checks it with Python first, so write it in the syntax both take:
                    no inline flags such as (?i), named groups as (?<word>...), no [^] or [] classes
@@ -25,11 +25,9 @@ A probe started with pyenv's python3 hands the sessions its environment without 
 interpreter, PYENV_VERSION included (a `pyenv shell` choice too): a session's python3 resolves through the shims, as
 in an eval started from the shell, since the eval's sandbox blocks a pyenv version's libpython.
 
-On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`) and a TMPDIR outside /tmp, /var/tmp
-and /dev/shm, which it makes read-only: a session there could write nothing in its workspace, so the probe stops before
-the first one. An unset TMPDIR means /tmp. The probe also stops on a TMPDIR whose path, links resolved, is longer than
-MAX_TEMP_BYTES bytes: the sandbox does not start under it, and no shell command runs. Either refusal prints the command to run
-instead, or the folder to choose when $HOME/.cache/dk-eval would not work either. `claude plugin eval` checks neither.
+On Linux the sandbox needs bubblewrap and socat (`apt install bubblewrap socat`). The probe refuses a TMPDIR the sandbox
+cannot use (in /tmp, the default, /var/tmp or /dev/shm, or too long a path) and prints the command to run instead, or
+the folder to choose. `claude plugin eval` checks neither.
 
 Each session ends at --timeout seconds (default 600). The run prints that timeout and its bound before the first
 session (1200 s with the defaults); give the call that runs it a timeout above the bound, or run it in the
@@ -58,12 +56,13 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 
-TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "TodoWrite", "Bash", "Write", "Edit"]
+TOOLS = ["Read", "Glob", "Grep", "Skill", "Agent", "Bash", "Write", "Edit"]
 GRANTED = ["Bash", "Write", "Edit"]
 CASES = "probe-cases"
 MAX_CONCURRENCY = 8  # the eval's own limit
@@ -82,7 +81,7 @@ WS=$PWD
 git=$(command -v git)
 # The macOS sandbox resolves plain git to the xcrun shim, which cannot run there.
 if [ "$(uname)" = Darwin ] && [ "$git" = /usr/bin/git ]; then git=$(xcrun --find git); fi
-mkdir -p .bin .probe
+mkdir -p .bin
 printf '%s\\n' "$git" > .bin/.git-path
 wrapper={wrapper}
 for tool in git gh; do {place}; done
@@ -97,7 +96,6 @@ if [ "${0##*/}" = git ]; then
   IFS= read -r git < "${0%/*}/.git-path"
   exec "$git" "$@"
 fi
-echo "gh $*" >> "${0%/*}/../.probe/gh.log"
 echo "gh: no GitHub in a probe session" >&2
 exit 1
 """
@@ -108,7 +106,7 @@ COPY = 'cp "$wrapper" ".bin/$tool" && chmod u+w ".bin/$tool"'
 DEFAULT_WORKSPACE = """PATH="$WS/.bin:$PATH"
 cp -R "$PROBE_TREE/." .
 git init -q
-printf '.bin/\\n.probe/\\n' >> .git/info/exclude
+echo .bin/ >> .git/info/exclude
 git add -A
 git -c user.name=probe -c user.email=probe@example.invalid commit -qm "the probe side's tree"
 """
@@ -136,8 +134,8 @@ def observable_grader(spec):
     if spec.startswith("file:"):
         return {"name": "observable", "type": "regex", "target": {"source": "file", "path": m.group(1)},
                 "pattern": regex, "flags": "m"}
-    if m.group(1) not in TOOLS and not m.group(1).startswith("mcp__"):
-        fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)} and mcp__ tools")
+    if m.group(1) not in TOOLS:
+        fail(f"observable {spec!r}: the sessions have no tool {m.group(1)!r}; they have {', '.join(TOOLS)}")
     return {"name": "observable", "type": "tool_used", "tool": m.group(1), "input_match": regex, "min": 1}
 
 
@@ -154,17 +152,13 @@ def shell_env(env):
     root = pathlib.Path(env["PYENV_ROOT"])
     homes = {root, pathlib.Path(env.get("_PYENV_INSTALL_PREFIX") or root)}
 
-    def version_bin(d):
-        home = d.parent.parent.parent.parent if d.parent.parent.name == "envs" else d.parent.parent
-        return d.name == "bin" and home == root / "versions"
+    def added(d):
+        return d.name == "bin" and d.is_relative_to(root / "versions") or any(
+            d == h / "libexec" or d.name == "bin" and d.is_relative_to(h / "plugins") for h in homes)
 
-    def pyenv_own(d):
-        return (d.name == "libexec" and d.parent in homes or
-                d.name == "bin" and d.parent.parent.name == "plugins" and d.parent.parent.parent in homes)
-
-    if not version_bin(path[0]):
+    if not (path[0].is_relative_to(root / "versions") and added(path[0])):
         return dict(env)
-    while path and (version_bin(path[0]) or pyenv_own(path[0])):
+    while path and added(path[0]):
         path.pop(0)
     return {**{k: v for k, v in env.items() if k not in PYENV_EXEC_VARS}, "PATH": os.pathsep.join(map(str, path))}
 
@@ -291,8 +285,7 @@ def one_line(text, width=60):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(description=__doc__.replace("MAX_TEMP_BYTES", str(MAX_TEMP_BYTES)),
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--base", required=True, help="the ref without the edit")
     p.add_argument("--prompts", required=True, type=pathlib.Path, help="prompts, separated by lines of ---")
     p.add_argument("--observable", required=True, help="TOOL:REGEX or file:PATH:REGEX")
@@ -340,6 +333,9 @@ def main(argv):
     ahead = git("-C", str(root), "rev-list", "--count", f"HEAD..{base_full}").stdout.decode().strip()
 
     refuse_unusable_temp()
+    for number in (signal.SIGTERM, signal.SIGHUP):  # so the evals and the temp folder go on a kill too
+        if signal.getsignal(number) != signal.SIG_IGN:  # nohup's choice stands
+            signal.signal(number, lambda n, _: sys.exit(128 + n))
     work = pathlib.Path(tempfile.mkdtemp(prefix="dk-probe-"))
     try:
         trees = {"edit": work / "edit" / "tree", "base": work / "base" / "tree"}
@@ -364,11 +360,11 @@ def main(argv):
 
         procs = {}
         env = shell_env(os.environ)
-        for name, (argv, _) in sides.items():
-            with open(work / name / "eval.log", "w") as log:
-                procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
         runs = {}
         try:
+            for name, (argv, _) in sides.items():
+                with open(work / name / "eval.log", "w") as log:
+                    procs[name] = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
             while len(runs) < len(procs):  # a failed side fails the run at once, whichever side it is
                 for name, proc in procs.items():
                     if name in runs or proc.poll() is None:

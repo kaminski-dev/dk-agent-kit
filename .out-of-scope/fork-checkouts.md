@@ -4,7 +4,7 @@ The kit's scripts take the repo they ask `gh` about from the checkout's `origin`
 
 ## Why this is out of scope
 
-`batch.py`, `pr-wait` and `ready.py` each read `owner/repo` from `origin`'s configured URL in `origin_repo()` and set it as `GH_REPO` before their first `gh` call (`pr-wait` takes `--repo` or a PR URL ahead of `origin`); `dk-gc`'s `slug_of()` reads it with the same pattern. The URL must name the host `github.com`, in any case, with or without an ssh port:
+`batch.py`, `pr-wait`, `ready.py` and dk:post-deploy-check's `due` each take `owner/repo` from `origin`'s configured URL through `origin_repo()` in dk:issue-flow's `repo-owner`, and `preflight.py` through `ready.py`; they set it as `GH_REPO` before their first `gh` call (`pr-wait` takes `--repo` or a PR URL ahead of `origin`); `dk-comment-edit`'s `origin_repo()`, `dk-gc`'s `slug_of()` and the session baseline's `pin_gh_repo()` read it with the same pattern. The URL must name the host `github.com`, in any case, with or without an ssh port:
 
 | origin URL | repo |
 |---|---|
@@ -16,11 +16,11 @@ The alternative, letting `gh` resolve the repo itself (even with an inherited `G
 What each unsupported shape does:
 
 - **Fork**: the scripts ask about the fork. `pr-wait` given a bare PR number, with no `--repo` and no PR URL, fails loudly, since the PR is on the upstream; given either, it watches the upstream PR. `ready.py` lists the fork's issues without an error.
-- **ssh alias or GHE host**: no repo is found, and every script stops before its first `gh` call. `dk-gc` keeps everything in such a checkout.
+- **ssh alias or GHE host**: no repo is found, and every script stops before its first `gh` call. `dk-gc` keeps everything in such a checkout, and the session baseline drops `GH_REPO` and lets `gh` pick the repo.
 
 ## If a real case shows up
 
-The override would be `git config dk.repo <owner/repo>`, read before the URL in each `origin_repo()` copy and in `dk-gc`'s `slug_of()`. `tests/test_skills.py` compares the `origin_repo()` copies whole, but only the pattern line of `slug_of()`, so that check would need to cover the override in `dk-gc` too. The skill text needs no new flag.
+The override would be `git config dk.repo <owner/repo>`, read before the URL in both `origin_repo()` functions (`repo-owner`, `dk-comment-edit`) and in `dk-gc`'s `slug_of()` and the baseline's `pin_gh_repo()`. `tests/test_skills.py` compares only the pattern of the four, so that check would need to cover the override too. The skill text needs no new flag.
 
 ## Prior requests
 

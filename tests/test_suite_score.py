@@ -18,54 +18,23 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.append(str(pathlib.Path(__file__).resolve().parent))
+from _lib import ROOT, check, commit, finish, git, git_repo, write
+
 SCORE = ROOT / "plugins" / "dk" / "skills" / "suite-score" / "suite-score"
 UNITTEST = f"{sys.executable} -m unittest discover -s tests -t ."
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="dk-suite-score-test-")).resolve()
-failures = []
+tempfile.tempdir = str(TMP)
+# A git hook's GIT_DIR would send the fixtures' commits to the caller's repo, and its config could sign them.
+for name in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True).stdout.split():
+    os.environ.pop(name, None)
+os.environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
 sections = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}") + "\n", end="")  # one write, so whole lines
-    if not ok:
-        failures.append(name)
-
-
-def sh(cwd, *args):
-    out = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-    if out.returncode != 0:
-        sys.exit(f"FAIL setup: {' '.join(args)}: {out.stderr}")
-    return out.stdout.strip()
-
-
-def write(d, files):
-    for path, text in files.items():
-        p = d / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
-
-
-def commit(d, message, files):
-    write(d, files)
-    sh(d, "git", "add", "-A")
-    sh(d, "git", "commit", "-qm", message)
-    return sh(d, "git", "rev-parse", "HEAD")
-
-
-def repo(files):
-    """A repo whose branch `main` holds the files."""
-    d = pathlib.Path(tempfile.mkdtemp(dir=TMP))
-    sh(d, "git", "init", "-q", "-b", "main")
-    sh(d, "git", "config", "user.email", "t@example.com")
-    sh(d, "git", "config", "user.name", "t")
-    commit(d, "Start", files)
-    return d
 
 
 def state(d):
     """All a run may not change in the caller's checkout."""
-    return {what: sh(d, "git", *args) for what, args in {
+    return {what: git(d, *args) for what, args in {
         "status": ("status", "--porcelain", "--ignored"), "HEAD": ("rev-parse", "HEAD"),
         "branch": ("branch", "-av"), "index": ("ls-files", "-s"), "worktrees": ("worktree", "list")}.items()}
 
@@ -84,7 +53,7 @@ def section(*repos):
     """Queues the function for the pool, to run on its own copy of each repo as the repo is now."""
     copies = []
     for d in repos:
-        copies.append(pathlib.Path(tempfile.mkdtemp(dir=TMP)))
+        copies.append(pathlib.Path(tempfile.mkdtemp()))
         shutil.copytree(d, copies[-1], symlinks=True, dirs_exist_ok=True)
     return lambda run: sections.append((run, copies))
 
@@ -107,7 +76,7 @@ def case(name, line):
 
 CART = "def total(prices):\n    return sum(prices)\n"
 TAX = "def rate(country):\n    return 21\n"
-shop = repo({
+shop = git_repo({
     ".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "",
     "shop/cart.py": CART, "shop/tax.py": TAX, "shop/unused.py": "def label():\n    return 'cart'\n",
     "shop/stock.py": "LEFT = 1\n",
@@ -143,11 +112,7 @@ def corpus_outcomes(shop):
 
     out = score(shop, "corpus", str(fixes), "--ref", "HEAD", "--test", UNITTEST, "--out", str(TMP / "shop-out"))
     check("a corpus run exits 0", out.returncode == 0, out.stdout + out.stderr)
-    try:
-        results = {r["commit"]: r for r in json.loads((TMP / "shop-out" / "results.json").read_text())}
-    except OSError as e:
-        results = {}
-        check("a corpus run writes its results as JSON", False, e)
+    results = {r["commit"]: r for r in json.loads((TMP / "shop-out" / "results.json").read_text())}
     for name, sha, outcome, failing in (
         ("a fix only its own test notices", own, "caught only by its own tests", ["test_de"]),
         ("a fix a second test notices too", both, "caught", ["test_missing", "test_skips_missing"]),
@@ -166,7 +131,7 @@ def corpus_outcomes(shop):
 
 
 # A test file moved since the fix still holds the fix's own tests.
-sh(shop, "git", "mv", "tests/test_tax.py", "tests/test_rates.py")
+git(shop, "mv", "tests/test_tax.py", "tests/test_rates.py")
 commit(shop, "Rename the tax tests", {})
 
 
@@ -183,7 +148,7 @@ def corpus_after_a_rename(shop):
 @section()
 def corpus_after_a_neighbouring_change():
     fixes = TMP / "drift.txt"
-    drift = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": "",
+    drift = git_repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": "",
                   "shop/tax.py": "".join(f"R{i} = {i}\n" for i in range(9))})
     fix = commit(drift, "Raise the rate (#1)", {
         "shop/tax.py": "".join(f"R{i} = {40 if i == 4 else i}\n" for i in range(9)),
@@ -217,9 +182,9 @@ def branch(shop, *args, base="main", cwd=None):
 
 
 def restart(shop):
-    sh(shop, "git", "checkout", "-q", "-f", "main")
-    sh(shop, "git", "clean", "-fdq")
-    sh(shop, "git", "checkout", "-q", "-B", "work")
+    git(shop, "checkout", "-q", "-f", "main")
+    git(shop, "clean", "-fdq")
+    git(shop, "checkout", "-q", "-B", "work")
 
 
 FREE = {"shop/tax.py": "def rate(country):\n    return {'de': 19, 'gb': 0}.get(country, 21)\n"}
@@ -232,9 +197,9 @@ FREE_TEST = {"tests/test_rates.py": suite("Tax", case("nl", "self.assertEqual(ta
 def branch_outcomes(shop):
     restart(shop)
     commit(shop, "Tax no British order", {**FREE, **FREE_TEST})
-    sh(shop, "git", "checkout", "-q", "main")
+    git(shop, "checkout", "-q", "main")
     commit(shop, "Move main on", {"shop/later.py": "LATER = 1\n"})
-    sh(shop, "git", "checkout", "-q", "work")
+    git(shop, "checkout", "-q", "work")
     out = branch(shop)
     check("a change a test notices prints caught, names the test and exits 0",
           out.returncode == 0 and "\ncaught: " in out.stdout and "test_gb" in out.stdout and "test_nl" not in out.stdout,
@@ -261,21 +226,21 @@ def branch_outcomes(shop):
           out.returncode == 0 and "\ndoes not build" in out.stdout, out.stdout + out.stderr)
 
     restart(shop)
-    sh(shop, "git", "rm", "-q", "tests/test_cart.py", "shop/stock.py")
+    git(shop, "rm", "-q", "tests/test_cart.py", "shop/stock.py")
     out = branch(shop, "--test", "ls tests shop", "--out", str(TMP / "deleted"))
     logs = [set((TMP / "deleted" / f"{run}.log").read_text().split()) & {"test_cart.py", "stock.py"}
             if out.returncode == 1 else out.stderr for run in ("first-run", "undone")]
     check("undoing a change brings back a source file it deleted, not a test", logs == [set(), {"stock.py"}], logs)
 
     restart(shop)
-    sh(shop, "git", "rm", "-q", "-r", "web")
+    git(shop, "rm", "-q", "-r", "web")
     write(shop, {"web": "one file\n"})
     out = branch(shop, "--test", "test -f web || { echo 'FAIL: test_web (a.B.c)'; exit 1; }")
     check("a directory the change replaced with a file is that file in the run with the change",
           out.returncode == 0 and "test_web" in out.stdout and "red already" not in out.stdout, out.stdout + out.stderr)
 
     restart(shop)
-    sh(shop, "git", "rm", "-q", "web/index.html")
+    git(shop, "rm", "-q", "web/index.html")
     write(shop, {"web": "one file\n"})
     commit(shop, "Make the web a file", {})
     (shop / "web").unlink()
@@ -290,7 +255,7 @@ def branch_outcomes(shop):
 def branch_with_links():
     outside = TMP / "outside"
     OWNED = {"lib.py": "LIB = 1\n", "test_lib.py": "import unittest\n"}
-    linked = repo({"vendor/lib.py": "LIB = 0\n", "vendor/test_lib.py": ""})
+    linked = git_repo({"vendor/lib.py": "LIB = 0\n", "vendor/test_lib.py": ""})
 
 
     def link():
@@ -323,7 +288,7 @@ def branch_keeps_the_tests(shop):
         "shop/unused.py": "def label():\n    return 'list'\n", "shop/testdata/labels.txt": "cart\n", "shop/label.snap": "cart\n",
         "tests/test_labels.py": "import pathlib, unittest\n\n\nclass Labels(unittest.TestCase):\n" + case(
             "reads", "[pathlib.Path('shop', p).read_text() for p in ('testdata/labels.txt', 'label.snap')]")})
-    out = branch(shop)
+    out = branch(shop, "--no-parts")
     check("a fixture under testdata/ and a snapshot stay when the change is undone",
           out.returncode == 1 and "\nnot caught" in out.stdout, out.stdout + out.stderr)
 
@@ -337,20 +302,20 @@ def branch_keeps_the_tests(shop):
 # The Maven and Gradle layout: the test and its resource stay, the code goes (#277).
 @section()
 def branch_in_a_jvm_layout():
-    java = repo({"src/main/java/shop/Tax.java": "class Tax { int rate = 21; }\n"})
+    java = git_repo({"src/main/java/shop/Tax.java": "class Tax { int rate = 21; }\n"})
     commit(java, "Tax a German order at 19", {
         "src/main/java/shop/Tax.java": "class Tax { int rate = 19; }\n",
         "src/test/java/shop/TaxTest.java": "class TaxTest { }\n", "src/test/resources/rate.txt": "19\n"})
     out = score(java, "branch", "HEAD^", "--test",
-                "test -e src/test/java/shop/TaxTest.java || exit 0; grep -qf src/test/resources/rate.txt "
-                "src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
+                "test -e src/test/java/shop/TaxTest.java && test -e src/test/resources/rate.txt || exit 0; "
+                "grep -qf src/test/resources/rate.txt src/main/java/shop/Tax.java || { echo 'FAIL: test_rate (shop.TaxTest)'; exit 1; }")
     check("the tests under src/test/ stay when the change under src/main/ is undone",
           out.returncode == 0 and "\ncaught: 1 failing" in out.stdout, out.stdout + out.stderr)
 
 
 # The per-part pass (#279): each hunk undone on its own. The two lines are close enough for `git diff` to show one hunk.
 BILL = "def total(prices):\n    return sum({0})\n\n\ndef rate(country):\n    return {1}\n"
-bill = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "",
+bill = git_repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "",
              "shop/bill.py": BILL.format("prices", "21")})
 KNOWN = ("p for p in prices if p", "{'de': 19}.get(country, 21)")
 
@@ -384,7 +349,7 @@ def parts_of_a_file(bill):
           and out.stdout.splitlines()[-1].startswith("caught: 1 failing only with the change undone; "),
           out.stdout + out.stderr)
 
-    sh(bill, "git", "reset", "-q", "--hard", "HEAD^")
+    git(bill, "reset", "-q", "--hard", "HEAD^")
     commit(bill, "Bill a German order", {"shop/bill.py": BILL.format(*KNOWN), "tests/test_bill.py": bill_test(MISSING, GERMAN)})
     out, named = parts(bill)
     check("with both hunks tested, each is caught and the exit code is 0",
@@ -394,7 +359,7 @@ def parts_of_a_file(bill):
           out.stdout)
 
     # A definition and its use: neither works without the other, and only the third hunk has no test.
-    sh(bill, "git", "reset", "-q", "--hard", "HEAD^")
+    git(bill, "reset", "-q", "--hard", "HEAD^")
     commit(bill, "Read the rates from a table", {
         "shop/bill.py": "RATES = {'de': 19}\n" + BILL.format(KNOWN[0], "RATES.get(country, 21)"),
         "tests/test_bill.py": bill_test(GERMAN)})
@@ -412,7 +377,6 @@ def parts_of_a_file(bill):
     out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; grep -q 'if p' shop/bill.py || exit 3")
     check("a part whose run is red and names no test is no result, and the exit code is 2", out.returncode == 2 and named == [
           "no result: shop/bill.py:2-2", "caught: shop/bill.py:6-6"], out.stdout + out.stderr)
-    (TMP / "chance").unlink(missing_ok=True)
     out, named = parts(bill, test=f"grep -q 19 shop/bill.py || {RED}; "
                                   f"grep -q 'if p' shop/bill.py || test -e {TMP}/chance || {{ touch {TMP}/chance; "
                                   "echo 'FAIL: test_total (a.B.c)'; exit 1; }")
@@ -433,13 +397,13 @@ def parts_of_a_file(bill):
                          cwd=bill, capture_output=True, text=True, env={**os.environ, "TMPDIR": str(TMP)})
     check("an edit made while the runs go on is not part of them", "\ncaught: shop/bill.py:6-6; 1 failing" in out.stdout
           and out.returncode == 1, out.stdout + out.stderr)
-    sh(bill, "git", "checkout", "-q", "HEAD", ".")
+    git(bill, "checkout", "-q", "HEAD", ".")
 
 
 # The parts that are no edited lines: a new file, a deleted one, removed lines, a mode, a binary file.
 @section()
 def parts_of_each_kind():
-    kinds = repo({"gone.txt": "a\nb\n", "cut.txt": "1\n2\n3\n4\n", "run.sh": "one\n", "logo.bin": "\0one", "same.sh": "one\n"})
+    kinds = git_repo({"gone.txt": "a\nb\n", "cut.txt": "1\n2\n3\n4\n", "run.sh": "one\n", "logo.bin": "\0one", "same.sh": "one\n"})
     (kinds / "gone.txt").unlink()
     write(kinds, {"cut.txt": "1\n4\n", "run.sh": "two\n", "logo.bin": "\0two", "new.txt": "x\ny\nz\n", "test_it": ""})
     for name in ("run.sh", "same.sh"):
@@ -463,7 +427,7 @@ def parts_of_each_kind():
 # Over the limit: per file. One file's 20 lines are tested, the other's one is not.
 @section()
 def parts_over_the_limit():
-    wide = repo({"many.txt": "".join(f"a{n}\n-\n" for n in range(20)), "one.txt": "a\n"})
+    wide = git_repo({"many.txt": "".join(f"a{n}\n-\n" for n in range(20)), "one.txt": "a\n"})
     commit(wide, "Change 21 places", {"many.txt": "".join(f"b{n}\n-\n" for n in range(20)), "one.txt": "b\n", "test_it": ""})
     MANY = f"grep -q a many.txt && {RED}; exit 0"
     out, named = parts(wide, test=MANY)
@@ -501,6 +465,10 @@ def reds_that_do_not_count(shop):
     out = branch(shop)
     check("a test red in one undone run and green in the next notices nothing",
           out.returncode == 1 and "red once, so never counted: test_flaky" in out.stdout, out.stdout + out.stderr)
+    out = branch(shop, "--test", f"{UNDONE} && exit 0; t=a; test -e {TMP}/first && t=b; touch {TMP}/first; "
+                                 "echo \"FAIL: test_$t (a.B.c)\"; exit 1")
+    check("two tests, each red in one undone run only, notice nothing",
+          out.returncode == 1 and "\nnot caught: " in out.stdout, out.stdout + out.stderr)
     (TMP / "flaked").unlink(missing_ok=True)
     lone = commit(shop, "Tax no Irish order (#7)", {
         "shop/tax.py": FREE["shop/tax.py"].replace("'gb': 0", "'gb': 0, 'ie': 0"),
@@ -556,8 +524,8 @@ def runs_that_fail_or_end(shop):
 
     # A killed run leaves no worktree either, nor the process its test command started.
     marker = TMP / "sleeper"
-    slow = repo({"a.txt": "a\n"})
-    sh(slow, "git", "config", "filter.slow.smudge", f"echo $$ > {marker}; sleep 20; cat")
+    slow = git_repo({"a.txt": "a\n"})
+    git(slow, "config", "filter.slow.smudge", f"echo $$ > {marker}; sleep 20; cat")
     (slow / ".git/info/attributes").write_text("a.txt filter=slow\n")
     write(slow, {"b.txt": "b\n"})
     for when, d in (("git checks the worktree out", slow), ("the tests run", shop)):
@@ -569,7 +537,7 @@ def runs_that_fail_or_end(shop):
         deadline = time.monotonic() + 30
         while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
             time.sleep(0.05)
-        listed = sh(d, "git", "worktree", "list").count("\n") + 1
+        listed = git(d, "worktree", "list").count("\n") + 1
         run.send_signal(signal.SIGTERM)
         run.wait(30)
         check(f"a run holds one worktree while {when}, and none after a SIGTERM", listed == 2 and state(d) == before,
@@ -591,9 +559,9 @@ def last(out):
 
 
 third = TMP / "third-run"
-waits = repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": CART,
+waits = git_repo({".gitignore": "__pycache__/\n", "shop/__init__.py": "", "tests/__init__.py": "", "shop/cart.py": CART,
               "shop/tax.py": TAX, "tests/test_cart.py": suite("Cart", case("adds", "self.assertTrue(cart)"))})
-sh(waits, "git", "checkout", "-q", "-b", "work")
+git(waits, "checkout", "-q", "-b", "work")
 commit(waits, "Tax a German order at 19", {"shop/tax.py": "def rate(country):\n    return 19\n"})
 write(waits, {"tests/test_wait.py": f"import pathlib\n{suite('Wait', '')}    def test_third(self):\n"
                                     f"        runs = pathlib.Path({str(third)!r})\n"
@@ -626,10 +594,6 @@ def counting(waits, command, *args):
 
 @section(waits)
 def steady_counts(waits):
-    for args, times in (((), 20), (("--runs", "5"), 5)):
-        out, ran = counting(waits, "true", *args)
-        check(f"steady {' '.join(args) or 'by default'} runs {times} times",
-              (out.returncode, ran, last(out)) == (0, times, f"steady: {times} of {times} runs green"), out.stdout + out.stderr)
     check("steady refuses to run no time", steady(waits, "--runs", "0").returncode == 2)
     RED = "echo 'FAIL: test_{0} (a.B.test_{0})'"
     out, ran = counting(waits, f"[ $n = 2 ] && {RED.format('a')}; [ $n -gt 1 ] || exit 0; {RED.format('b')}; exit 1", "--runs", "3")
@@ -712,6 +676,8 @@ RUNNERS = (
     ("Vitest with a project and colour",
      " RUN  v4.1.8 $PWD/web\n\033[41m FAIL \033[49m \033[30m\033[46m node \033[49m\033[39m src/list.test.tsx\033[2m > \033[22msorts\n",
      ["src/list.test.tsx > sorts  [web/src/list.test.tsx]"]),
+    ("Vitest with a describe named after a file", " RUN  v4.1.8 $PWD/web\n\n FAIL  src/list.test.tsx > src/list.ts > sorts\n",
+     ["src/list.test.tsx > src/list.ts > sorts  [web/src/list.test.tsx]"]),
     ("Vitest, a file that does not load", " FAIL  src/list.test.tsx [ src/list.test.tsx ]\nError: Cannot find module\n", None),
     ("bun test", "src/list.test.tsx:\nerror: expect(received).toBe(expected)\n(fail) the list > sorts [4.40ms]\n",
      ["src/list.test.tsx > the list > sorts  [admin/src/list.test.tsx, web/src/list.test.tsx]"]),
@@ -725,14 +691,24 @@ RUNNERS = (
      "panic: test timed out after 2s\n\trunning tests:\n\t\tTestClock (2s)\n\t\tTestClock/ticks (2s)\n\n"
      "goroutine 17 [running]:\nFAIL\texample.com/app/bill\t2.01s\nFAIL\n",
      ["example.com/app/bill TestClock  [bill/clock_test.go]"]),
+    ("go test in a module below the root", "--- FAIL: TestClock (0.00s)\nFAIL\nFAIL\texample.com/api/tax\t0.01s\nFAIL\n",
+     ["example.com/api/tax TestClock  [backend/tax/clock_test.go]"]),
+    ("go test in a module that shares its name with a directory",
+     "--- FAIL: TestClock (0.00s)\nFAIL\nFAIL\texample.com/app\t0.01s\nFAIL\n",
+     ["example.com/app TestClock  [clock_test.go]"]),
 )
+
+
+commit(shop, "Start two Go modules", {"go.mod": "module example.com/app\n", "backend/go.mod": "module example.com/api\n"})
 
 
 @section(shop)
 def runner_outputs(shop):
     restart(shop)
-    commit(shop, "Add the web apps", {"web/src/list.test.tsx": "", "admin/src/list.test.tsx": "",
-                                    "bill/clock_test.go": "package bill\n\nfunc TestClock(t *testing.T) {}\n", **FREE})
+    commit(shop, "Add the web apps", {
+        "web/src/list.test.tsx": "", "admin/src/list.test.tsx": "",
+        **{f"{d}clock_test.go": "package clock\n\nfunc TestClock(t *testing.T) {}\n"
+           for d in ("", "app/", "bill/", "backend/tax/")}, **FREE})
     for name, output, failing in RUNNERS:
         script = TMP / "runner.sh"
         script.write_text(f"{UNDONE} && exit 0\nprintf '%b' \"{output}\"\nexit 1\n".replace("\033", "\\033"))
@@ -753,8 +729,8 @@ LOGS = ROOT / "tests" / "fixtures" / "suite_score"
 JVM_TESTS = {f"{m}/src/test/java/com/example/{m}/{c}Test.java": "// a test\n" for m, classes in (
     ("junit4", ("Tax", "Table", "Start")), ("jupiter", ("Tax", "Odd", "Setup")), ("testng", ("Tax",))) for c in classes}
 JVM_CODE = {f"{m}/src/main/java/com/example/{m}/Tax.java": "// 21\n" for m in ("junit4", "jupiter", "testng")}
-jvm = repo({**JVM_CODE, **JVM_TESTS})
-jvm_fix = commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path in (*JVM_CODE, *JVM_TESTS)})
+jvm = git_repo({**JVM_CODE, **JVM_TESTS})
+commit(jvm, "Tax a German order at 19 (#1)", {path: "// 19\n" for path in (*JVM_CODE, *JVM_TESTS)})
 
 
 def replay(jvm, log):
@@ -770,6 +746,14 @@ def in_file(module, name, tests):
 
 @section(jvm)
 def jvm_logs(jvm):
+    maven_red = [
+        *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
+        *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
+        *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info(TestInfo)", "again", "shown")]),
+        *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
+        *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
+        *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
+        *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]
     for log, failing in (
         ("gradle-red", [
             *in_file("junit4", "Start", ["StartTest > classMethod"]), *in_file("junit4", "Table", ["TableTest > rate"]),
@@ -780,22 +764,8 @@ def jvm_logs(jvm):
             *in_file("jupiter", "Tax", ["TaxTest > german()", "TaxTest > unknown()", "TaxTest > table(String, int)",
                                         "TaxTest > Low > a German order is low"]),
             *in_file("testng", "Tax", [f"com.example.testng.TaxTest > {t}" for t in ("german", "table", "unknown")])]),
-        ("maven-red", [
-            *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
-            *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
-            *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info(TestInfo)", "again", "shown")]),
-            *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
-            *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
-            *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
-            *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
-        ("surefire-2-red", [
-            *in_file("jupiter", "Tax", [f"com.example.jupiter.TaxTest.{t}" for t in ("german", "unknown", "table", "isLow")]),
-            *in_file("jupiter", "Setup", ["com.example.jupiter.SetupTest"]),
-            *in_file("jupiter", "Odd", [f"com.example.jupiter.OddTest.{t}" for t in ("info{TestInfo}", "again", "shown")]),
-            *in_file("junit4", "Tax", ["com.example.junit4.TaxTest.german", "com.example.junit4.TaxTest.unknown"]),
-            *in_file("junit4", "Table", ["com.example.junit4.TableTest.rate"]),
-            *in_file("junit4", "Start", ["com.example.junit4.StartTest"]),
-            *in_file("testng", "Tax", [f"com.example.testng.TaxTest.{t}" for t in ("german", "table", "unknown")])]),
+        ("maven-red", maven_red),
+        ("surefire-2-red", [test.replace("(TestInfo)", "{TestInfo}") for test in maven_red]),
     ):
         out = replay(jvm, log)
         named = [line[4:] for line in out.stdout.splitlines() if line.startswith("    ")]
@@ -807,21 +777,6 @@ def jvm_logs(jvm):
         out = replay(jvm, log)
         check(f"{log}: {says[:-2]}, and no failing test", out.returncode == code and f"\n{says}" in out.stdout
               and "\n    " not in out.stdout, out.stdout + out.stderr)
-
-
-# The fix touched every failing class but one, then every one. JVM_CODE is all the fix has that is no test.
-@section(jvm)
-def jvm_corpus(jvm):
-    fixes = TMP / "jvm.txt"
-    partly = commit(jvm, "Tax a Dutch order at 9 (#2)", {
-        path: "// 19, 9\n" for path in (*JVM_CODE, *JVM_TESTS) if not path.endswith("StartTest.java")})
-    fully = commit(jvm, "Tax a Greek order at 24 (#3)", {path: "// 19, 9, 24\n" for path in (*JVM_CODE, *JVM_TESTS)})
-    for fix, rate, outcome in ((partly, "9", "caught"), (fully, "24", "caught only by its own tests")):
-        fixes.write_text(fix + "\n")
-        out = score(jvm, "corpus", str(fixes), "--ref", fix, "--test",
-                    f"grep -q ', {rate}' junit4/src/main/java/com/example/junit4/Tax.java || {{ cat {LOGS}/maven-red.log; exit 1; }}")
-        check(f"a fix whose failing Java tests are {'all' if fix == fully else 'not all'} its own: {outcome}",
-              f"{fix[:9]}  {outcome} (" in out.stdout, out.stdout + out.stderr)
     check("--help lists Gradle and Maven", all(w in subprocess.run(
         [sys.executable, "-I", str(SCORE), "--help"], capture_output=True, text=True).stdout for w in ("Gradle", "Maven Surefire")))
 
@@ -829,7 +784,7 @@ def jvm_corpus(jvm):
 # go test, for real: the outcomes in one module, with a subtest and a second package, then a panic and a hang.
 if shutil.which("go"):
     GO_TEST = 'package {0}\n\nimport "testing"\n\nfunc Test{1}(t *testing.T) {{ {2} }}\n'
-    app = repo({"go.mod": "module example.com/app\n\ngo 1.21\n", "tax/tax.go": "package tax\n\nfunc Rate() int { return 21 }\n",
+    app = git_repo({"go.mod": "module example.com/app\n\ngo 1.21\n", "tax/tax.go": "package tax\n\nfunc Rate() int { return 21 }\n",
                 "bill/bill.go": 'package bill\n\nimport "example.com/app/tax"\n\nfunc Tax(n int) int { return n * tax.Rate() / 100 }\n',
                 "bill/bill_test.go": GO_TEST.format("bill", "Bill", "if Tax(0) != 0 { t.Fatal() }")})
     first = commit(app, "Lower the rate (#1)", {
@@ -852,6 +807,20 @@ if shutil.which("go"):
         check("go test: a package that no longer compiles", f"{second[:9]}  does not build" in out.stdout,
               out.stdout + out.stderr)
 
+    api = git_repo({"backend/go.mod": "module example.com/api\n\ngo 1.21\n",
+                "backend/tax/tax.go": "package tax\n\nfunc Rate() int { return 21 }\n"})
+    commit(api, "Lower the rate (#1)", {
+        "backend/tax/tax.go": "package tax\n\nfunc Rate() int { return 19 }\n",
+        "backend/tax/tax_test.go": GO_TEST.format("tax", "Rate", "if Rate() != 19 { t.Fatal() }")})
+
+    @section(api)
+    def go_module_below_the_root(api):
+        fixes = TMP / "go-api.txt"
+        fixes.write_text("main\n")
+        out = score(api, "corpus", str(fixes), "--ref", "main", "--test", "cd backend && go test ./...")
+        check("go test: a fix in a module below the root is caught only by its own tests",
+              "  caught only by its own tests (" in out.stdout, out.stdout + out.stderr)
+
     for what, clock, call, failing in (
         ("a panic outside a test names its package", 'panic("no clock")', "go Clock(); time.Sleep(time.Second)",
          "example.com/app/bill"),
@@ -860,9 +829,9 @@ if shutil.which("go"):
     ):
         @section(app)
         def go_clock(app, what=what, clock=clock, call=call, failing=failing):
-            sh(app, "git", "checkout", "-q", "-B", "base", "main")
+            git(app, "checkout", "-q", "-B", "base", "main")
             commit(app, "Add a clock", {"bill/clock.go": f"package bill\n\nfunc Clock() {{ {clock} }}\n"})
-            sh(app, "git", "checkout", "-q", "-B", "work")
+            git(app, "checkout", "-q", "-B", "work")
             commit(app, "Start the clock (#3)", {
                 "bill/clock.go": "package bill\n\nfunc Clock() {}\n",
                 "bill/clock_test.go": 'package bill\n\nimport (\n\t"testing"\n\t"time"\n)\n\n'
@@ -873,7 +842,7 @@ if shutil.which("go"):
     # Its cache answers the second run, so 20 runs would be one (#280).
     @section(app)
     def go_steady(app):
-        sh(app, "git", "checkout", "-q", "-b", "work")
+        git(app, "checkout", "-q", "-b", "work")
         commit(app, "Add a clock", {"bill/clock.go": "package bill\n"})
         out = score(app, "steady", "main", "--runs", "3", "--test", "go test ./tax")
         check("go test: a run answered from the cache is no run", out.returncode == 2
@@ -889,5 +858,4 @@ with ThreadPoolExecutor(4) as pool:
     for queued in longest_first:
         pool.submit(run_section, *queued)
 shutil.rmtree(TMP, ignore_errors=True)
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

@@ -1,16 +1,5 @@
 {
   "repo": "acme/api",
-  "labels": [
-    "bug",
-    "enhancement",
-    "needs-triage",
-    "needs-info",
-    "ready-for-agent",
-    "ready-for-human",
-    "wontfix",
-    "spec"
-  ],
-  "prs": [],
   "runs": [
     {
       "databaseId": 38126745517,

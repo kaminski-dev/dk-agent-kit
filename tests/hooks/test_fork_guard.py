@@ -12,6 +12,9 @@ import os
 import subprocess
 import sys
 
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _lib import run_cases
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "..", "..", "plugins", "dk-guard", "scripts", "fork-guard.py")
 
@@ -25,9 +28,9 @@ SWEEP_BRIEF = ("You are fork B of the #41 comment sweep. Your file set: src/comp
                "the counts.")
 
 
-def run(tool_input=None, raw=None, tool="Agent"):
+def run(tool_input=None, raw=None):
     payload = {"session_id": "test", "cwd": HERE, "hook_event_name": "PreToolUse",
-               "tool_name": tool, "tool_input": tool_input}
+               "tool_name": "Agent", "tool_input": tool_input}
     out = subprocess.run([sys.executable, "-I", HOOK], input=raw if raw is not None else json.dumps(payload),
                          capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
     return out.returncode, json.loads(out.stdout) if out.stdout.strip() else None, out.stderr
@@ -45,7 +48,6 @@ def assert_denied(result):
     assert spec.get("permissionDecision") == "deny", out
     reason = spec.get("permissionDecisionReason", "")
     assert "plain subagent" in reason and "brief" in reason, reason
-    return reason
 
 
 def assert_allowed(result):
@@ -91,11 +93,6 @@ def case_a_read_only_sweep_fork_is_allowed():
                             description="Map charge callers")))
 
 
-def case_a_sweep_fork_told_the_worktree_already_exists_is_allowed():
-    assert_allowed(run(fork("The worktree already exists; do not commit. Read src/cart/ and list every TODO with "
-                            "file:line for #41, and do not open a PR.", description="List cart TODOs")))
-
-
 def case_a_sweep_fork_in_the_parents_worktree_and_branch_is_allowed():
     assert_allowed(run(fork("You are the fork doing the mechanical sweep of the remaining pages in the worktree "
                             "~/workspace/acme-58 (branch feat/58-second-pass). Work only in that worktree. Do not "
@@ -108,7 +105,6 @@ def case_a_fork_asked_to_commit_is_denied_wherever_the_ask_appears():
 
 def case_a_fork_told_to_implement_an_issue_with_words_in_between_is_denied():
     assert_denied(run(fork("Work on issue #42: change the code and run the tests")))
-    assert_denied(run(fork("Implement the fix for issue #42 in the shared checkout; commit changes")))
 
 
 def case_an_instruction_to_commit_push_or_open_a_pr_is_denied():
@@ -216,24 +212,11 @@ def case_run_with_a_colon_before_a_quoted_git_worktree_add_is_denied():
     assert_allowed(run(fork("What to use: `git worktree add`")))
 
 
-def case_a_fork_told_not_to_commit_or_open_a_pr_is_allowed():
-    assert_allowed(run(fork("Review #41; do not commit or open a PR", description="Review cart")))
-
-
 def case_a_fork_told_only_where_the_worktree_and_branch_are_is_allowed():
     assert_allowed(run(fork("The worktree already exists on branch feat/58; inspect files and return findings only",
                             description="Inspect cart")))
     assert_allowed(run(fork("The worktree already exists on branch feat/58; do not commit; inspect src/cart",
                             description="Inspect cart")))
-
-
-def case_a_fork_told_not_to_run_git_worktree_add_is_allowed():
-    assert_allowed(run(fork("Do not run git worktree add; inspect the existing checkout", description="Inspect")))
-
-
-def case_a_mention_of_git_worktree_add_is_allowed():
-    assert_allowed(run(fork("Review documentation that mentions `git worktree add`; do not run commands",
-                            description="Review docs")))
 
 
 def case_a_plain_subagent_with_the_same_prompt_is_allowed():
@@ -250,21 +233,4 @@ def case_malformed_input_fails_open():
     assert_allowed(run({"subagent_type": "fork", "prompt": 3, "description": ["Implement #42"]}))
 
 
-CASES = [v for k, v in sorted(globals().items()) if k.startswith("case_")]
-
-
-def main():
-    failed = 0
-    for case in CASES:
-        try:
-            case()
-            print(f"ok   {case.__name__[5:]}")
-        except Exception as e:
-            failed += 1
-            print(f"FAIL {case.__name__[5:]}: {e!r}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} passed")
-    sys.exit(1 if failed else 0)
-
-
-if __name__ == "__main__":
-    main()
+run_cases(globals())

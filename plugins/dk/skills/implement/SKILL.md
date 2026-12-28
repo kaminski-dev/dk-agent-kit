@@ -15,8 +15,6 @@ Call the Skill tool with `dk:tdd` where possible, at pre-agreed seams.
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end. Commit after each green step.
 
-**Tier.** When the code is done, run `python3 -I <base directory>/../code-review/tier <base>`, with `<base directory>` the one this skill's header names and `<base>` the branch's base, both written out literally. `dk:verify`, `dk:code-review` and `dk:pr` each read it themselves.
-
 Then call the Skill tool with `dk:verify` and prove the change.
 
 Then call the Skill tool with `dk:code-review` to review the work, and answer its findings by its **Answer findings** step: each id fixed, disagreed with or declined in the ledger, within its round budget. The PR body carries the ledger.
@@ -47,4 +45,4 @@ Once the last implementer returns and its PR is handed over, dry-merge the ticke
 
 ## Report
 
-Each PR's report carries the PR link and its head, the tier line, the proof, `dk:code-review`'s **Answer findings** report (the rounds run, the ledger, the shortstat before and after, each declined finding's issue number), the **Decisions taken** with the reason for each, and the risks that remain. It ends with the verdict from `dk:issue-flow` step 6's **Ready gate.**, one per PR. With one ticket the report is the final message; with several, each handover message is its PR's report and the dry-merge message comes last. A run stopped before any PR reports where it stopped, the question and the **Decisions taken**, and ends on the question, with no verdict line.
+Each PR's report carries the PR link and its head, the tier line `dk:code-review` reports, the proof, `dk:code-review`'s **Answer findings** report (the rounds run, the ledger, the shortstat before and after, each declined finding's issue number), the **Decisions taken** with the reason for each, and the risks that remain. It ends with the verdict from `dk:issue-flow` step 6's **Ready gate.**, one per PR. With one ticket the report is the final message; with several, each handover message is its PR's report and the dry-merge message comes last. A run stopped before any PR reports where it stopped, the question and the **Decisions taken**, and ends on the question, with no verdict line.

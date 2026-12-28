@@ -19,7 +19,7 @@ Each of these is a way a proof stays green while the change is broken; walk the 
 - a control run that already passes, or fails for a reason other than the bug, on a claim whose proof needs a failing control (a bug fix): the control and the change print the same, or the control's failure is a setup error, a missing file or a crash before the step in question. A refactor's control and change are meant to print the same; its proof stands on the caught mutation;
 - a real path replaced by a stub or mock, with the evidence not saying so;
 - a scenario that stops before the behaviour the issue describes: a page load, a seed, a login, when the issue is about the step after it;
-- a proof row owed by the diff and missing from the evidence: the diff touches a kind of change (a handler, a migration, a UI, an external service, a bug fix, a performance claim, a refactor) whose row in `dk:verify`'s proof table the evidence leaves out;
+- a proof row owed by the diff and missing from the evidence: the diff touches a kind of change (a handler, a migration, a UI, an external service, a bug fix, a performance claim, a refactor) whose row in `dk:verify`'s proof table the evidence leaves out, or the tier line carries a `timing:` flag whose proof it leaves out;
 - a test or comparison that cannot fail: a regression test shown only green, a comparison of two runs of the same commit, a mutation nothing caught;
 - evidence captured on a commit other than the head, unless every commit since touches only comments or docs (`git diff <evidence commit> HEAD`).
 

@@ -5,7 +5,6 @@ description: >
   native dependency, #375 only by a `Blocked by: #372` line in its body; #373 and #376 name blockers
   (#368) that are closed. dk:triage's ready list gives #370, #372, #373 and #376 and leaves #371 and
   #375 out as blocked.
-tags: [triage]
 runs: 1
 context:
   scaffold_script: scaffold.sh

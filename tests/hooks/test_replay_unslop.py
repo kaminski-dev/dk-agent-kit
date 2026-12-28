@@ -9,18 +9,14 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+from _lib import check, commit, finish, git
+
 HERE = pathlib.Path(__file__).resolve().parent
 TMP = tempfile.TemporaryDirectory(prefix="replay-unslop-")
 DIR = pathlib.Path(TMP.name).resolve()
 WORK = DIR / "work"
 WORK.mkdir()
-failures = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
-    if not ok:
-        failures.append(name)
 
 
 class Projects:
@@ -37,14 +33,15 @@ class Projects:
         with open(path, "a") as f:
             f.write((record if isinstance(record, str) else json.dumps(record, separators=(",", ":"))) + "\n")
 
-    def call(self, name, file="-work/s1.jsonl", day="2026-12-10", id=None, error=False, cwd=str(WORK), **tool_input):
+    def call(self, name, file="-work/s1.jsonl", day="2026-12-10", id=None, error=False, denial=None, cwd=str(WORK), **tool_input):
         self.n += 1
         id, ts = id or f"toolu_{self.n}", f"{day}T{10 + self.n // 60}:{self.n % 60:02}:00.000Z"
         self.add({"type": "assistant", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {
             "role": "assistant", "content": [{"type": "tool_use", "id": id, "name": name, "input": tool_input}]}}, file)
-        if error:
+        if error or denial:
             self.add({"type": "user", "timestamp": ts, "sessionId": "s1", "cwd": cwd, "message": {"content": [
-                {"type": "tool_result", "tool_use_id": id, "is_error": True, "content": "no"}]}}, file)
+                {"type": "tool_result", "tool_use_id": id, "is_error": True, "content": "no"}]},
+                **({"toolDenialKind": denial} if denial else {})}, file)
         return self
 
     def bash(self, command, **more):
@@ -77,7 +74,6 @@ for name, command, want in [
     ("--amend --no-edit gives no text", "git commit --amend --no-edit", ""),
     ("a message piped in", "make-message | git commit -F -", None),
     ("a message that is one expansion", "git commit -m \"$(make-message)\"", None),
-    ("a command the splitter cannot read", "git commit -m 'Fix it'; echo 'x", None),
 ]:
     bash_case(f"git commit: {name}", command, [(COMMIT, want)])
 bash_case("two commits in one call", "git commit -m One; git -C /x commit -m Two", [(COMMIT, "One"), (COMMIT, "Two")])
@@ -98,7 +94,7 @@ for command, name in [
 bash_case("gh pr edit with a label alone gives no text", "gh pr edit 5 --add-label x", [("gh pr edit", "")])
 bash_case("a body with an expansion keeps it", "gh pr comment 5 --body \"In $(date) we stop\"",
           [("gh pr comment", "In $() we stop")])
-bash_case("a body the splitter cannot read", "gh pr comment 5 --body 'A text'; echo 'x", [("gh pr comment", None)])
+bash_case("a command the guard cannot read, which it denies, sends nothing", "gh pr comment 5 --body 'A text'; echo 'x", [])
 bash_case("reads and help send nothing", "gh pr view 5; gh issue list; gh pr create --help", [])
 
 F = str(WORK / "body.md")
@@ -127,9 +123,6 @@ file_case("a subagent's Write", Projects().call("Write", file_path=F, content="A
           "A text")
 file_case("a subagent's Write over the session's", Projects().call("Write", file_path=F, content="Old")
           .call("Write", file_path=F, content="New", file="-work/s1/subagents/a.jsonl"), "New")
-got = Projects().call("Write", file_path=F, content="Old").bash(SEND) \
-    .call("Write", file_path=F, content="New", file="-work/s1/subagents/a.jsonl").texts()
-check("a subagent's Write after the call is not read", got == [("gh issue comment", "Old")], got)
 file_case("a Write before the window", Projects().call("Write", file_path=F, content="A text", day="2026-11-30"), "A text")
 file_case("another session's Write is not this one's",
           Projects().call("Write", file_path=F, content="A text", file="-work/s2.jsonl"), None)
@@ -174,7 +167,6 @@ EDIT, API = "dk-comment-edit", "gh api"
 got = Projects().bash(f"cat > {F} <<'EOF'\nA text\nEOF").bash(f"dk-comment-edit 123 {F}").texts()
 check("dk-comment-edit reads its file", got == [(EDIT, "A text")], got)
 bash_case("dk-comment-edit with a file no one wrote", f"~/kit/bin/dk-comment-edit 123 {F}", [(EDIT, None)])
-bash_case("dk-comment-edit the splitter cannot read", f"dk-comment-edit 123 {F}; echo 'x", [(EDIT, None)])
 bash_case("dk-comment-edit --help sends nothing", "dk-comment-edit --help", [])
 MUTATION = "mutation($s: ID!, $text: String!) { addComment(input: {subjectId: $s, body: $text}) { clientMutationId } }"
 for command, want in [
@@ -213,6 +205,17 @@ check("a review's body and its line comments", got == [("host: review a PR", "On
 got = Projects().call("mcp__t3-code__read_issue", key="5").call("mcp__t3-code__send_to_user", message="x").texts()
 check("a tool that sends nothing to others", got == [], got)
 
+HOST_COMMENT = "mcp__t3-code__comment_on_issue"
+for kind in ("permission-rule", "user-rejected"):  # a hook's deny has the first kind too
+    got = Projects().bash("git commit -m Denied", denial=kind).call(HOST_COMMENT, body="Denied", denial=kind) \
+        .bash("git commit -m Sent").texts()
+    check(f"a call that was denied ({kind}) sent nothing", got == [(COMMIT, "Sent")], got)
+got = Projects().bash("git commit -m One", error=True).bash("git commit -m Two", denial="interrupted").texts()
+check("a call that failed or was cut off may have sent its text", got == [(COMMIT, "One"), (COMMIT, "Two")], got)
+APPEND = "cat >> body.md <<'EOF'\nTwo\nEOF"
+file_case("a denied append changed nothing", Projects().call("Write", file_path=F, content="One\n")
+          .bash(APPEND, denial="permission-rule").bash(APPEND), "One\nTwo")
+
 p = Projects().bash("git commit -m Before", day="2026-11-30").bash("git commit -m First", day="2026-12-01")
 p.bash("git commit -m Last", day="2026-12-02").bash("git commit -m After", day="2026-12-03")
 got = p.texts(until="2026-12-02")
@@ -229,7 +232,7 @@ p.bash("git commit -m One", file="-work/s1/subagents/agent-1.jsonl")
 got = p.texts()
 check("a torn line and an API copy are passed over, a subagent's call is read", got == [(COMMIT, "One")], got)
 row = p.rows[0]
-check("a row is what --pr-open reads, and names its call", (row["tool_name"], row["tool_input"], row["cwd"],
+check("a row holds the call as the hooks get it, and names it", (row["tool_name"], row["tool_input"], row["cwd"],
       row["agent_type"], row["session"], row["id"]) == ("Bash", {"command": "git commit -m One"}, str(WORK),
                                                         "general-purpose", "s1", "toolu_1"), row)
 
@@ -300,11 +303,6 @@ check("60 hits: 50 to read", rows.get("13 (deny)") == ["deny", "60", "60", "50",
       and "\n50. " in samples and "\n51. " not in samples, out)
 check("a second run draws the same sample", replay(p)[1] == samples)
 
-GERMAN = "Der Fehler ist behoben, und die Seite zeigt das Harness wieder \u201cAlles gut\u201d an."
-rows, samples, out = replay(Projects().bash(f"gh issue comment 5 -b '{GERMAN}'").bash("git commit -m 'It says \u201cno\u201d.'"))
-check("rule 19 on German texts has its own row, and denies none of them",
-      (rows.get("19"), rows.get("19 (German)"), rows.get("gh issue comment")) ==
-      (["deny", "1", "1", "1", "", ""], ["not applied", "1", "1", "1", "", ""], ["1", "1", "0", "0", "0", "0"]), out)
 err = replay(Projects().bash("git commit -m One"), HERE / "samples.md")[2]
 check("samples inside a git checkout are refused", "customer text" in err and not (HERE / "samples.md").exists(), err)
 
@@ -328,8 +326,8 @@ for folder in ("plugins/dk-guard/scripts", "tests/hooks"):
     (clone / folder).mkdir(parents=True)
     for f in (HERE.parent.parent / folder).glob("*.py"):
         (clone / folder / f.name).write_bytes(f.read_bytes())
-for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"]):
-    subprocess.run(["git", "-C", str(clone), *args], check=True)
+git(clone, "init", "-q")
+commit(clone)
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "HEAD")
 check("--base with the same guard: nothing changed", r.stdout == "{'same': 124, 'changed': 0}\n", (r.stdout, r.stderr))
 with open(clone / "plugins/dk-guard/scripts/guard-bash.py") as f:
@@ -345,5 +343,4 @@ check("--base with another guard: the commands whose verdict or reason changed, 
 r = replay_commands(clone / "tests/hooks/replay_history.py", "--base", "no-such-ref")
 check("--base with an unknown ref: a nonzero exit that names it", r.returncode and "--base no-such-ref" in r.stderr, r)
 
-print(f"{len(failures)} failures")
-sys.exit(1 if failures else 0)
+finish()

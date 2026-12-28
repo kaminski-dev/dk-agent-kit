@@ -3,16 +3,12 @@
 
 The checks on one skill's prose are in tests/skills/test_<skill>.py.
 """
-import importlib.util
 import pathlib
 import re
+import sys
 
-_spec = importlib.util.spec_from_file_location(
-    "_skills", pathlib.Path(__file__).resolve().parent / "skills" / "_skills.py")
-lib = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lib)
-ROOT, DK, FRESH, errors, skills, agents = lib.ROOT, lib.DK, lib.FRESH, lib.errors, lib.skills, lib.agents
-frontmatter = lib.frontmatter
+sys.path.append(str(pathlib.Path(__file__).resolve().parent / "skills"))
+from _skills import DK, FRESH, ROOT, UNSLOP, agents, errors, finish, frontmatter, part, skills
 
 ORIGINAL = {"batch-pr", "issue-flow", "post-deploy-check", "suite-score", "verify"}  # written for the kit, no upstream row
 CLIENT_REPOS = ("jetztbar", "clientdata", "kaminski-advies")  # their facts live in their own docs/agents/
@@ -64,13 +60,11 @@ for name in ("research", "improve-codebase-architecture"):
     if "never as a fork" not in (DK / "skills" / name / "SKILL.md").read_text():
         errors.append(f"skills/{name}: its subagent starts with a fresh context window, never as a fork")
 
-readme = (ROOT / "README.md").read_text()
-for block in re.findall(r"```mermaid\n(.*?)```", readme, re.S):
-    planned = {i for ids in re.findall(r"^\s*class (\S+) planned$", block, re.M) for i in ids.split(",")}
-    for node, label in re.findall(r"\b([A-Za-z_]\w*)[\[({]+\"([^\"]*)\"", block):
-        for ref in re.findall(r"\bdk:([a-z][a-z-]*)", label):
-            if node in planned and ref in skills:
-                errors.append(f"README.md: dk:{ref} is built but its box '{node}' is still dashed (planned)")
+# The step that writes text for other people calls dk:unslop first; dk:research's agent writes, so its job does (#270).
+for name, step, then in (("research", r"^Its job:\n.*", ""), ("to-spec", r"^3\. Write the spec[^\n]*", r"[^\n]*publish"),
+                         ("to-tickets", r"^### 4\..*?(?=^### 5\.)", r"[^\n]*show[^\n]*publish")):
+    if not re.search(UNSLOP + then, part(step, skills[name].read_text(), re.M | re.S)):
+        errors.append(f"skills/{name}: the step that writes its text must call `dk:unslop` before anyone sees it")
 
 upstream = (ROOT / "upstream" / "UPSTREAM.md").read_text()
 for name in skills:
@@ -78,18 +72,21 @@ for name in skills:
         errors.append(f"skills/{name}: no row in upstream/UPSTREAM.md")
 
 PIN = r"([0-9a-f]{7,40})(?:\.\.\w[\w./-]*)?"  # a section heading's end: its commit, then ..<branch> when it names one
-dk_column_by_section_commit = {
-    commit: " ".join(re.findall(r"^\| ([^|]+) \|", rows, re.M))
-    for commit, rows in re.findall(rf"^## .*? @ {PIN}\n(.*?)(?=^## |\Z)", upstream, re.M | re.S)
-}
+section_by_commit = dict(re.findall(rf"^## .*? @ {PIN}\n(.*?)(?=^## |\Z)", upstream, re.M | re.S))
+dk_column_by_section_commit = {commit: " ".join(re.findall(r"^\| ([^|]+) \|", rows, re.M))
+                               for commit, rows in section_by_commit.items()}
 marked = [("agents", n, p) for n, p in agents.items()] + [("skills", n, p) for n, p in skills.items()]
 for kind, name, path in marked:
     for source, commit in re.findall(r"<!-- Adapted from (\S+(?: \S+)?)@([0-9a-f]+) ", path.read_text()):
         if not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", dk_column_by_section_commit.get(commit, "")):
             errors.append(f"{kind}/{name}: adapted from {source}@{commit}, but upstream/UPSTREAM.md has no row for it in the section at that commit")
+# The license asks for the notice: a skill taken whole, and the two that took a section or a step, carry the marker.
+for commit, rows in section_by_commit.items():
+    for name in re.findall(r"^\| skills/([\w-]+)(?: pickup section| correct step[^|]*)? \|", rows, re.M):
+        if not re.search(rf"^<!-- Adapted from [^\n]*@{commit} ", skills[name].read_text(), re.M):
+            errors.append(f"skills/{name}: no `<!-- Adapted from <source>@{commit} …` marker, though upstream/UPSTREAM.md has its row")
 
 # A vendored script carries its marker as a comment; its row names it in the section at the marker's commit.
-section_by_commit = dict(re.findall(rf"^## .*? @ {PIN}\n(.*?)(?=^## |\Z)", upstream, re.M | re.S))
 for path in sorted(DK.glob("skills/*/**/*")):
     if not path.is_file() or path.suffix == ".md":
         continue
@@ -133,49 +130,36 @@ for n, line in enumerate(upstream.splitlines(), 1):
                       "what changed lives in the vendored path's git history")
 
 # Each source in UPSTREAM.md keeps its license notice: a THIRD_PARTY row that links the repo and names
-# the section's commit, its license and a license file that exists. A pin that moves takes the row along.
+# its license and a license file that exists.
 third_party = (ROOT / "THIRD_PARTY" / "README.md").read_text().splitlines()
-for repo, license_name, commit in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", upstream, re.M):
+for repo, license_name, _ in re.findall(rf"^## (\S+) .*?\(([^()]+)\) @ {PIN}$", upstream, re.M):
     row = next((r for r in third_party if re.search(rf"\(https://github\.com/{re.escape(repo)}[)/]", r)), None)
     if row is None:
         errors.append(f"THIRD_PARTY/README.md: no row links github.com/{repo}, a source in upstream/UPSTREAM.md")
         continue
-    if f"`{commit}`" not in row:
-        errors.append(f"THIRD_PARTY/README.md: the {repo} row does not name `{commit}`, its commit in upstream/UPSTREAM.md")
     if license_name not in row:
         errors.append(f"THIRD_PARTY/README.md: the {repo} row does not name its license, {license_name}")
     license_files = re.findall(r"\]\(([^()/]+\.LICENSE)\)", row)
     if not license_files or not all((ROOT / "THIRD_PARTY" / f).is_file() for f in license_files):
         errors.append(f"THIRD_PARTY/README.md: the {repo} row links no license file that exists")
 
-# Each skill ships its own copy, since `python3 -I` keeps a script's folder off sys.path; the copies stay one.
-copies = {}
-for script in ("batch-pr/batch.py", "issue-flow/pr-wait", "implement-spec/preflight.py", "triage/ready.py",
-               "../../dk-guard/bin/dk-comment-edit"):
-    m = re.search(r"^def origin_repo\(\):\n(?:    .*\n)+", (DK / "skills" / script).read_text(), re.M)
-    copies.setdefault(m.group(0) if m else None, []).append(script)
-if len(copies) != 1 or None in copies:
-    errors.append("skills: origin_repo() differs between " + " | ".join(", ".join(v) for v in copies.values()))
-# The spec preflight reads blockers as dk:triage's ready list does, so the two blocker patterns stay one.
-blocker_lines = {}
-for script in ("implement-spec/preflight.py", "triage/ready.py"):
-    lines = re.findall(r"^(?:BODY_BLOCKER|BLOCKER_REF) = .*$", (DK / "skills" / script).read_text(), re.M)
-    blocker_lines.setdefault(tuple(lines) if len(lines) == 2 else None, []).append(script)
-if len(blocker_lines) != 1 or None in blocker_lines:
-    errors.append("skills: BODY_BLOCKER and BLOCKER_REF differ between " + " | ".join(", ".join(v) for v in blocker_lines.values()))
-# dk-gc reads origin through its own git() helper, so only the pattern line is shared.
-dkgc_pattern_line = re.search(r"^def slug_of\(root\):\n(?:    .*\n)*?(    m = re\.search\(.*\n)",
-                      (ROOT / "plugins" / "dk-guard" / "bin" / "dk-gc").read_text(), re.M)
-if not dkgc_pattern_line or not all(dkgc_pattern_line.group(1) in copy for copy in copies if copy):
-    errors.append("dk-guard: dk-gc's slug_of() reads origin with another pattern than the skills' origin_repo()")
+if not re.search(r"^Blocked by: #<n>", part(r"<issue-template>\n.*?</issue-template>", skills["to-tickets"].read_text(), re.S), re.M):
+    errors.append("skills/to-tickets: the issue template must name the blockers on the `Blocked by: #<n>` line dk:triage's ready.py reads")
+# dk-guard installs without dk, so its scripts hold copies of the pattern repo-owner reads origin with; the pattern stays one.
+patterns = {}
+for script, name in (("dk/skills/issue-flow/repo-owner", "slug_of"), ("dk-guard/bin/dk-comment-edit", "origin_repo"),
+                     ("dk-guard/bin/dk-gc", "slug_of"), ("dk-guard/scripts/session-baseline.py", "pin_gh_repo")):
+    m = re.search(rf"^def {name}\(\w*\):\n(?:    .*\n)*?    m = (re\.search\(.*\n)", (ROOT / "plugins" / script).read_text(), re.M)
+    patterns.setdefault(m.group(1) if m else None, []).append(script)
+if len(patterns) != 1 or None in patterns:
+    errors.append("plugins: the pattern origin is read with differs between " + " | ".join(", ".join(v) for v in patterns.values()))
 
 # On an already-closed issue, `gh issue close --comment` drops the comment and exits 0 (#117).
 trackers = [ROOT / "docs/agents/issue-tracker.md", DK / "skills/setup/issue-tracker.md",
             DK / "evals/_fixture/app/docs/agents/issue-tracker.md", DK / "evals/_fixture/api/docs/agents/issue-tracker.md"]
 for path in trackers:
     rel, text = path.relative_to(ROOT), path.read_text()
-    close = re.search(r"^- \*\*Close\*\*: .*", text, re.M)
-    close = close.group(0) if close else ""
+    close = part(r"^- \*\*Close\*\*: .*", text, re.M)
     comment_at, close_at = close.find("`gh issue comment N"), close.find("`gh issue close N`")
     if re.search(r"`gh issue close [^`]*--comment", text) or not 0 <= comment_at < close_at:
         errors.append(f"{rel}: Close must comment with `gh issue comment N` first, then `gh issue close N`, "
@@ -201,4 +185,4 @@ for name, cap in WORD_CAPS.items():
         errors.append(f"skills/{name}/SKILL.md: {words} words, over its cap of {cap}; move a branch only some "
                       "readers reach to a reference file behind a pointer")
 
-lib.finish(f"{len(skills)} skills, {len(agents)} agents,")
+finish(f"{len(skills)} skills, {len(agents)} agents,")

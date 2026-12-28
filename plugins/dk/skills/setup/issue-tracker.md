@@ -5,8 +5,8 @@ Issues, specs and PRs for this repo live on GitHub (`<owner>/<repo>`, also set a
 ## Issues
 
 - **Read**: `gh issue view N --json number,title,body,labels,comments,state`.
-- **List**: `gh issue list --state open --label <label> --json number,title,labels`. Same files or area: add `--search "<term>"`.
-- **Ready** (first cut): `gh issue list --state open --label ready-for-agent --search "-is:blocked" --limit 1000 --json number,title,labels,body`. `is:blocked` counts only open native blockers; GitHub does not document it, and it was checked by hand on 2026-11-02. `/dk:triage` also leaves out an issue whose body names an open `Blocked by: #n`.
+- **List**: `gh issue list --state open --label <label> --limit 1000 --json number,title,labels`. Same files or area: add `--search "<term>"`.
+- **Ready** (first cut): `gh issue list --state open --label ready-for-agent --search "-is:blocked" --limit 1000 --json number,title,labels,body`. `is:blocked` counts only open native blockers; GitHub does not document it, and it was checked by hand on 2026-11-02. `/dk:triage` also leaves out an issue whose body names an open blocker, on a `Blocked by: #n` line or under a `## Blocked by` heading.
 - **Create**: `gh issue create --title "…" --body-file <file> --label <label>`.
 - **Comment**: `gh issue comment N --body-file <file>`.
 - **Labels**: `gh issue edit N --add-label <a> --remove-label <b>`.
@@ -22,7 +22,7 @@ Issues, specs and PRs for this repo live on GitHub (`<owner>/<repo>`, also set a
 
 - **Read**: `gh pr view N --json title,body,comments,reviews,files` and `gh pr diff N`.
 - **Create**: `gh pr create --base pre-main --body-file <file>`.
-- PRs are not a triage surface here.
+- PRs are triaged only when the maintainer names one.
 
 ## Agents
 

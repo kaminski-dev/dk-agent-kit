@@ -5,7 +5,7 @@ argument-hint: "PR number"
 disable-model-invocation: true
 ---
 
-<!-- Adapted from t3dotgg/tstack@1085050 skills/modernize, MIT (© 2026 Theo Browne). Changed for dk-agent-kit: user-invoked; the base from docs/agents/workflow.md, the worktree from dk:issue-flow step 2, detached at the observed head, an old worktree reused only when clean and its checkout keeping ignored files; an open PR only, its number digits only; the branch name and the base limited to letters, digits, ., _, - and / and checked with git check-ref-format before any shell use, then quoted; the push is --force-with-lease="refs/heads/<branch>:<observed sha>" to "HEAD:refs/heads/<branch>", from the worktree's literal path so the gate runs; a base mismatch stops before any change to the branch; a fork PR assessed read-only from refs/pull/<PR>/head, stopping before the rebase; checks from AGENTS.md; comments open with dk:issue-flow step 6's agent marker; Codex agents/openai.yaml not taken. -->
+<!-- Adapted from t3dotgg/tstack@1085050 skills/modernize, MIT (© 2026 Theo Browne). -->
 
 # Modernize
 
@@ -30,7 +30,7 @@ Done when you can state, in one sentence, the smallest coherent goal the PR was 
 
 ## 2. Check what changed around it
 
-Read the base's commits since the merge base (`git log --stat "<merge-base>..origin/<base>"`), first those touching the PR's files, then the rest for moved boundaries. Search merged and open PRs (`gh pr list --state all --search "<term>"`, with each `<term>` a word or path holding none of `"`, `$`, `\` or a backtick) where titles, paths or behaviour suggest a replacement or a competing implementation.
+Read the base's commits since the merge base (`git log --stat "<merge-base>..origin/<base>"`), first those touching the PR's files, then the rest for moved boundaries. Search merged and open PRs (`gh pr list --state all --search "<term>" --limit 1000`, with each `<term>` a word or path holding none of `"`, `$`, `\` or a backtick) where titles, paths or behaviour suggest a replacement or a competing implementation.
 
 A **conceptual conflict** is one Git cannot see. Look for each:
 

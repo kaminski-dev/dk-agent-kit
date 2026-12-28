@@ -15,7 +15,6 @@ and exits 0 either way; 2 when git or gh cannot tell, so an unreadable repo is n
 """
 import json
 import re
-from collections import namedtuple
 import subprocess
 import sys
 
@@ -23,9 +22,6 @@ import sys
 def die(msg):
     print(f"repo-owner: {msg}", file=sys.stderr)
     sys.exit(2)
-
-
-Read = namedtuple("Read", "repo where ask_parent")
 
 
 def run(*args):
@@ -37,8 +33,14 @@ def run(*args):
 
 
 def slug_of(url):
-    m = re.match(r"^(?:https://|ssh://)?(?:[^@/]+@)?github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", url)
+    m = re.search(r"^(?:[\w.+-]+://(?:[^@/?#]+@)?|(?:[^@/:]+@)?)github\.com(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url, re.I)
     return m.group(1) if m else None
+
+
+def origin_repo():
+    """None when origin is no github.com repo. Read from the configured URL, before any insteadOf rewrites it. The
+    plugin's other scripts load it from here by path, since `python3 -I` keeps a script's folder off sys.path."""
+    return slug_of(run("git", "config", "--get", "remote.origin.url")[1])
 
 
 def remote_slug(remote):
@@ -77,7 +79,7 @@ def main(argv):
 
     read = []
     if argv:
-        read.append(Read(argv[0], "named", True))
+        read.append((argv[0], "named"))
     else:
         for remote in ("origin", "upstream"):
             found = remote_slug(remote)
@@ -88,23 +90,16 @@ def main(argv):
             slug, url = found
             if not slug:
                 die(f"{remote} is not a GitHub repo: {url}")
-            read.append(Read(slug, f"the {remote} remote", remote == "origin"))
+            read.append((slug, f"the {remote} remote"))
 
-    seen = []
-    for slug, where, ask in read:
-        repos = [(slug, where)]
-        while repos:
-            repo, place = repos.pop()
-            owner = repo.partition("/")[0]
-            if owner.lower() != login.lower():
-                print(f"not own: {repo} ({place}) belongs to {owner}, not {login}")
-                return
-            seen.append(repo)
-            if ask and repo == slug:
-                parent = parent_of(slug)
-                if parent:
-                    repos.append((parent, f"the repo {slug} is forked from"))
-    print(f"own: {login} owns {', '.join(seen)}")
+    for n, (repo, where) in enumerate(read):
+        owner = repo.partition("/")[0]
+        if owner.lower() != login.lower():
+            print(f"not own: {repo} ({where}) belongs to {owner}, not {login}")
+            return
+        if n == 0 and (parent := parent_of(repo)):
+            read.insert(1, (parent, f"the repo {repo} is forked from"))
+    print(f"own: {login} owns {', '.join(repo for repo, _ in read)}")
 
 
 if __name__ == "__main__":

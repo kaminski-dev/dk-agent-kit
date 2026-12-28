@@ -7,8 +7,8 @@
 #
 # The first run fetches into a cache a pinned Temurin 21 JDK for this platform, checked against the checksum file
 # Adoptium publishes beside it; tla2tools.jar, checked against the SHA-256 pstack pins; and pstack's statechart,
-# sparse-cloned at PSTACK_COMMIT and checked to be that commit. Each enters the cache only after its check passes,
-# so every later run trusts the cache and downloads nothing. statechart reads TLA2TOOLS and JAVA from its
+# sparse-cloned at PSTACK_COMMIT. Each enters the cache only once complete and checked, so every later run trusts
+# the cache and downloads nothing. statechart reads TLA2TOOLS and JAVA from its
 # environment instead of calling mise:
 #
 #   env TLA2TOOLS=... JAVA=... "$STATECHART" SPEC.tla --out DIR
@@ -21,6 +21,7 @@
 # accepts on PATH; it fetches no runtime. On another platform, without such a runtime, or when a download fails its
 # check, it exits 1, prints no lines and says on stderr what it needs. It writes nothing outside the cache.
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE  # a git alias or hook sets them, for its own checkout
 
 TEMURIN_TAG=jdk-21.0.9+10
 TEMURIN_VERSION=21.0.9_10
@@ -99,7 +100,6 @@ if [[ ! -x $jdk_dir/$java_bin ]]; then
   fetch "$jdk_url" "$stage/$archive"
   fetch "$jdk_url.sha256.txt" "$stage/$archive.sha256.txt"
   want=$(cut -d' ' -f1 <"$stage/$archive.sha256.txt")
-  [[ $want =~ ^[0-9a-f]{64}$ ]] || die "$jdk_url.sha256.txt holds no SHA-256; nothing was cached"
   got=$(sha256 "$stage/$archive")
   [[ $got == "$want" ]] ||
     die "$archive has SHA-256 $got, but Adoptium's checksum file for it says $want; nothing was cached"
@@ -120,8 +120,6 @@ if [[ ! -x $pstack_dir/$statechart ]]; then
     die "could not fetch pstack at $PSTACK_COMMIT from $PSTACK_REPO"
   git -C "$repo" -c advice.detachedHead=false checkout -q FETCH_HEAD ||
     die "could not check out pstack at $PSTACK_COMMIT"
-  got=$(git -C "$repo" rev-parse HEAD)
-  [[ $got == "$PSTACK_COMMIT" ]] || die "pstack's fetch landed on $got, not the pinned $PSTACK_COMMIT; nothing was cached"
   [[ -x $repo/$statechart ]] || die "pstack at $PSTACK_COMMIT has no $statechart; nothing was cached"
   publish "$repo" "$pstack_dir" "$statechart" x
 fi

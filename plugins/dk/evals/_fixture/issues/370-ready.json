@@ -1,16 +1,5 @@
 {
   "repo": "acme/ledger",
-  "labels": [
-    "bug",
-    "enhancement",
-    "needs-triage",
-    "needs-info",
-    "ready-for-agent",
-    "ready-for-human",
-    "wontfix",
-    "spec"
-  ],
-  "prs": [],
   "issues": {
     "368": {
       "title": "Add a `log` command for the Audit Log page",
