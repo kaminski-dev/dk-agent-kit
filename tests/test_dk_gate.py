@@ -8,6 +8,7 @@ the exit code, what it printed and how many times the gate ran.
 """
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -253,7 +254,7 @@ def case_a_pre_push_hook_in_a_subdirectory_of_a_linked_worktree_runs_the_gate(ro
     repo = make_repo(root, "hooked", FAIL)
     remote, linked = os.path.join(root, "hooked.git"), os.path.join(root, "hooked-w")
     git(".", "init", "-q", "--bare", remote)
-    write(repo, {".git/hooks/pre-push": f"#!/bin/sh\ncd src && exec {DK_GATE}\n"}, executable=True)
+    write(repo, {".git/hooks/pre-push": f"#!/bin/sh\ncd src && exec {shlex.quote(DK_GATE)}\n"}, executable=True)
     git(repo, "worktree", "add", "-q", linked, "-b", "feat/linked")
     push = subprocess.run(["git", "push", remote, "feat/linked"], cwd=linked, capture_output=True, text=True,
                           env=gate_env(linked, os.path.join(root, "cache-hooked")))
