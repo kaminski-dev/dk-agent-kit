@@ -277,9 +277,9 @@ CASES = {
         polls=[pr(), pr(base=MOVED)], checks=GREEN, files=["src/app.py"], moved=["docs/a.md"],
         args=["--until", "any-change", *QUIET]), 1, ["deadline passed"], "moved"),
     "a base move whose overlap cannot be read is said, then retried": (dict(
-        polls=[pr(), pr(base=MOVED)], files=["src/app.py"], moved=["src/app.py"], fail={"compare": 1},
-        checks=[{"name": "test", "bucket": "pending", "link": "", "description": ""}], args=["--until", "green", *QUIET]),
-        1, ["main moved to bbbbbbb; could not read", "main moved to bbbbbbb and touches files in this PR: src/app.py"],
+        polls=[pr(), *[pr(base=MOVED)] * 2, pr(state="MERGED")], files=["src/app.py"], moved=["src/app.py"],
+        errors={"compare": (1, "gh: Not Found (HTTP 404)")}, checks=PENDING, args=["--until", "green"]),
+        0, ["main moved to bbbbbbb; could not read", "main moved to bbbbbbb and touches files in this PR: src/app.py"],
         "#1 green on"),
     "BEHIND": (dict(polls=[pr(), pr(merge="BEHIND")], checks=GREEN, args=["--until", "any-change"]),
                0, ["merge state is BEHIND"], "deadline"),
@@ -296,12 +296,12 @@ CASES = {
         1, ["read 1 of 140 reviews", "read 0 of 120 review threads"], "#1 ready on"),
     "a page outgrowing its read wakes an any-change wait": (dict(
         polls=[pr(threads=[thread(inline(7), resolved=True)]), pr(threads=[thread(inline(7), resolved=True, total=101)])],
-        checks=GREEN, args=["--until", "any-change", *QUIET]),
+        checks=GREEN, args=["--until", "any-change"]),
         0, ["read 1 of 101 comments on the thread at src/app.py:12"], "deadline"),
     "a page outgrown again in one run wakes an any-change wait and is printed again": (dict(
         polls=[pr(threads=[thread(inline(7), resolved=True, total=101)]), pr(threads=[thread(inline(7), resolved=True)]),
                pr(threads=[thread(inline(7), resolved=True, total=101)])],
-        checks=GREEN, args=["--until", "any-change", *QUIET]),
+        checks=GREEN, args=["--until", "any-change"]),
         0, [f"{THREAD_UNREAD}\n#1 {THREAD_UNREAD}"], "deadline"),
     "a page already outgrown at the baseline does not wake an any-change wait": (dict(
         polls=[pr(threads=[thread(inline(7), resolved=True, total=101)])],
@@ -888,7 +888,7 @@ def main():
                 ("once: no checks on a head a watcher saw a moment ago", "60", HEAD, 1, "[pending] no checks reported"),
                 ("once: no checks on a head pushed since the watcher ended", "1", NEW, 1, "[pending] no checks reported"))]
             results = [job.result() for job in jobs]
-    for line in results:
+    for line in sorted(results, key=lambda line: line.startswith("FAIL")):  # failures last: run.py shows a log's end
         print(line)
     failed = sum(line.startswith("FAIL") for line in results)
     print(f"\n{len(results) - failed}/{len(results)} passed")
