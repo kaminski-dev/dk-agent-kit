@@ -94,8 +94,8 @@ def paste_into(script, pasted):
 
 if hitl.is_file():
     for ends, tail in (("without a newline at its end", ""), ("with one", "\r")):
-        captured, left = paste_into(hitl, "Error: boom\r\r.\rtouch ran-middle\rtouch ran-last" + tail)
-        if "ERROR_MSG=Error: boom\n\n.\ntouch ran-middle\ntouch ran-last\n" not in captured or left:
+        captured, left = paste_into(hitl, "\r\rError: boom\r\r.\rtouch ran-middle\rtouch ran-last" + tail)
+        if "ERROR_MSG=\n\nError: boom\n\n.\ntouch ran-middle\ntouch ran-last\n" not in captured or left:
             errors.append(f"skills/diagnosing-bugs: the HITL template does not capture a pasted error {ends} whole: "
                           f"it captured {captured!r}, and the shell ran the lines that made {left}")
 

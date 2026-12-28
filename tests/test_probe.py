@@ -611,6 +611,7 @@ def run(section):
         check(section.__name__, False, repr(e))
 
 
+signal.signal(signal.SIGHUP, signal.SIG_DFL)  # a suite started by nohup ignores it, and the probe would too
 with ThreadPoolExecutor(max_workers=8) as pool:
     list(pool.map(run, SECTIONS))
 finish()
