@@ -1777,23 +1777,9 @@ def postgres_words(segs):
     return next(filter(None, (postgres_findings(w) for _, w in map(command, segs) if is_docker(w))), [])
 
 
-def prints_issue_body(words):
-    """The issue whose body this `gh issue view` prints, or None."""
-    if words[1:3] != ["issue", "view"] or "--comments" in words or "--web" in words:
-        return None
-    fields = next((words[i + 1] if w == "--json" and i + 1 < len(words) else w.partition("=")[2]
-                   for i, w in enumerate(words) if w == "--json" or w.startswith("--json=")), None)
-    if fields is not None and "body" not in fields.split(","):
-        return None
-    return next((w for w in words[3:] if not w.startswith("-")), None)
-
-
 def gh_words(segs):
-    calls = [w for _, w in map(command, segs) if w and os.path.basename(w[0]) == "gh"]
-    # `gh issue view 5; gh issue view 5 --comments` prints body and comments.
-    shown = {issue for issue in map(prints_issue_body, calls) if issue}
-    return next(filter(None, (gh_findings(w) for w in calls
-                              if not (w[1:3] == ["issue", "view"] and shown.intersection(w[3:])))), [])
+    return next(filter(None, (gh_findings(w) for _, w in map(command, segs)
+                              if w and os.path.basename(w[0]) == "gh")), [])
 
 
 WAITS_HERE = "This waits on CI or a merge in the foreground, and the session answers nothing until it returns. Start " \

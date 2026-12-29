@@ -123,7 +123,7 @@ if not re.search(r"\bwhen a subject that does nothing\b.*\breturns\b", empty_res
 # Each finding carries a stable id and a severity judged against the change's intent, and the change's author
 # answers every id in a ledger over a bounded number of rounds (#125, tstack sol-loop).
 # The same sentence in the reviewer and in code-review's Judge step (#112, CodeRabbit on #136).
-IMPACT = r"(?s)(?=.*\bheals by itself\b)(?=.*\bleaves (?:something )?behind\b)(?=.*at least a `?should\b)"
+IMPACT = r"(?m)^(?=[^\n]*\bheals by itself\b)(?=[^\n]*\bleaves (?:something )?behind\b)[^\n]*at least a `?should\b"
 names("agents/reviewer: does not name", reviewer, (
     ("the commit list read from the fixed point", r"`git log <fixed-point>\.\.HEAD --oneline`"),
     ("the finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
