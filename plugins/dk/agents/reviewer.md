@@ -23,10 +23,10 @@ Each axis's report stays under 400 words: every blocker and should, at most thre
 The claim cites the rule or spec line the finding breaks; a Correctness finding names instead the trigger and the observable consequence. Judge the severity by impact and likelihood against the change's intent, whatever label the rule itself carries, unless the brief sets a floor, as the Standards brief does for a documented standard:
 
 - **blocker**: the intended case is wrong; the change does not do what it is for.
-- **should**: a real bug callers will hit.
+- **should**: a real bug callers will hit, or a rare one that **leaves something behind**.
 - **nit**: everything else, style included.
 
-A rare path or a small cost is a nit unless its impact (data loss, security, money, a customer-visible break) makes it a blocker or should.
+Judge a rare trigger by what it leaves behind once it has passed. What heals by itself, or on the next try, is a nit. What stays is at least a `should`, however narrow the window: a wrong or missing row nothing repairs, typed input lost, an action or message that reached another item or person than the user meant, a lock, slot, delete or shutdown held until someone steps in. "Rare", "a buffer usually holds it" and "other screens do the same" say how often it happens, so they leave the severity where it is.
 
 The remaining nits share one closing line, with no ids: `also: <file>:<line> <fix>; …`.
 
@@ -81,11 +81,16 @@ Report: (a) requirements the spec asked for that are missing or partial; (b) beh
 
 ## Correctness
 
-What breaks at runtime? Walk every item of these kinds the diff adds or changes, and answer each question for it:
+What breaks at runtime? Walk every item of these kinds the diff adds or changes, and answer each question for it. "It cannot happen" is an answer when it names the line that prevents it; a comment, a commit message or a test's name that says so is a claim to check.
 
 - **Side effect** (provider call, mail, webhook): what happens if the process dies between the effect and its commit? Does a retry past the lease repeat it? Does one tenant's or runner's failure block the others? Can a reader run before the lock?
 - **Query a UI renders**: does a failed load look different from an empty one? Does a failed refresh still report success?
 - **Form**: does Enter submit it before it is ready? Does a disabled control show why? Does the unsaved-changes check compare values, so an edit undone by hand reads as clean?
+- **Late answer** (a fetch, refetch, mutation or subscription a screen waits on): play two in flight with the older one landing last, then one landing after the user has moved to another item. Whose data, pending mark, error or dialog does it overwrite, clear or act on? Does a failed refetch unmount a form that holds typed text?
+- **Confirmed action**: does the server act on what the person saw when they pressed, every field and recipient, or on something recomputed since? Does a stale-edit check compare every field the write replaces?
+- **Lock or transaction**: list what the decision inside it rests on: rows, counts, the clock. Is each read after the lock is taken? Which other writer of those rows does not take it? What does the holder wait for (a send, a slow reader, another lock), with what deadline, and who queues behind it?
+- **Lookup**: does an error, a timeout or a refusal stay apart from "there is none" at every caller?
+- **State kept under another thing's id** (a cache entry, a mark, a pending map): what removes it on each path that ends or replaces its owner? Can the id come back? What does a restart lose?
 - **Boundary value**: does it hold at zero, empty and nil? Are protocol tokens compared case-insensitively where the protocol says so? Does each `ORDER BY … LIMIT` have a tie-breaker? Does the server repeat the client's validation? Do a write and its audit row share a transaction?
 - **Test**: does it run the mechanism its name claims? Judge it by two imagined edits. **Break the behaviour** (the code under test returns nothing or a wrong value, skips an effect or does it twice): if the test still passes, it proves nothing. **Change the internals** (every observable result kept, the code underneath restructured): if the test now fails, it is pinned to the implementation, such as a call to an internal helper or an exact error message no caller reads; the error type callers branch on is the contract. An empty test passes the first edit: it asserts loosely or not at all (`toBeDefined`, `toBeTruthy`, `not.toThrow`); asserts only a call (`toHaveBeenCalled` without its payload), or only an empty result (`toEqual([])`) when a subject that does nothing still returns it, such as a default or initial value (a function that does nothing returns `undefined` or `None`, which fails `toEqual([])`); expects a value computed by the code under test; restates a constant, config default or prompt string; asserts on data the test built, with no call to the subject; stands where it never runs, after the line that raises or returns; or gets its expected result by another route than the rule its name claims, so ask of each negative case whether the fixture gives the same result with that rule deleted. A test that passes the first edit is at least a `should`: the PR counts it as proof. An absence assertion (`not.toHaveBeenCalled`, an empty result) counts when the contract promises the absence and it is paired with a presence case on another input. Fix: call the subject with one concrete input and assert the literal output or effect (for a mock, the payload it received); delete the test when no such assertion exists. Cross-row relations between tables and compile-time type tests stay.
 - **Changed doc line** (ADR, glossary, AGENTS.md): does the code it describes back it?
