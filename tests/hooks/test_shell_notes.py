@@ -35,6 +35,8 @@ hooks = json.load(open(os.path.join(PLUGIN, "hooks", "hooks.json")))["hooks"]
 for event in ("SessionStart", "SubagentStart"):
     check(f"{event} runs the hook", any("shell-notes.py" in h["command"] for g in hooks[event] for h in g["hooks"]))
     check(f"{event} gets the notes", "dk-guard" in notes(event))
+check("only a main session gets the note on commands for the user",
+      "hand the user" in notes("SessionStart") and "hand the user" not in notes("SubagentStart"))
 check("another event gets none", notes("PreToolUse") == "")
 check("input that is no JSON prints nothing and exits 0", start("shell-notes.py", "no json") == (0, ""))
 check("bash gets no zsh note", "zsh" not in notes("SessionStart", "/bin/bash") and "zsh" in notes("SessionStart"))

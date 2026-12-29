@@ -37,7 +37,7 @@ Decide everything else with a sensible default, including the seams `dk:tdd` ask
 
 ## Several tickets
 
-With more than one ticket, each gets an implementer subagent that runs the sequence above in its own worktree, launched by the fan-out rules in `dk:issue-flow` step 2; tickets on one surface share one implementer, worktree and PR (**Same surface.** above). Launch them in the background (`fan-out.md`, **Background**), whatever the host's default for `Agent` is, so each implementer's return wakes you on its own.
+With more than one ticket, each gets an implementer subagent that runs the sequence above in its own worktree, launched by the fan-out rules in `dk:issue-flow` step 2; tickets on one surface share one implementer, worktree and PR (**Same surface.** above). Whatever the host's default for `Agent` is, launch them in the background, so each implementer's return wakes you on its own (`fan-out.md`, **Background**).
 
 As each implementer returns, hand its PR over in its own message: the report below for that PR, ending with its verdict. Implementers that return together still get one message each, and the dry-merge starts only after the last of them is sent. A small PR then reaches the maintainer when its own run ends, not when the wave's slowest one does.
 

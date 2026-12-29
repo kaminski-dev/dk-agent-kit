@@ -21,11 +21,17 @@ ZSH = """
 - zsh runs `$cmd` as one word. Name a repeated command as a function: `other() { git -C /path "$@"; }`, then `other log`.
 - Split lines with `while IFS= read -r x; do …; done < <(cmd)`."""
 
+# Only a main session talks to the user.
+USER = """
+- Before you hand the user a command, check from here that it can work as pasted: may that account use sudo (`sudo -n -l`), \
+is the tool on that account's PATH, is every value filled in."""
+
 
 def main():
     try:
         event = json.load(sys.stdin).get("hook_event_name")
         notes = NOTES + (ZSH if os.path.basename(os.environ.get("SHELL", "")) == "zsh" else "")
+        notes += USER if event == "SessionStart" else ""
         if event in ("SessionStart", "SubagentStart"):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": notes}}))
     except Exception:
