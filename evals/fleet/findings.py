@@ -6,15 +6,17 @@ PLACE = re.compile(r"([\w./-]+\.\w+):(\d+)(?:\s*[-–]\s*(\d+))?")
 
 
 def report(run):
-    done = [a.result for a in run.agents if a.input.get("subagent_type") == "dk:reviewer" and not a.error]
-    return done[-1] if done else ""
+    """What every reviewer of the session reported."""
+    return "\n\n## Next report\n".join(a.result for a in run.agents if a.input.get("subagent_type") == "dk:reviewer" and not a.error)
 
 
 def findings(text):
-    """[(id, severity, claim, [(file, first line, last line)])]; a claim runs to the next finding, `also:` or a blank line."""
+    """[(id, severity, claim, [(file, first line, last line)])]; a claim runs to the next finding, `also:` or what closes the report: a heading
+    or a paragraph that is neither a list item nor the claim's trigger, consequence or fix."""
     out, marks = [], list(FINDING.finditer(text))
     for m, nxt in zip(marks, [*marks[1:], None]):
-        body = re.split(r"\n\s*\n|\n\W*also:", text[m.start(3):nxt.start() if nxt else len(text)])[0]
+        body = re.split(r"\n\W*also:|\n#|\n\s*\n(?!\s*(?:[-*•] |\W*(?:trigger|consequence|cause|effect|impact|fix|why|when)\b))",
+                        text[m.start(3):nxt.start() if nxt else len(text)], flags=re.I)[0]
         head = re.split(r"\bFix\b\W", body)[0]
         out.append((m[1], m[2], body, [(p[1], int(p[2]), int(p[3] or p[2])) for p in PLACE.finditer(head.replace('`', '').replace('*', ''))]))
     return out
