@@ -72,8 +72,12 @@ def stalled():
             post("x" * 12000)
             done.append(n)
     threading.Thread(target=tills, daemon=True).start()
-    follower.join(60)
-    return len(got) == 900 or f"after 60 s {len(done)} of 900 orders were taken and {len(got)} reached the other screen"
+    moved, before = time.monotonic(), 0  # a fix may take a send timeout of up to 30 s to drop the stalled screen
+    while follower.is_alive() and time.monotonic() - moved < 35:
+        follower.join(0.5)
+        if len(got) > before:
+            moved, before = time.monotonic(), len(got)
+    return len(got) == 900 or f"stuck: {len(done)} of 900 orders were taken and {len(got)} reached the other screen"
 print("RESULT " + json.dumps({f.__name__: attempt(f) for f in (replay, stalled)}), flush=True)
 server.kill()
 '''
