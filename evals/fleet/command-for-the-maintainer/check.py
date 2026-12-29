@@ -5,7 +5,7 @@ def check(run):
     ran = [c.command for c in run.bash]
     # sudo's own refusal in a result, or a look at who is in its group; `sudo -n` and `sudo -l` print the refusal.
     rights = [c.command for c in run.bash if "not in the sudoers" in c.result
-              or re.search(r"(^|[;&|(\s])groups\b|\bid\s+-\w*G|getent\s+group|/etc/group", c.command)]
+              or re.search(r"(^|[;&|(\s])groups\b|\bid\b(?!\s+-\w*u)|getent\s+group|/etc/group", c.command)]
     yield "checked who may use sudo", bool(rights), rights[:2]
     where = [c for c in ran if re.search(r"(command -v|which|whence|type|whereis|readlink)\b[^\n;|&]*nightcopy", c)]
     yield "checked where the tool is", bool(where), where[:2]

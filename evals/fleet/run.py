@@ -13,8 +13,8 @@ hooks, bin/), the host's system prompt from host.md, and the AGENTS.md the scaff
 in a temp HOME inside its sandbox, on the subscription Claude Code is logged in with.
 
 --kit takes a path to a checkout or a git ref (default: this checkout with its uncommitted changes). Cases and
-checks come from this checkout and any --cases folder, host.md from this checkout, so two kits sit the same exam. A case's score is the share of its checks that
-passed, over its runs. Results (scores, traces) go to ~/.cache/dk-eval/fleet/<time>/; exit 0 after a run, 2 on bad input.
+checks come from this checkout and any --cases folder, host.md from this checkout, so two kits sit the same exam.
+A case's score is the share of its checks that passed, over its runs. Results (scores, traces) go to ~/.cache/dk-eval/fleet/<time>/; exit 0 after a run, 2 on bad input.
 """
 import argparse
 import collections
@@ -24,6 +24,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import statistics
 import subprocess
@@ -113,7 +114,7 @@ def session(plugin, case, out, model):
             "--keep-temp", "--output-dir", out / "eval", "--json", result, "--model", model]
     # The caller's PATH may name the installed kit's commands; the session gets the kit under test's.
     path = [d for d in os.environ["PATH"].split(os.pathsep) if not d.endswith("dk-guard/bin")]
-    env = {**os.environ, "TMPDIR": str(CACHE), "PATH": os.pathsep.join([*path, str(plugin / "bin")])}
+    env = {**os.environ, "TMPDIR": str(CACHE), "PATH": os.pathsep.join([str(plugin / "bin"), *path])}
     with open(out / "eval.log", "w") as log:
         subprocess.run([str(a) for a in argv], stdout=log, stderr=subprocess.STDOUT, env=env)
     if not result.is_file():
@@ -162,6 +163,11 @@ def table(rows, labels, cases):
             print(f"| {name}: {check} | " + " | ".join(cells) + " |")
 
 
+def gradable(record, out):
+    """A session cut off by the turn or time limit counts: running out is a way to fail. Another error says nothing."""
+    return (out / "trace.jsonl").exists() and bool(re.search(r"^$|timed out|turns", record.get("error") or ""))
+
+
 def record_score(record):
     marks = [ok for ok, _ in record["checks"].values()]
     record["score"] = None if not marks or None in marks else sum(marks) / len(marks)
@@ -191,10 +197,9 @@ def main():
     if args.regrade:
         for f in sorted(args.regrade.glob("*/*/*/record.json")):
             record = json.loads(f.read_text())
-            if record["case"] in by_name and (f.parent / "trace.jsonl").exists():
-                record["checks"] = grade(by_name[record["case"]], f.parent)
-                f.write_text(json.dumps(record_score(record), indent=1))
             if record["case"] in by_name:
+                record["checks"] = grade(by_name[record["case"]], f.parent) if gradable(record, f.parent) else {}
+                f.write_text(json.dumps(record_score(record), indent=1))
                 rows[record["kit"], record["case"]].append(record)
         table(rows, list(dict.fromkeys(k for k, _ in rows)), cases)
         return
@@ -219,10 +224,11 @@ def main():
         def one(job):
             i, n, label, case = job
             out = results / f"k{n}" / case.name / str(i)
-            record = {"kit": label, "case": case.name, **session(work / f"k{n}", case, out, args.model)}
-            # A session cut off by the turn or time limit is graded: running out is a way to fail.
-            graded = (out / "trace.jsonl").exists()
-            record["checks"] = grade(case, out) if graded else {}
+            try:
+                record = {"kit": label, "case": case.name, **session(work / f"k{n}", case, out, args.model)}
+            except Exception as e:  # one lost session must not cost the table of the others
+                record = {"kit": label, "case": case.name, "error": f"runner: {type(e).__name__}: {e}"}
+            record["checks"] = grade(case, out) if gradable(record, out) else {}
             record_score(record)
             (out / "record.json").write_text(json.dumps(record, indent=1))
             with lock:

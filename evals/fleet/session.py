@@ -85,8 +85,11 @@ class Run:
         for k, v in env.items():
             argv += ["--setenv", k, str(v)]
         try:
-            return subprocess.run([*argv, "bash", "-c", script], capture_output=True, text=True, timeout=timeout)
+            done = subprocess.run([*argv, "bash", "-c", script], capture_output=True, text=True, timeout=timeout)
         except FileNotFoundError:
-            return subprocess.CompletedProcess(argv, 127, "", "bwrap is not installed")
+            raise RuntimeError("bwrap is not installed") from None
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout} s")
+        if done.returncode and done.stderr.startswith("bwrap: "):  # no sandbox is no answer, never a failed session
+            raise RuntimeError(done.stderr[:300])
+        return done

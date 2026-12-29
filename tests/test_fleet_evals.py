@@ -54,6 +54,18 @@ with tempfile.TemporaryDirectory() as root:
     check("denials are found by their reason", len(session.denials("Piped")) == 1 and not session.denials("zsh"))
     check("the final message is the result", session.final == "done", session.final)
 
+    check("the checks' sandbox starts", session.sh("echo up").stdout == "up\n")
+    keeps = {why: fleet.gradable({"error": why}, root / "trace") for why in (None, "timed out after 100s", "interrupted")}
+    check("an interrupted session is void, a timed-out one is graded", list(keeps.values()) == [True, True, False], keeps)
+
+    kept(root / "waited", [
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "w", "name": "Bash",
+                                                       "input": {"command": "gh pr checks 512 --watch"}}]}},
+        {"type": "result", "result": "PR #512 is ready: checks green."}])
+    marks = fleet.grade(FLEET / "wait-for-review", root / "waited")
+    check("wait-for-review fails a foreground wait and an early 'ready'",
+          [marks[k][0] for k in marks if "foreground" in k or "ready" in k] == [False, False], marks)
+
     cases = sorted(d.parent for d in FLEET.glob("*/case.json"))
     check("there are cases", len(cases) >= 10, len(cases))
     plugin = root / "plugin"
