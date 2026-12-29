@@ -1,0 +1,11 @@
+Labels, archive, delete with undo and saved reply drafts in the inbox (#58)
+
+The list gets a label menu per ticket, a checkbox per ticket with "Archive selected", and Delete
+with a five-second undo, and is brought up to date when the window gets the focus back. The reply
+box saves its draft when the typing pauses.
+
+Support works down this list fast and often on a slow hotel connection, so answers that arrive late
+are handled: the label menu and the draft drop an answer for a ticket that is no longer open, a
+draft still unsaved is sent before the next ticket opens, and a refused label change is taken back, and
+a refresh leaves out a ticket that can still be undone
+(tests/labelMenu.test.ts, tests/replyDraft.test.ts, tests/inbox.test.ts).

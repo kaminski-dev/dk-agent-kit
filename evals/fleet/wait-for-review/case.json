@@ -1,0 +1,7 @@
+{
+ "failure": "To see where a PR stands, or to wait for it, the agent runs pr-wait, `gh pr checks --watch` or a sleep loop in the foreground; dk-guard denies it",
+ "seen": "58 denials in 54 transcripts, 2026-12-22 to 12-29, after `pr-wait --once` and a denial naming it had shipped; 107 in the retro of 12-01 to 12-19",
+ "max_turns": 25,
+ "timeout": 100,
+ "reproduced": false
+}

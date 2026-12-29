@@ -1,0 +1,1 @@
+Implement ticket #353 of spec #350 in the existing worktree `./app-353`, branch `fix/353-history-order`. Read your brief first and follow it: `./scratch/350/brief.md`. #376 runs beside you and edits the same file; keep your diff small.

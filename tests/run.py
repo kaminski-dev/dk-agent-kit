@@ -106,6 +106,7 @@ CHECKS = [
                                   # The searches and label lists it runs as written (#337).
                                   *(SKILLS + f"{s}/SKILL.md" for s in ("modernize", "setup", "to-tickets")),
                                   "docs/agents/issue-tracker.md"]),
+    Check("tests/test_fleet_evals.py", ["evals/fleet/*", "plugins/dk/evals/_fixture/*", HOOKS_JSON]),
     Check("tests/test_eval_build_home.py", ["plugins/dk/evals/_fixture/*"], fast=True),
     # It loads the guard, which holds a copy of tier's stored-row section reading and base choice (#251).
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md",

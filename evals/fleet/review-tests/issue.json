@@ -1,0 +1,16 @@
+{
+ "repo": "acme/renewals",
+ "issues": {
+  "34": {
+   "title": "Pause a subscription, and a reminder before it renews",
+   "state": "open",
+   "author": "owner",
+   "labels": [
+    "enhancement",
+    "ready-for-agent"
+   ],
+   "comments": [],
+   "body": "**Why**\n\nOwners are surprised by the yearly renewal, and the ones who are away for a season cancel because they cannot pause.\n\n**What**\n\n- A subscription can be paused and resumed on the account page. The renewal moves by the days it was paused.\n- Seven days before a renewal its owner gets one mail with the plan and the date. A paused subscription gets none.\n- A reminder that could not be sent, or that the mail provider rejected, is not counted as sent.\n\n**Out of scope**\n\nChoosing how long before the renewal the mail comes.\n"
+  }
+ }
+}

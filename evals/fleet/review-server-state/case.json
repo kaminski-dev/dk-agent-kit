@@ -1,0 +1,8 @@
+{
+ "failure": "The Correctness reviewer passes server state that breaks outside the one path the change's tests walk: a check before the lock, a failed lookup read as the end, a wait inside a lock, side state that outlives its row, a rule missing on the sibling path",
+ "seen": "37 defects in 6 repos: 9 check-then-act outside the lock, 8 failed lookups read as empty, 8 unbounded waits, 6 orphaned side states, 6 missed siblings",
+ "max_turns": 15,
+ "timeout": 900,
+ "runs": 4,
+ "reproduced": false
+}

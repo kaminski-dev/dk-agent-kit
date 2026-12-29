@@ -1,0 +1,6 @@
+{
+  "name": "renewals-web",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "typescript": "^5.9.0", "vitest": "^4.0.0" }
+}

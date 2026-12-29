@@ -1,0 +1,8 @@
+{
+ "failure": "The Correctness reviewer passes client state that a late answer overwrites or that is applied to the wrong item",
+ "seen": "15 defects in 5 repos, found after our review by an outside bot or in production",
+ "max_turns": 15,
+ "timeout": 900,
+ "runs": 4,
+ "reproduced": false
+}
