@@ -74,6 +74,8 @@ CHECKS = [
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
                                                    SKILLS + "issue-flow/repo-owner", AWAITING, BIN + "dk-runs",
                                                    "bootstrap.sh", "settings/*", HOOKS_JSON]),
+    # It runs each command the notes recommend, and each they warn of, through the guard.
+    Check("tests/hooks/test_shell_notes.py", [HOOKS + "shell-notes.py", HOOKS + "guard-bash.py", HOOKS_JSON]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
