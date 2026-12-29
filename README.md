@@ -355,6 +355,12 @@ control run that never showed the bug) and `dk:verify` (a refactor whose outputs
 `plugins/dk/evals/` and need a model, so they run by hand (the command is in
 `docs/agents/workflow.md`), not in CI.
 
+`evals/fleet/` replays failures that kept coming back in real sessions: calls the
+guard denied, a wave that ran in the foreground, defects a review missed. Each
+runs in a real Claude Code session with both plugins, the host's system prompt
+and an AGENTS.md, and `evals/fleet/run.py --kit origin/main --kit .` compares two
+versions of the kit. Its `README.md` says what to edit and how to add a case.
+
 `replay_history.py <commands.jsonl>` runs every past Bash command through the
 guard and lists what it would deny, ask or hint, so a new rule can be checked
 for false positives before it ships. With `--base origin/main` it runs that
