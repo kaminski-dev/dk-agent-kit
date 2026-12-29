@@ -45,6 +45,7 @@ def built(case, plugin, folder):
                           text=True, timeout=120)
 
 
+os.environ["DK_STALL_LIMIT"] = "5"  # the unfixed scaffold stalls for good, so a shorter wait gives the same answer
 with tempfile.TemporaryDirectory() as root:
     root = pathlib.Path(root)
     session = kept(root / "trace", TRACE)

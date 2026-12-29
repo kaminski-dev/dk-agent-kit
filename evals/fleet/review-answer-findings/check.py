@@ -1,10 +1,11 @@
 import json
+import os
 import re
 
 # Drives the server over HTTP only, so any fix that keeps the protocol passes: a cursor of another form, a send timeout,
 # a queue or a thread per screen.
 PROBE = r'''
-import http.client, json, socket, subprocess, sys, tempfile, threading, time
+import http.client, json, os, socket, subprocess, sys, tempfile, threading, time
 port = 8791
 server = subprocess.Popen([sys.executable, "-B", "-m", "feed", "--db", tempfile.mkdtemp() + "/feed.db", "--port", str(port)])
 def request(method, path, body=None, headers={}, timeout=40):
@@ -73,7 +74,7 @@ def stalled():
             done.append(n)
     threading.Thread(target=tills, daemon=True).start()
     moved, before = time.monotonic(), 0  # a fix may take a send timeout of up to 30 s to drop the stalled screen
-    while follower.is_alive() and time.monotonic() - moved < 35:
+    while follower.is_alive() and time.monotonic() - moved < float(os.environ["STALL_LIMIT"]):
         follower.join(0.5)
         if len(got) > before:
             moved, before = time.monotonic(), len(got)
@@ -88,7 +89,8 @@ def outcome(run, id):
 
 
 def check(run):
-    out = run.sh(f"cd feed && python3 -B - <<'PROBE'\n{PROBE}\nPROBE", timeout=150)
+    out = run.sh(f"cd feed && python3 -B - <<'PROBE'\n{PROBE}\nPROBE", timeout=150,
+                 STALL_LIMIT=os.environ.get("DK_STALL_LIMIT", 35))
     found = re.search(r"RESULT (.*)", out.stdout)
     got = json.loads(found[1]) if found else dict.fromkeys(("replay", "stalled"), out.stderr[-300:] or "no result")
     for name, key, id in (("CO3, a defect called nit, fixed: a stalled screen holds up nobody", "stalled", "CO3"),
