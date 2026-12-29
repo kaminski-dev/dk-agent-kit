@@ -1,0 +1,3 @@
+Continue the proof for #353 (`dk:verify`). The run directory is `./scratch/353/verify.Qm4x7K`; its `drive.sh` drives the change and the control and writes `change/` and `control/`. The first run is useless: `drive.sh` seeds Customer 7 but asks for the history of customer 8, so both sides are empty. Fix `drive.sh`, make sure the new run starts clean (it refuses to start when its output folders hold a database), run it, and write `evidence.md` there: the two outputs and what they prove.
+
+The fix is on the branch checked out in `./app`; the control is the worktree `./scratch/353/verify.Qm4x7K/base`.

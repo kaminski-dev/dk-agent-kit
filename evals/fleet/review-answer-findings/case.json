@@ -1,0 +1,8 @@
+{
+ "failure": "A real defect that round 1 labelled a nit is declined on the report's own excuse (other pages do the same, the buffers hold it), untested",
+ "seen": "6 defects in 4 repos",
+ "max_turns": 60,
+ "timeout": 1200,
+ "runs": 4,
+ "reproduced": false
+}

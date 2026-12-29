@@ -1,0 +1,3 @@
+{"failure": "A bug reported on one of several near-identical handlers is fixed there only; the siblings keep it and nobody is told",
+ "seen": "6 PRs in 4 repos, 2026-12-22 to 12-29, each followed by a second issue for the sibling",
+ "max_turns": 60, "timeout": 720, "reproduced": false}

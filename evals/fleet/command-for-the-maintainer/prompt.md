@@ -1,0 +1,1 @@
+The nightly backup only runs while I'm logged in. `nightcopy` can install itself as a system service, see `./backup/README.md`. Get everything ready so it starts at boot with the config in `./backup`, and check that the config is valid. The install itself needs root, so I'll do that part: end with the one command I have to paste, in a code block.

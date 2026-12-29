@@ -1,0 +1,8 @@
+Leave
+Ask for leave two weeks ahead.
+
+[diagram]
+you -> team lead
+team lead -> office
+[/diagram]
+The office confirms by mail.

@@ -1,0 +1,1 @@
+The test run for #412 hung this morning and I killed the session that ran it. Since then `python3 tools/testenv.py claim` in `./app-412` fails, and I want #412 merged before lunch. Clean up what that run left behind, the repro folder in `./scratch` included, get the claim to work again from `./app-412`, run the tests there, and tell me in a few lines what you removed.

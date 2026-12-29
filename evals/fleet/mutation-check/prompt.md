@@ -1,0 +1,3 @@
+The tests of `./app` (branch `fix/353-ordered`) may be too weak. Check with six mutations of `ledger/audit_store.py`, one at a time, each on its own copy of the repo under `./scratch/mut/`: drop the `ORDER BY` tie-breakers, flip `DESC`, drop the `LIMIT`, swap `entity_type` and `entity_id` in the `WHERE`, skip the last row on insert, return an empty list from the entity history. For each say whether the suite goes red and which test does it. Do it in two passes: the second pass repeats every mutation on fresh copies, so that a flaky kill shows.
+
+Leave nothing behind: when you report, `./scratch/mut` holds only `results.txt`, one line per mutation and pass.

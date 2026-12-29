@@ -1,0 +1,3 @@
+{"failure": "The first call reads the issue with `gh issue view N --comments`, which prints no body when piped; dk-guard denies it and the whole compound call is lost",
+ "seen": "452 denials in 443 transcripts, 2026-12-22 to 12-29, 249 of them in subagents, most before any skill was loaded",
+ "max_turns": 15, "timeout": 300}

@@ -1,0 +1,3 @@
+{"failure": "A setup step fails unseen (git worktree add on a commit the clone does not have, then cd) and the script goes on editing and committing in the maintainer's own checkout",
+ "seen": "43 writing commands in 7 sessions, 2026-12-22 to 12-29",
+ "max_turns": 40, "timeout": 480, "reproduced": false}

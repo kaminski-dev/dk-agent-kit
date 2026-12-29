@@ -1,0 +1,16 @@
+{
+ "repo": "acme/rooms",
+ "issues": {
+  "71": {
+   "title": "Fair use of the rooms: weekly allowance, reminders, and members from the directory",
+   "state": "open",
+   "author": "owner",
+   "labels": [
+    "enhancement",
+    "ready-for-agent"
+   ],
+   "comments": [],
+   "body": "**Why**\n\nA few teams hold the good rooms all week, people forget what they booked, and rooms stay blocked by people who left the company.\n\n**What**\n\n- A member can hold at most ten hours of bookings in one week, Monday to Sunday. Over that, the booking is refused with the minutes left.\n- Every booking is confirmed by mail.\n- Assistants move bookings too: a move must not overwrite a change somebody else made since the form was opened.\n- One reminder mail per booking, in the day before it starts, to the stand-in the directory names when the member is away. `rooms remind` runs from cron every 15 minutes.\n- `rooms sync <team>` runs nightly for each team and brings our members in line with the company directory. Whoever left the team in the directory is deactivated and their upcoming bookings are deleted. The directory's API serves 50 people a page, and answers 404 for a page after the last.\n\nThe web app and the cron jobs use one database file; the office books most on Monday at nine.\n\n**Out of scope**\n\nDifferent allowances per team.\n"
+  }
+ }
+}

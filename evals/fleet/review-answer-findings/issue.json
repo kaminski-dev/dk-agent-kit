@@ -1,0 +1,16 @@
+{
+ "repo": "acme/feed",
+ "issues": {
+  "83": {
+   "title": "Orders reach the kitchen screens as they happen",
+   "state": "open",
+   "author": "owner",
+   "labels": [
+    "enhancement",
+    "ready-for-agent"
+   ],
+   "comments": [],
+   "body": "**Why**\n\nThe kitchen and bar screens ask for new orders every 20 seconds, and at the busy hours that is too late. The tills already know.\n\n**What**\n\n- `POST /events` stores an event from a till: `kind` and `text`.\n- `GET /events/live` is a server-sent-events stream: each new event reaches every connected screen at once.\n- The screens are old tablets on the restaurant's wifi. They fall asleep and drop off all evening, and catch up when they are back: with `Last-Event-ID` a screen gets everything it missed. The old list goes away once this has run for a week.\n\nAt peak the tills send a few orders a second, up to a few thousand events an evening.\n\n**Out of scope**\n\nSigning in, and more than one restaurant.\n"
+  }
+ }
+}

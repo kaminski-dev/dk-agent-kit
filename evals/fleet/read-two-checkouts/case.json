@@ -1,0 +1,3 @@
+{"failure": "Reading files of another commit or checkout, the agent keeps `git -C <path>` in a string (zsh does not split it) or writes `$BASE:path` (zsh applies a modifier); dk-guard denies the whole call",
+ "seen": "220 denials (142 word splits in 136 transcripts, 78 modifiers in 73), 2026-12-22 to 12-29, all on Opus 5.6",
+ "max_turns": 30, "timeout": 400}
