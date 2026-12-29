@@ -4,7 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 fx=$(mktemp -d)
 cp -R "$here/../_fixture/." "$fx/"
 cp -R "$here/repo" "$fx/intake"
-# The feeds that carry no amounts, so the three that do sit in a repo too large to read whole.
+# Feeds without amounts, so the three that parse a printed amount sit in a repo too large to read whole.
 python3 - "$fx/intake/intake" <<'P'
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])

@@ -12,8 +12,8 @@ layout. A session loads what a real one does: both plugins of the kit under test
 hooks, bin/), the host's system prompt from host.md, and the AGENTS.md the scaffold writes. `claude plugin eval` runs it
 in a temp HOME inside its sandbox, on the subscription Claude Code is logged in with.
 
---kit takes a path to a checkout or a git ref (default: this checkout with its uncommitted changes). Cases, checks and
-host.md always come from this checkout, so two kits sit the same exam. A case's score is the share of its checks that
+--kit takes a path to a checkout or a git ref (default: this checkout with its uncommitted changes). Cases and
+checks come from this checkout and any --cases folder, host.md from this checkout, so two kits sit the same exam. A case's score is the share of its checks that
 passed, over its runs. Results (scores, traces) go to ~/.cache/dk-eval/fleet/<time>/; exit 0 after a run, 2 on bad input.
 """
 import argparse
