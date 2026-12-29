@@ -2,7 +2,7 @@
 """dk-guard SessionStart and SubagentStart hook: the command shapes the Bash guard denies most, told before the first call.
 
 A denial costs the whole call, and most came in a session's or subagent's first calls, before any skill was loaded:
-814 of the 1,047 denials of 2026-12-22 to 12-29 were for one of these shapes. A subagent sees no SessionStart output,
+854 of the 1,047 denials of 2026-12-22 to 12-29 were for one of these shapes. A subagent sees no SessionStart output,
 so the hook answers SubagentStart too. evals/fleet replays the shapes; a line here earns its place there.
 Any error prints nothing (fails open).
 """

@@ -234,6 +234,11 @@ checkout lacks, with the command that pulls them. The hook never pulls, and that
 last line can come one session late. The thresholds are in the header of
 `scripts/session-baseline.py`.
 
+A second hook, `scripts/shell-notes.py`, tells every session and every subagent
+the command shapes the guard denies most, such as an issue read with
+`--comments` in a pipe. A subagent gets no SessionStart output, so the hook
+answers SubagentStart too.
+
 A repo can require worktrees with one committed setting in its
 `.claude/settings.json`:
 
@@ -246,7 +251,7 @@ with the worktree command from its `docs/agents/workflow.md`, or, when that
 file has none, `dk:issue-flow`'s command on `origin/pre-main` (the remote's
 default branch without it); the same edit in a linked worktree goes through.
 Several sessions share a primary checkout and only the branch pointer moves,
-which is where parallel sessions collided. Both hooks fail open: a crash never
+which is where parallel sessions collided. These hooks fail open: a crash never
 blocks an edit.
 
 A PreToolUse hook on the Agent tool denies a forked subagent that is asked to
