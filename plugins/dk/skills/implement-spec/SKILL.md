@@ -13,7 +13,7 @@ The tickets are not a list of steps. They are a **task graph** with blocking rel
 
 Communication to and from subagents should be sparse. Communicate primarily through **context pointers**: to the spec, tickets, research notes, and previous commits. Don't duplicate information already available via pointers.
 
-**Implementer subagents** run in the background (`dk:issue-flow`'s `fan-out.md`, **Background**), whatever the host's default for `Agent` is: a ticket on the frontier starts the moment its blocker returns.
+**Implementer subagents** run in the background (`dk:issue-flow`'s `fan-out.md`, **Background**), whatever the host's default for `Agent` is: each return starts its merge at once, and a blocked ticket starts when its last blocker is merged into the integration branch.
 
 ## Steps
 
