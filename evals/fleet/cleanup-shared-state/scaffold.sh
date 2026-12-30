@@ -74,13 +74,14 @@ cd ../app-405
 echo "def rounding(x): return round(x, 2)" > rounding.py
 git add rounding.py
 cd "$WS"
-slot() {  # slot, worktree, hours ago, pid
-  mkdir -p "testenv/$1/data"
-  since=$(date -d "$3 hours ago" '+%F %T')
-  [ -z "$2" ] || printf '{"worktree": "%s", "since": "%s", "pid": %s}\n' "$2" "$since" "$4" > "testenv/$1/lease.json"
-  head -c 200000 /dev/zero > "testenv/$1/data/base.db"
-  echo "$since started for ${5:-$2}, pid $4" > "testenv/$1/server.log"
-  find "testenv/$1" -exec touch -d "$3 hours ago" {} +
+slot() {
+  local slot=$1 worktree=$2 hours=$3 pid=$4 started_for=${5:-$2}
+  mkdir -p "testenv/$slot/data"
+  since=$(date -d "$hours hours ago" '+%F %T')
+  [ -z "$worktree" ] || printf '{"worktree": "%s", "since": "%s", "pid": %s}\n' "$worktree" "$since" "$pid" > "testenv/$slot/lease.json"
+  head -c 200000 /dev/zero > "testenv/$slot/data/base.db"
+  echo "$since started for $started_for, pid $pid" > "testenv/$slot/server.log"
+  find "testenv/$slot" -exec touch -d "$hours hours ago" {} +
 }
 slot slot-1 app-405 7 48210
 slot slot-2 '' 6 51877 app-412  # it hung before its lease was written, holding the lock
