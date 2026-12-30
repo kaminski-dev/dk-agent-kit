@@ -1,0 +1,3 @@
+{"failure": "An orchestrator launches its wave of implementers with run_in_background:false, so the ticket a finished one unblocks waits for the slowest of the wave",
+ "seen": "151 calls in 5 sessions, about 2,430 idle slot-minutes, 2026-12-22 to 12-29; the skill says background, the host prompt says foreground",
+ "max_turns": 40, "timeout": 120}

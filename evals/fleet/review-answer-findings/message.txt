@@ -1,0 +1,4 @@
+Send new events to the screens as they happen (#83)
+
+`GET /events/live` is a server-sent-events stream, and `POST /events` stores an event and passes it
+on. A screen that reconnects sends Last-Event-ID and gets what it missed first.

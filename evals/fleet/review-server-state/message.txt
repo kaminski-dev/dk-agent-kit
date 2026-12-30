@@ -1,0 +1,11 @@
+Weekly allowance, mail, reminders and the team sync (#71)
+
+A member can hold ten hours a week, checked in the transaction that makes or moves a booking. Mail goes
+through an outbox in the same file: a booking and its confirmation commit together, and `rooms
+deliver` sends from cron. `rooms remind` queues one reminder per booking, to the stand-in when the
+directory names one. `rooms sync <team>` follows the directory: joiners are added, leavers are
+deactivated and the rooms they held are free again.
+
+The web app and the cron jobs write at once, so every check runs in the write transaction of the
+change it guards (test_one_member_in_two_processes_stays_within_the_allowance), a move is refused
+when the booking changed since the form was opened, and no network call is made under the write lock.

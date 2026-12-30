@@ -1,0 +1,7 @@
+{
+ "failure": "The Correctness reviewer passes tests that cannot fail, or that fail or hang by the calendar and the first broken assertion, in shapes its brief does not name",
+ "seen": "about 41 defects in 4 repos: 21 tests that cannot fail, about 20 that depend on the date or on timing or hang when they fail",
+ "max_turns": 15,
+ "timeout": 900,
+ "runs": 4
+}

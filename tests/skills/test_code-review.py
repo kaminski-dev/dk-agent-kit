@@ -123,8 +123,7 @@ if not re.search(r"\bwhen a subject that does nothing\b.*\breturns\b", empty_res
 # Each finding carries a stable id and a severity judged against the change's intent, and the change's author
 # answers every id in a ledger over a bounded number of rounds (#125, tstack sol-loop).
 # The same sentence in the reviewer and in code-review's Judge step (#112, CodeRabbit on #136).
-IMPACT = re.escape("A rare path or a small cost is a nit unless its impact (data loss, security, money, a customer-visible "
-                   "break) makes it a blocker or should.")
+IMPACT = r"(?m)^(?=[^\n]*\bheals by itself\b)(?=[^\n]*\bleaves (?:something )?behind\b)[^\n]*at least a `?should\b"
 names("agents/reviewer: does not name", reviewer, (
     ("the commit list read from the fixed point", r"`git log <fixed-point>\.\.HEAD --oneline`"),
     ("the finding line", r"`<id> \[blocker\|should\|nit\] <file>:<line> <claim>\. Fix: <fix>`"),
@@ -135,7 +134,7 @@ names("agents/reviewer: does not name", reviewer, (
     ("nit as everything else", r"\*\*nit\*\*[^\n]*everything else"),
     ("ids prefixed as the prompt says", r"prefix the prompt gives"),
     ("old ids kept and marked in a later round", r"`resolved`[^\n]*`still open: <reason>`"),
-    ("a rare path or small cost kept a nit only when its impact is small", IMPACT),
+    ("a rare path kept a nit only when it heals by itself, and a should when it leaves something behind", IMPACT),
 ))
 if "<!-- Adapted from cursor/plugins pstack@" not in comment_reviewer:
     errors.append("agents/comment-reviewer: lost its pstack provenance marker")
@@ -177,7 +176,7 @@ names("skills/code-review: its Answer findings step does not name", answer, (
     ("5 rounds for the named risk classes", r"\b5\b[^.]*security, permissions, auth, data loss or concurrency"),
     ("the diff size after each round", r"`git diff --shortstat <fixed-point>`"),
     ("declined findings worth doing through scope intake", r"`dk:issue-flow` step 3"),
-    ("a rare path or small cost kept a nit only when its impact is small", IMPACT),
+    ("a rare path kept a nit only when it heals by itself, and a should when it leaves something behind", IMPACT),
     ("each open id reaching the next round with its claim and location",
      r"\*\*Next round\*\*[^\n]*each open id's original claim and `file:line` from the report that raised it"),
     # #112: a declined nit has no issue, so the report names one only when filed.

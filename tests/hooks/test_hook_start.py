@@ -110,13 +110,15 @@ def main():
                                       project),
             "session-baseline": {"session_id": "test", "cwd": project, "hook_event_name": "SessionStart",
                                  "source": "startup"},
+            "shell-notes": {"session_id": "test", "cwd": project, "hook_event_name": "SubagentStart"},
         }
+        says = {"shell-notes": "hint"}  # what a hook that lets the call pass prints: nothing, or context
 
         def call_for(hook):
             name, = [n for n in calls if n in hook["command"]]
             return name, calls[name]
 
-        check("hooks.json: a call for each of its commands", len(hooks) == len(calls) == 7, len(hooks))
+        check("hooks.json: a call for each of its scripts", len({h["command"] for _, h in hooks}) == len(calls) == 8, len(hooks))
 
         # Which interpreter starts, and in how many processes.
         for matcher, hook in hooks:
@@ -127,10 +129,10 @@ def main():
             got = Run(root, plugin, hook["command"], data, with_pyenv, project)
             check(f"{name}, pyenv's shim first on PATH: the version pyenv's global file names starts, the shim "
                   "does not, and no process is added",
-                  got.decision() == "allow" and got.interpreters == ["3.11.9"] and got.one_process, got)
+                  got.decision() == says.get(name, "allow") and got.interpreters == ["3.11.9"] and got.one_process, got)
             got = Run(root, plugin, hook["command"], data, without_pyenv, project)
             check(f"{name}, no pyenv: the python3 on PATH starts, as before",
-                  got.decision() == "allow" and got.interpreters == ["plain"] and got.one_process, got)
+                  got.decision() == says.get(name, "allow") and got.interpreters == ["plain"] and got.one_process, got)
 
         def guard_run(path=with_pyenv, cwd=project, env=None, command="echo hi", plugin=plugin):
             return Run(root, plugin, guard["command"], payload("Bash", {"command": command}, cwd), path, cwd, env)

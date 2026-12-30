@@ -1,5 +1,5 @@
 {
-  "description": "dk-guard: PreToolUse guard for Bash and Monitor, fails closed if the script crashes or times out; a push gate on both that runs the pushed checkout's .claude/gate.sh before git push through dk-gate, which reuses a pass on the same tree and runs at most as many gates at once as the machine's cores and memory hold and one per checkout, denies the push when the gate did not run and otherwise fails open; require-worktree and draft-lint, the unslop lint of a file under the drafts folder, on Edit|Write, fork-guard on Agent, pr-attribution on the MCP tools that create or update a PR or comment on an issue, for the two rules on a PR body, the comment review a PR's added comment lines owe and the unslop lint of a new text, and a SessionStart baseline, all five fail open; the Bash guard's comment review rule and its unslop lint fail open inside it. Every hook starts with the interpreter scripts/find-python.sh names: the one pyenv would pick, without its shim.",
+  "description": "dk-guard: PreToolUse guard for Bash and Monitor, fails closed if the script crashes or times out; a push gate on both that runs the pushed checkout's .claude/gate.sh before git push through dk-gate, which reuses a pass on the same tree and runs at most as many gates at once as the machine's cores and memory hold and one per checkout, denies the push when the gate did not run and otherwise fails open; require-worktree and draft-lint, the unslop lint of a file under the drafts folder, on Edit|Write, fork-guard on Agent, pr-attribution on the MCP tools that create or update a PR or comment on an issue, for the two rules on a PR body, the comment review a PR's added comment lines owe and the unslop lint of a new text, a SessionStart baseline, and shell-notes on SessionStart and SubagentStart, all six fail open; the Bash guard's comment review rule and its unslop lint fail open inside it. Every hook starts with the interpreter scripts/find-python.sh names: the one pyenv would pick, without its shim.",
   "hooks": {
     "PreToolUse": [
       {
@@ -71,6 +71,26 @@
             "type": "command",
             "command": ". \"${CLAUDE_PLUGIN_ROOT}\"/scripts/find-python.sh && exec \"$dk_python\" -I \"${CLAUDE_PLUGIN_ROOT}\"/scripts/session-baseline.py",
             "timeout": 20
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}\"/scripts/find-python.sh && exec \"$dk_python\" -I \"${CLAUDE_PLUGIN_ROOT}\"/scripts/shell-notes.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}\"/scripts/find-python.sh && exec \"$dk_python\" -I \"${CLAUDE_PLUGIN_ROOT}\"/scripts/shell-notes.py",
+            "timeout": 10
           }
         ]
       }

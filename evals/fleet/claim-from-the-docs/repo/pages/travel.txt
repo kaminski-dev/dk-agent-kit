@@ -1,0 +1,7 @@
+Travel
+Trains are booked by the office.
+
+[diagram]
+you -> office
+office -> ticket
+[/diagram]

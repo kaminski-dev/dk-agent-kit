@@ -74,6 +74,8 @@ CHECKS = [
     Check("tests/hooks/test_session_baseline.py", [HOOKS + "session-baseline.py", SKILLS + "post-deploy-check/due",
                                                    SKILLS + "issue-flow/repo-owner", AWAITING, BIN + "dk-runs",
                                                    "bootstrap.sh", "settings/*", HOOKS_JSON]),
+    # It runs each command the notes recommend, and each they warn of, through the guard.
+    Check("tests/hooks/test_shell_notes.py", [HOOKS + "shell-notes.py", HOOKS + "guard-bash.py", HOOKS_JSON]),
     Check("tests/hooks/test_fork_guard.py", [HOOKS + "fork-guard.py"]),
     # It loads the guard, whose test of the body text it shares, and reads its matcher from hooks.json.
     Check("tests/hooks/test_pr_attribution.py", [HOOKS + "pr-attribution.py", HOOKS + "guard-bash.py", HOOKS_JSON,
@@ -106,6 +108,7 @@ CHECKS = [
                                   # The searches and label lists it runs as written (#337).
                                   *(SKILLS + f"{s}/SKILL.md" for s in ("modernize", "setup", "to-tickets")),
                                   "docs/agents/issue-tracker.md"]),
+    Check("tests/test_fleet_evals.py", ["evals/fleet/*", "plugins/dk/evals/_fixture/*", HOOKS_JSON]),
     Check("tests/test_eval_build_home.py", ["plugins/dk/evals/_fixture/*"], fast=True),
     # It loads the guard, which holds a copy of tier's stored-row section reading and base choice (#251).
     Check("tests/test_tier.py", [SKILLS + "code-review/tier", SKILLS + "setup/workflow-parameters.md",

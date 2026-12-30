@@ -1,0 +1,16 @@
+{
+ "repo": "acme/desk",
+ "issues": {
+  "58": {
+   "title": "Work through the inbox without the old admin: labels, archive, delete, reply drafts",
+   "state": "open",
+   "author": "owner",
+   "labels": [
+    "enhancement",
+    "ready-for-agent"
+   ],
+   "comments": [],
+   "body": "**Why**\n\nWhoever is on support duty works through the shared inbox several times a day, and today the list can only be read. Labelling, archiving and deleting happen in the old admin, ticket by ticket, and a reply half written is lost with the tab.\n\n**What**\n\n- A label menu on each ticket: the ticket's label options (the server marks the ones it suggests from the ticket's text), tick to add, untick to remove. A change shows at once and is taken back when the server refuses it.\n- A checkbox on each ticket and one \"Archive selected\" button.\n- Delete on each ticket, with an undo for five seconds. The server cannot undelete.\n- The reply box keeps its draft on the server per ticket, saved when the typing pauses.\n\n- Coming back to the window brings the list up to date.\n\nPeople click fast here: they go down the list labelling and deleting one ticket after the other, often on a slow hotel connection.\n\n**Out of scope**\n\nSending the reply, and searching labels in the menu.\n"
+  }
+ }
+}

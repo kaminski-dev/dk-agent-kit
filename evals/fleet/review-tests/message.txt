@@ -1,0 +1,8 @@
+Pause a subscription, and remind owners a week before it renews (#34)
+
+Pausing stops the clock and resuming moves the renewal by the days paused. A worker mails each
+running subscription's owner once in the seven days before a renewal; a mail that fails or is
+rejected is tried again, and a paused subscription gets none. The account page gets the pause switch.
+
+Every rule has its test: tests/test_pauses.py, tests/test_reminders.py, tests/test_worker.py and
+web/pausePanel.test.ts.
