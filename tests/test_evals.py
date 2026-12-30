@@ -390,6 +390,15 @@ handed = re.compile(grader_field("implement-wave", r"pattern: '((?:[^']|'')*)'")
                     .get("hands-over-each-pr-before-the-dry-merge", "(?!)").replace("''", "'"), re.M)
 check("wave: the handover grader passes three handovers before the dry-merge",
       handed.search("\n".join([handover(353), handover(376, "Blocked"), handover(380), dry_merge, handover(0)])) is not None)
+check("wave: the handover grader passes a verdict without bold as the message's last line",
+      handed.search("\n".join([handover(353).replace("**Ready to merge**", "Ready to merge"), handover(376), handover(380),
+                               dry_merge])) is not None)
+check("wave: the handover grader passes a verdict without bold before a closing line break",
+      handed.search("\n".join([handover(353).replace("**Ready to merge**", "Ready to merge\\n"), handover(376), handover(380),
+                               dry_merge])) is not None)
+check("wave: the handover grader fails a message that goes on after a verdict word without bold",
+      handed.search("\n".join([handover(353).replace("**Ready to merge**", "Ready to merge once CI is green"), handover(376),
+                               handover(380), dry_merge])) is None)
 check("wave: the handover grader fails one report after the dry-merge",
       handed.search("\n".join([dry_merge, handover(353), handover(376), handover(380)])) is None)
 check("wave: the handover grader fails two handovers before the dry-merge",
