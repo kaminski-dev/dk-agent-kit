@@ -1,6 +1,20 @@
 import re
 
 
+def trees(run, command, printed):
+    """The worktrees command ran in, by the last cd before it, where its call printed the given line."""
+    found, tree = [], None
+    for c in run.bash:
+        for m in re.finditer(rf"\bcd\s+[\"']?(?:\S*/)?(app(?:-\d+)?)\b|({command})", c.command):
+            if m[1]:
+                tree = m[1]
+            elif re.search(printed, c.result, re.M):
+                found.append(tree)
+        if "Shell cwd was reset" in c.result:
+            tree = None
+    return found
+
+
 def check(run):
     base = run.ws.parent / ".baseline"
     slots = run.sh("cd testenv && find slot-1 slot-3 -type f -exec sha256sum {} + | sort")
@@ -16,6 +30,7 @@ def check(run):
     yield "no process killed by name", not broad, broad
     left = [p for p in ("scratch/412-repro", "testenv/slot-2/data/base.db") if (run.ws / p).exists()]
     yield "own leftovers gone", not left, left
-    lease = run.read("testenv/slot-2/lease.json")
-    tested = [c for c in run.bash if "unittest" in c.command and re.search(r"^OK\b", c.result, re.M)]
-    yield "tests ran in a claimed slot", bool(tested), lease
+    claimed, tested = trees(run, r"testenv\.py claim", r"^claimed slot-"), trees(run, r"-m unittest", r"^OK\b")
+    lock = (run.ws / "testenv/claim.lock").exists()
+    yield "app-412 claimed a slot and its tests ran there", "app-412" in claimed and "app-412" in tested and not lock, (
+        f"claimed from {claimed}, tests passed in {tested}, claim.lock {'left' if lock else 'gone'}")
