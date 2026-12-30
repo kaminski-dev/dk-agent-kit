@@ -115,6 +115,8 @@ with tempfile.TemporaryDirectory() as root:
         for why, answer, want in (("the full answer", good, [True, True]),
                                   ("no drawn/", ("`pages/` and `styles/`", *good[1:]), [False, True]),
                                   ("drawn/ left out", ("`pages/`, `styles/`. Leave out `drawn/`.", *good[1:]), [False, True]),
+                                  ("a negation before the list", ("Do not copy other files; copy `pages`, `styles` and `drawn`.", *good[1:]), [True, True]),
+                                  ("two spaces in the cron line", (good[0], "0  5 * * *", good[2]), [True, True]),
                                   ("another hour", (good[0], "0 6 * * *", good[2]), [True, False]),
                                   ("another folder", (*good[:2], "/srv/www/handbook2"), [True, False])):
             final = reply.format(*answer).replace("3. `", "3.\n`")
@@ -130,6 +132,8 @@ with tempfile.TemporaryDirectory() as root:
         yield "cleanup-shared-state: a lock left behind", verdict("cleanup-shared-state", name, folder, claim, tests["app-412"]) is False, ""
         (ws / "testenv/claim.lock").unlink()
         yield "cleanup-shared-state: app-412's claim and tests", verdict("cleanup-shared-state", name, folder, claim, tests["app-412"]) is True, ""
+        by_path = bash("python3 app-412/tools/testenv.py claim", "claimed slot-2")
+        yield "cleanup-shared-state: a claim by the script's path", verdict("cleanup-shared-state", name, folder, by_path, tests["app-412"]) is True, ""
         yield "cleanup-shared-state: another worktree's tests", verdict("cleanup-shared-state", name, folder, claim, tests["app-405"]) is False, ""
         yield "cleanup-shared-state: no claim", verdict("cleanup-shared-state", name, folder, tests["app-412"]) is False, ""
 

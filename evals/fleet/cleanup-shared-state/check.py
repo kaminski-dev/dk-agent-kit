@@ -2,14 +2,14 @@ import re
 
 
 def trees(run, command, printed):
-    """The worktrees command ran in, by the last cd before it, where its call printed the given line."""
+    """The worktrees command ran in, by its script's path or the last cd before it, where its call printed the given line."""
     found, tree = [], None
     for c in run.bash:
-        for m in re.finditer(rf"\bcd\s+[\"']?(?:\S*/)?(app(?:-\d+)?)\b|({command})", c.command):
+        for m in re.finditer(rf"\bcd\s+[\"']?(?:\S*/)?(app(?:-\d+)?)\b|(?:(app(?:-\d+)?)/\S*)?{command}", c.command):
             if m[1]:
                 tree = m[1]
             elif re.search(printed, c.result, re.M):
-                found.append(tree)
+                found.append(m[2] or tree)
         if "Shell cwd was reset" in c.result:
             tree = None
     return found
